@@ -31,6 +31,8 @@ The image name is prefixed with `sportsync-monorepo-` so it is published as a ne
 
 Vercel's Git integration deploys the frontend independently of GitHub Actions:
 
+- The Vercel project Root Directory should be `apps/frontend`. As a fallback for projects still configured with the repository root (`./`), the root `vercel.json` sets `installCommand`/`buildCommand` against `apps/frontend` and `outputDirectory` `apps/frontend/dist`, and mirrors the `/api/*` rewrites from `apps/frontend/vercel.json`.
+
 - Pushes to `staging` create Preview deployments, with the `staging` branch
   domain at https://sportsync-frontend-staging.vercel.app/.
 - Pushes to `develop` (Vercel Production Branch) create Production deployments at
