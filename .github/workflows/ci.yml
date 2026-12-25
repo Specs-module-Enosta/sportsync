@@ -1,0 +1,179 @@
+name: SportSync Monorepo CI/CD
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Detect changed workspaces
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Determine affected apps
+        id: filter
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]] || [[ "${{ github.event_name }}" == "push" && "${{ github.event.before }}" == "0000000000000000000000000000000000000000" ]]; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            git fetch origin "${{ github.base_ref }}" --depth=1
+            CHANGED=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
+          else
+            CHANGED=$(git diff --name-only HEAD~1 HEAD)
+          fi
+
+          echo "Changed files:"
+          echo "$CHANGED"
+
+          if echo "$CHANGED" | grep -Eq '^(apps/backend/|\.github/workflows/ci\.yml|package\.json|compose\.yaml)'; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "backend=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if echo "$CHANGED" | grep -Eq '^(apps/frontend/|\.github/workflows/ci\.yml|package\.json|compose\.yaml)'; then
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "frontend=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  backend-ci:
+    name: Backend CI (lint, test, migrate, worker dry-run)
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/backend
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: ci-test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/backend/package-lock.json
+
+      - name: Install backend dependencies
+        run: npm ci
+
+      - name: Lint backend
+        run: npm run lint
+
+      - name: Test backend (Node & Cloudflare Worker)
+        run: npm test
+
+      - name: Build backend
+        run: npm run build
+
+      - name: Reject destructive database migrations
+        run: |
+          if grep -Ein '^[[:space:]]*(DROP[[:space:]]+TABLE|TRUNCATE([[:space:]]|$)|DELETE[[:space:]]+FROM|ALTER[[:space:]]+TABLE.*DROP[[:space:]]+COLUMN)' src/db/migrations/*.sql; then
+            echo "::error::Destructive migration detected; preserve data before merging."
+            exit 1
+          fi
+
+      - name: Test database migrations against disposable PostgreSQL
+        env:
+          DATABASE_URL: postgresql://postgres:ci-test-only@127.0.0.1:5432/postgres
+        run: npm run db:migrate
+
+      - name: Validate Cloudflare Worker bundle
+        run: npx wrangler deploy --dry-run --env staging
+
+  frontend-ci:
+    name: Frontend CI (typecheck, lint, build)
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Typecheck frontend
+        run: npm run typecheck
+
+      - name: Lint frontend
+        run: npm run lint
+
+      - name: Run frontend tests (if present)
+        run: npm run test:ci --if-present
+
+      - name: Build React Vite
+        run: npm run build
+
+      - name: Upload frontend build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: apps/frontend/dist/
+          retention-days: 7
+
+  trigger-worker-deploy:
+    name: Trigger Cloudflare Worker deployment
+    needs: [changes, backend-ci]
+    if: github.event_name == 'push' && needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch deployment repository
+        if: env.DEPLOY_REPO_TOKEN != ''
+        uses: peter-evans/repository-dispatch@v3
+        env:
+          DEPLOY_REPO_TOKEN: ${{ secrets.SPORTSYNC_DEPLOY_REPO_TOKEN }}
+        with:
+          token: ${{ secrets.SPORTSYNC_DEPLOY_REPO_TOKEN }}
+          repository: Specs-module-Enosta/Sportsync-deploy
+          event-type: backend-push
+          client-payload: '{"source_ref":"${{ github.ref_name }}","source_sha":"${{ github.sha }}","monorepo_path":"apps/backend"}'
+
+      - name: Explain skipped dispatch
+        if: env.DEPLOY_REPO_TOKEN == ''
+        env:
+          DEPLOY_REPO_TOKEN: ${{ secrets.SPORTSYNC_DEPLOY_REPO_TOKEN }}
+        run: |
+          echo "::notice::No SPORTSYNC_DEPLOY_REPO_TOKEN; deploy repository checks for CI-passed commits every 15 minutes."

@@ -1,0 +1,53 @@
+import { boolean, jsonb, numeric, pgTable, smallint, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
+import { sports } from "./sports.js";
+import { users } from "./users.js";
+
+export const venues = pgTable("venues", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ownerUserId: uuid("owner_user_id")
+    .notNull()
+    .references(() => users.id),
+  name: varchar("name", { length: 120 }).notNull(),
+  address: text("address").notNull(),
+  areaName: varchar("area_name", { length: 120 }).notNull(),
+  city: varchar("city", { length: 120 }).notNull().default("Da Nang"),
+  status: varchar("status", { length: 20 }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const courts = pgTable("courts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  venueId: uuid("venue_id")
+    .notNull()
+    .references(() => venues.id),
+  sportId: smallint("sport_id")
+    .notNull()
+    .references(() => sports.id),
+  name: varchar("name", { length: 80 }).notNull(),
+  surfaceType: varchar("surface_type", { length: 50 }),
+  status: varchar("status", { length: 20 }).notNull(),
+});
+
+export const courtSlots = pgTable("court_slots", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  courtId: uuid("court_id")
+    .notNull()
+    .references(() => courts.id),
+  startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+  endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+  price: numeric("price", { precision: 12, scale: 2 }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type CourtScheduleDay = {
+  dayOfWeek: number; openTime: string; closeTime: string; durationMinutes: number; price: number;
+};
+
+// No row means no opt-in. The schedule is replaced atomically; existing slots are never rewritten.
+export const courtSchedules = pgTable("court_schedules", {
+  courtId: uuid("court_id").primaryKey().references(() => courts.id),
+  enabled: boolean("enabled").notNull().default(false),
+  days: jsonb("days").$type<CourtScheduleDay[]>().notNull(),
+  closedDates: jsonb("closed_dates").$type<string[]>().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

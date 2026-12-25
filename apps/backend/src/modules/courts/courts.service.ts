@@ -1,0 +1,440 @@
+import { HTTPException } from "hono/http-exception";
+import type { z } from "zod";
+import { withDb, type Db, type Tx } from "../../db/client.js";
+import { courtScheduleSchema } from "./courts.schema.js";
+import {
+  deleteCourtSlotById,
+  findCourtSchedule,
+  findActiveSport,
+  findActiveSports,
+  findCourtSlotsInRange,
+  findOwnedCourt,
+  findOwnedSlot,
+  findOwnedVenue,
+  findOwnerCourts,
+  findOwnerProfile,
+  findOwnerVenues,
+  findScheduledActiveCourts,
+  insertVenue,
+  lockActiveScheduledCourt,
+  lockOwnedActiveCourt,
+  saveCourtSchedule,
+  findUnbookedSlotsForPricing,
+  hasActiveBookingForSlot,
+  hasAnyBookingForSlot,
+  hasOverlappingSlot,
+  insertCourt,
+  insertCourtSlots,
+  updateCourtById,
+  updateCourtSlotById,
+  updateOwnerProfileById,
+  updateSlotsPriceByIds,
+  updateVenueById,
+} from "./courts.repository.js";
+import type {
+  autoGenerateWeekSlotsSchema,
+  batchUpdatePricingSchema,
+  createCourtSchema,
+  createCourtSlotsSchema,
+  updateCourtSchema,
+  updateCourtSlotSchema,
+  updateOwnerProfileSchema,
+  updateVenueSchema,
+  createVenueSchema,
+} from "./courts.schema.js";
+
+type UpdateVenueInput = z.infer<typeof updateVenueSchema>;
+type CreateVenueInput = z.infer<typeof createVenueSchema>;
+type CreateCourtInput = z.infer<typeof createCourtSchema>;
+type UpdateOwnerProfileInput = z.infer<typeof updateOwnerProfileSchema>;
+
+export async function getOwnerProfile(db: Db, ownerUserId: string) {
+  const owner = await findOwnerProfile(db, ownerUserId);
+  if (!owner) throw new HTTPException(404, { message: "Owner not found" });
+  return owner;
+}
+
+export async function updateOwnerProfile(
+  db: Db,
+  ownerUserId: string,
+  input: UpdateOwnerProfileInput,
+) {
+  try {
+    const updated = await updateOwnerProfileById(db, ownerUserId, {
+      ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
+      ...(input.phone !== undefined ? { phone: input.phone } : {}),
+      ...(input.bio !== undefined ? { bio: input.bio } : {}),
+    });
+    if (!updated) throw new HTTPException(404, { message: "Owner not found" });
+    return updated;
+  } catch (error) {
+    if (error instanceof HTTPException) throw error;
+    const code = (error as { code?: string; cause?: { code?: string } })?.code ??
+      (error as { cause?: { code?: string } })?.cause?.code;
+    if (code === "23505") {
+      throw new HTTPException(409, { message: "Số điện thoại này đã được sử dụng bởi tài khoản khác" });
+    }
+    throw error;
+  }
+}
+type UpdateCourtInput = z.infer<typeof updateCourtSchema>;
+type CreateSlotsInput = z.infer<typeof createCourtSlotsSchema>;
+type UpdateSlotInput = z.infer<typeof updateCourtSlotSchema>;
+type BatchPricingInput = z.infer<typeof batchUpdatePricingSchema>;
+type AutoGenerateWeekInput = z.infer<typeof autoGenerateWeekSlotsSchema>;
+type ScheduleInput = z.infer<typeof courtScheduleSchema>;
+
+function vietnamDateString(date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(date);
+}
+
+function addDaysToDateStr(dateStr: string, offsetDays: number): string {
+  const base = new Date(`${dateStr}T00:00:00+07:00`);
+  const next = new Date(base.getTime() + offsetDays * 24 * 60 * 60 * 1000);
+  return vietnamDateString(next);
+}
+
+function hhmmToMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(":").map(Number);
+  return (h ?? 0) * 60 + (m ?? 0);
+}
+
+function minutesToHhmm(total: number): string {
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+function vietnamHour(date: Date): number {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    hour12: false,
+    timeZone: "Asia/Ho_Chi_Minh",
+  }).formatToParts(date);
+  const hourStr = parts.find((p) => p.type === "hour")?.value ?? "0";
+  return Number(hourStr);
+}
+
+export function listActiveSports(db: Db) {
+  return findActiveSports(db);
+}
+
+export function listOwnerVenues(db: Db, ownerUserId: string) {
+  return findOwnerVenues(db, ownerUserId);
+}
+
+export function createVenue(db: Db, ownerUserId: string, input: CreateVenueInput) {
+  return insertVenue(db, ownerUserId, input);
+}
+
+export async function updateVenue(
+  db: Db,
+  ownerUserId: string,
+  venueId: string,
+  input: UpdateVenueInput,
+) {
+  if (!(await findOwnedVenue(db, venueId, ownerUserId))) {
+    throw new HTTPException(404, { message: "Venue not found" });
+  }
+  return updateVenueById(db, venueId, ownerUserId, {
+    ...(input.name !== undefined ? { name: input.name } : {}),
+    ...(input.address !== undefined ? { address: input.address } : {}),
+    ...(input.areaName !== undefined ? { areaName: input.areaName } : {}),
+    ...(input.city !== undefined ? { city: input.city } : {}),
+  });
+}
+
+export const listOwnerCourts = (db: Db, ownerUserId: string) => findOwnerCourts(db, ownerUserId);
+
+export async function getCourtSchedule(db: Db, ownerUserId: string, courtId: string) {
+  if (!(await findOwnedCourt(db, courtId, ownerUserId))) {
+    throw new HTTPException(404, { message: "Court not found" });
+  }
+  return findCourtSchedule(db, courtId);
+}
+
+export async function putCourtSchedule(db: Db, ownerUserId: string, courtId: string, input: ScheduleInput) {
+  return db.transaction(async (tx) => {
+    if (!(await lockOwnedActiveCourt(tx, courtId, ownerUserId, false))) {
+      throw new HTTPException(404, { message: "Court not found" });
+    }
+    return saveCourtSchedule(tx, courtId, input);
+  });
+}
+
+export async function createCourt(db: Db, ownerUserId: string, input: CreateCourtInput) {
+  if (!(await findOwnedVenue(db, input.venueId, ownerUserId))) {
+    throw new HTTPException(404, { message: "Venue not found" });
+  }
+  if (!(await findActiveSport(db, input.sportId))) {
+    throw new HTTPException(400, { message: "Sport is not active or does not exist" });
+  }
+  return insertCourt(db, {
+    venueId: input.venueId,
+    sportId: input.sportId,
+    name: input.name,
+    surfaceType: input.surfaceType ?? null,
+    status: input.status,
+  });
+}
+
+export async function updateCourt(
+  db: Db,
+  ownerUserId: string,
+  courtId: string,
+  input: UpdateCourtInput,
+) {
+  if (!(await findOwnedCourt(db, courtId, ownerUserId))) {
+    throw new HTTPException(404, { message: "Court not found" });
+  }
+  if (input.sportId !== undefined && !(await findActiveSport(db, input.sportId))) {
+    throw new HTTPException(400, { message: "Sport is not active or does not exist" });
+  }
+  return updateCourtById(db, courtId, {
+    ...(input.name !== undefined ? { name: input.name } : {}),
+    ...(input.sportId !== undefined ? { sportId: input.sportId } : {}),
+    ...(input.surfaceType !== undefined ? { surfaceType: input.surfaceType } : {}),
+    ...(input.status !== undefined ? { status: input.status } : {}),
+  });
+}
+
+export async function createCourtSlots(
+  db: Db,
+  ownerUserId: string,
+  courtId: string,
+  input: CreateSlotsInput,
+) {
+  if (!(await findOwnedCourt(db, courtId, ownerUserId))) {
+    throw new HTTPException(404, { message: "Court not found" });
+  }
+  const slots = input.slots.map((slot) => ({
+    ...slot,
+    startsAt: new Date(slot.startsAt),
+    endsAt: new Date(slot.endsAt),
+  }));
+  for (const slot of slots) {
+    if (slot.endsAt <= slot.startsAt) {
+      throw new HTTPException(400, { message: "endsAt must be after startsAt" });
+    }
+  }
+  const sorted = [...slots].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+  for (let i = 1; i < sorted.length; i += 1) {
+    if (sorted[i]!.startsAt < sorted[i - 1]!.endsAt) {
+      throw new HTTPException(409, { message: "Slots in the request overlap" });
+    }
+  }
+  for (const slot of slots) {
+    if (await hasOverlappingSlot(db, courtId, slot.startsAt, slot.endsAt)) {
+      throw new HTTPException(409, { message: "A slot overlaps an existing slot" });
+    }
+  }
+  return insertCourtSlots(
+    db,
+    slots.map((slot) => ({ courtId, ...slot, price: slot.price.toFixed(2) })),
+  );
+}
+
+export async function updateCourtSlot(
+  db: Db,
+  ownerUserId: string,
+  courtId: string,
+  slotId: string,
+  input: UpdateSlotInput,
+) {
+  const existing = await findOwnedSlot(db, courtId, slotId, ownerUserId);
+  if (!existing) throw new HTTPException(404, { message: "Court slot not found" });
+  if (await hasActiveBookingForSlot(db, slotId)) {
+    throw new HTTPException(409, { message: "Cannot modify a slot that has an active booking" });
+  }
+
+  const nextStartsAt = input.startsAt ? new Date(input.startsAt) : existing.startsAt;
+  const nextEndsAt = input.endsAt ? new Date(input.endsAt) : existing.endsAt;
+  if (nextEndsAt <= nextStartsAt) {
+    throw new HTTPException(400, { message: "endsAt must be after startsAt" });
+  }
+  if (
+    (input.startsAt !== undefined || input.endsAt !== undefined) &&
+    (await hasOverlappingSlot(db, courtId, nextStartsAt, nextEndsAt, slotId))
+  ) {
+    throw new HTTPException(409, { message: "Updated slot overlaps an existing slot" });
+  }
+
+  return updateCourtSlotById(db, slotId, {
+    ...(input.startsAt !== undefined ? { startsAt: nextStartsAt } : {}),
+    ...(input.endsAt !== undefined ? { endsAt: nextEndsAt } : {}),
+    ...(input.price !== undefined ? { price: input.price.toFixed(2) } : {}),
+  });
+}
+
+export async function removeCourtSlot(
+  db: Db,
+  ownerUserId: string,
+  courtId: string,
+  slotId: string,
+) {
+  const existing = await findOwnedSlot(db, courtId, slotId, ownerUserId);
+  if (!existing) throw new HTTPException(404, { message: "Court slot not found" });
+  if (await hasAnyBookingForSlot(db, slotId)) {
+    throw new HTTPException(409, { message: "Cannot delete a slot that has booking history" });
+  }
+  return deleteCourtSlotById(db, slotId);
+}
+
+export async function batchUpdateCourtPricing(
+  db: Db,
+  ownerUserId: string,
+  courtId: string,
+  input: BatchPricingInput,
+) {
+  if (!(await findOwnedCourt(db, courtId, ownerUserId))) {
+    throw new HTTPException(404, { message: "Court not found" });
+  }
+  if (
+    input.startHour !== undefined &&
+    input.endHour !== undefined &&
+    input.endHour <= input.startHour
+  ) {
+    throw new HTTPException(400, { message: "endHour must be greater than startHour" });
+  }
+
+  const fromStart = input.fromDate ? new Date(`${input.fromDate}T00:00:00+07:00`) : new Date();
+  const toEnd = input.toDate
+    ? new Date(new Date(`${input.toDate}T00:00:00+07:00`).getTime() + 24 * 60 * 60 * 1000)
+    : undefined;
+
+  const candidates = await findUnbookedSlotsForPricing(db, courtId, fromStart, toEnd);
+  const matching = candidates.filter((slot) => {
+    const h = vietnamHour(slot.startsAt);
+    if (input.startHour !== undefined && h < input.startHour) return false;
+    if (input.endHour !== undefined && h >= input.endHour) return false;
+    return true;
+  });
+
+  const updated = await updateSlotsPriceByIds(
+    db,
+    matching.map((s) => s.id),
+    input.price.toFixed(2),
+  );
+  return { updatedCount: updated.length, slots: updated };
+}
+
+async function createSlotsFromSchedule(
+  tx: Tx,
+  courtId: string,
+  startDate: string,
+  days: number,
+  schedule: ScheduleInput,
+  now: Date,
+) {
+  const endDate = addDaysToDateStr(startDate, days - 1);
+  const rangeStart = new Date(`${startDate}T00:00:00+07:00`);
+  const rangeEnd = new Date(rangeStart.getTime() + days * 24 * 60 * 60 * 1000);
+  const existing = await findCourtSlotsInRange(tx, courtId, rangeStart, rangeEnd);
+  const closed = new Set(schedule.closedDates);
+  const toInsert: Array<{ courtId: string; startsAt: Date; endsAt: Date; price: string }> = [];
+  let skippedCount = 0;
+  for (let dayOffset = 0; dayOffset < days; dayOffset += 1) {
+    const dayStr = addDaysToDateStr(startDate, dayOffset);
+    if (closed.has(dayStr)) continue;
+    const dayOfWeek = new Date(`${dayStr}T12:00:00+07:00`).getUTCDay();
+    const day = schedule.days.find((value) => value.dayOfWeek === dayOfWeek);
+    if (!day) continue;
+    for (
+      let cursor = hhmmToMinutes(day.openTime);
+      cursor + day.durationMinutes <= hhmmToMinutes(day.closeTime);
+      cursor += day.durationMinutes
+    ) {
+      const startsAt = new Date(`${dayStr}T${minutesToHhmm(cursor)}:00+07:00`);
+      const endsAt = new Date(`${dayStr}T${minutesToHhmm(cursor + day.durationMinutes)}:00+07:00`);
+      if (startsAt <= now) {
+        skippedCount++;
+        continue;
+      }
+      if ([...existing, ...toInsert].some((slot) =>
+        slot.startsAt < endsAt && slot.endsAt > startsAt)) {
+        skippedCount++;
+        continue;
+      }
+      toInsert.push({ courtId, startsAt, endsAt, price: day.price.toFixed(2) });
+    }
+  }
+  const created = toInsert.length ? await insertCourtSlots(tx, toInsert) : [];
+  return { createdCount: created.length, skippedCount, startDate, endDate, slots: created };
+}
+
+export async function autoGenerateWeekSlots(
+  db: Db,
+  ownerUserId: string,
+  courtId: string,
+  input: AutoGenerateWeekInput,
+) {
+  const now = new Date();
+  const startDate = input.startDate ?? vietnamDateString(now);
+  if (startDate < vietnamDateString(now)) {
+    throw new HTTPException(400, { message: "startDate cannot be in the past" });
+  }
+  return db.transaction(async (tx) => {
+    // Serialize generation for this court and read its latest schedule only after acquiring the lock.
+    if (!(await lockOwnedActiveCourt(tx, courtId, ownerUserId))) {
+      if (!(await findOwnedCourt(tx, courtId, ownerUserId))) {
+        throw new HTTPException(404, { message: "Court not found" });
+      }
+      throw new HTTPException(409, { message: "Venue and court must be active" });
+    }
+    const schedule = await findCourtSchedule(tx, courtId);
+    if (!schedule?.enabled) {
+      throw new HTTPException(409, { message: "An enabled court schedule is required" });
+    }
+    const validated = courtScheduleSchema.safeParse({
+      enabled: schedule.enabled, days: schedule.days, closedDates: schedule.closedDates,
+    });
+    if (!validated.success || !validated.data.enabled) {
+      throw new HTTPException(409, { message: "Stored court schedule is invalid" });
+    }
+    return createSlotsFromSchedule(tx, courtId, startDate, input.days, validated.data, now);
+  });
+}
+
+// Called only by the daily Worker cron. GET endpoints never generate availability.
+export async function generateCourtSlotsForScheduledCourts(db: Db, now = new Date()) {
+  const scheduledCourts = await findScheduledActiveCourts(db);
+  const startDate = vietnamDateString(now);
+  const endDate = addDaysToDateStr(startDate, 6);
+  let processedCount = 0;
+  let failedCount = 0;
+  let createdCount = 0;
+  let skippedCount = 0;
+  for (const court of scheduledCourts) {
+    try {
+      const result = await db.transaction(async (tx) => {
+        if (!(await lockActiveScheduledCourt(tx, court.id))) return null;
+        const schedule = await findCourtSchedule(tx, court.id);
+        if (!schedule?.enabled) return null;
+        const validated = courtScheduleSchema.safeParse({
+          enabled: schedule.enabled, days: schedule.days, closedDates: schedule.closedDates,
+        });
+        if (!validated.success || !validated.data.enabled) return null;
+        return createSlotsFromSchedule(tx, court.id, startDate, 7, validated.data, now);
+      });
+      if (!result) continue;
+      processedCount++;
+      createdCount += result.createdCount;
+      skippedCount += result.skippedCount;
+    } catch (error) {
+      failedCount++;
+      console.error(
+        "Scheduled court slot generation failed",
+        court.id,
+        error instanceof Error ? error.name : "UnknownError",
+      );
+    }
+  }
+  return { startDate, endDate, processedCount, failedCount, createdCount, skippedCount };
+}
+
+export function generateScheduledCourtSlots(
+  env: { DATABASE_URL?: string },
+  now = new Date(),
+) {
+  return withDb(env.DATABASE_URL, (db) => generateCourtSlotsForScheduledCourts(db, now));
+}

@@ -1,0 +1,107 @@
+import { z } from "zod";
+
+const uuidSchema = z.uuid();
+
+export const createVenueSchema = z.strictObject({
+  name: z.string().trim().min(1).max(120),
+  address: z.string().trim().min(1).max(500),
+  areaName: z.string().trim().min(1).max(120),
+  city: z.string().trim().min(1).max(120),
+});
+
+export const updateVenueSchema = z.strictObject({
+  name: z.string().trim().min(1).max(120).optional(),
+  address: z.string().trim().min(1).max(500).optional(),
+  areaName: z.string().trim().min(1).max(120).optional(),
+  city: z.string().trim().min(1).max(120).optional(),
+}).refine(
+  (v) =>
+    v.name !== undefined ||
+    v.address !== undefined ||
+    v.areaName !== undefined ||
+    v.city !== undefined,
+  { message: "At least one venue field is required" },
+);
+
+export const createCourtSchema = z.object({
+  venueId: uuidSchema,
+  sportId: z.coerce.number().int().min(1).max(32767),
+  name: z.string().trim().min(1).max(80),
+  surfaceType: z.string().trim().max(50).optional(),
+  status: z.enum(["ACTIVE", "MAINTENANCE", "INACTIVE"]).default("ACTIVE"),
+});
+
+export const updateCourtSchema = z.object({
+  name: z.string().trim().min(1).max(80).optional(),
+  sportId: z.coerce.number().int().min(1).max(32767).optional(),
+  surfaceType: z.string().trim().max(50).nullable().optional(),
+  status: z.enum(["ACTIVE", "MAINTENANCE", "INACTIVE"]).optional(),
+}).refine(
+  (v) =>
+    v.name !== undefined ||
+    v.sportId !== undefined ||
+    v.surfaceType !== undefined ||
+    v.status !== undefined,
+  { message: "At least one court field is required" },
+);
+
+export const createCourtSlotsSchema = z.object({
+  slots: z.array(z.object({
+    startsAt: z.iso.datetime({ offset: true }),
+    endsAt: z.iso.datetime({ offset: true }),
+    price: z.coerce.number().positive().max(9999999999.99),
+  })).min(1).max(100),
+});
+
+export const updateCourtSlotSchema = z.object({
+  startsAt: z.iso.datetime({ offset: true }).optional(),
+  endsAt: z.iso.datetime({ offset: true }).optional(),
+  price: z.coerce.number().positive().max(9999999999.99).optional(),
+}).refine(
+  (v) => v.startsAt !== undefined || v.endsAt !== undefined || v.price !== undefined,
+  { message: "At least one slot field is required" },
+);
+
+export const batchUpdatePricingSchema = z.object({
+  price: z.coerce.number().positive().max(9999999999.99),
+  fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  startHour: z.number().int().min(0).max(23).optional(),
+  endHour: z.number().int().min(1).max(24).optional(),
+});
+
+export const updateOwnerProfileSchema = z.object({
+  displayName: z.string().trim().max(80).optional(),
+  phone: z.string().trim().regex(/^[0-9+\s()-]{8,20}$/, "Invalid phone number").transform((p) => p.replace(/\s+/g, "")).nullable().optional(),
+  bio: z.string().trim().max(500).optional(),
+}).refine(
+  (v) => v.displayName !== undefined || v.phone !== undefined || v.bio !== undefined,
+  { message: "At least one profile field is required" },
+);
+
+const hhmmRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
+export const calendarDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((value) => {
+    const time = Date.parse(`${value}T00:00:00Z`);
+    return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
+  }, "Invalid calendar date");
+
+export const courtScheduleSchema = z.strictObject({
+  enabled: z.boolean(),
+  days: z.array(z.strictObject({
+    dayOfWeek: z.number().int().min(0).max(6), // Sunday = 0
+    openTime: z.string().regex(hhmmRegex),
+    closeTime: z.string().regex(hhmmRegex),
+    durationMinutes: z.number().int().min(15).max(240),
+    price: z.number().int().positive().max(9999999999),
+  }).refine((day) => day.closeTime > day.openTime, "closeTime must be after openTime")).max(7)
+    .refine((days) => new Set(days.map((day) => day.dayOfWeek)).size === days.length, "Duplicate weekday"),
+  closedDates: z.array(calendarDateSchema).max(366)
+    .refine((dates) => new Set(dates).size === dates.length, "Duplicate closed date"),
+}).refine((config) => !config.enabled || config.days.length > 0,
+  "Enabled schedule requires at least one weekday");
+
+export const autoGenerateWeekSlotsSchema = z.strictObject({
+  startDate: calendarDateSchema.optional(),
+  days: z.number().int().min(1).max(7).default(7),
+});

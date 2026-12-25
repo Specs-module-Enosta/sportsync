@@ -1,0 +1,24 @@
+# Configure PayOS runtime URLs for Workers (staging top-up link error) — 2026-12-24
+
+- Request: staging wallet top-up page shows "Cổng PayOS chưa sẵn sàng để tạo liên kết. Đơn nạp đã được lưu ở trạng thái chờ; hãy bấm \"Tạo lại liên kết PayOS\"." (top-up `SS392781`, 10,000 VND). The earlier signup 405 is resolved; auth and wallet API requests now reach the backend through the Vercel proxy.
+- Repository/branch: `Sportsync-backend`, branch `fix/wallets-payos-worker-vars` from `develop` at `7ff4ee5`; changes uncommitted, no push/merge/deploy.
+- Root cause:
+  - `src/modules/matches/payos.ts` `configured()` requires `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY`, `PAYOS_API_URL`, `PAYOS_RETURN_URL`, and `PAYOS_CANCEL_URL`; otherwise it throws HTTP 503.
+  - `wallets.service.ts` `create()` catches that error and leaves the pending top-up without a checkout link, returning `paymentProviderUnavailable: true`; the frontend displays the quoted message.
+  - The staging Worker has the three PayOS secrets and `CORS_ALLOWED_ORIGIN`, but none of `PAYOS_API_URL`, `PAYOS_RETURN_URL`, `PAYOS_CANCEL_URL` (confirmed from the Worker settings screenshot and `wrangler.jsonc`, which declared no `vars`).
+  - `Sportsync-deploy` `deploy-backend-worker.yml` deploys with only `--var CORS_ALLOWED_ORIGIN:...`; without these in `wrangler.jsonc`, they are absent from the deployed Worker. The same gap affects match payments and server-side PayOS reconciliation.
+- Changes:
+  - `wrangler.jsonc`: added per-environment non-secret `vars`:
+    - `staging`: `PAYOS_API_URL=https://api-merchant.payos.vn`, `PAYOS_RETURN_URL` and `PAYOS_CANCEL_URL` = `https://sportsync-frontend-staging.vercel.app/nguoi-choi/giao-dich-cua-toi`.
+    - `production`: `PAYOS_API_URL=https://api-merchant.payos.vn`, `PAYOS_RETURN_URL` and `PAYOS_CANCEL_URL` = `https://sportsync-frontend.vercel.app/nguoi-choi/giao-dich-cua-toi`.
+  - `test/app.test.mjs`: added a test that the Worker config supplies the PayOS API URL and Vercel return/cancel URLs for both environments.
+- Checks:
+  - `npx wrangler deploy --dry-run --env staging --var "CORS_ALLOWED_ORIGIN:https://sportsync-frontend-staging.vercel.app"`: passed; bindings list includes `PAYOS_API_URL`, `PAYOS_RETURN_URL`, `PAYOS_CANCEL_URL`, and `CORS_ALLOWED_ORIGIN`.
+  - `npm run lint`: passed.
+  - `npm test`: 35/35 passed (including the new config test).
+- Limitations/follow-ups:
+  - Changes are not committed/pushed; staging Worker will keep failing until this is merged into backend `develop` and `Sportsync-deploy` `deploy-backend-worker.yml` is dispatched for `develop`.
+  - After deploy, the existing pending top-up `SS392781` can be recovered from the UI via "Tạo lại liên kết PayOS" (or creating a new top-up) because it was saved with no checkout link.
+  - Verify a real staging top-up link creation and PayOS confirmation after deploy; also ensure existing PayOS secrets remain in the staging Worker (deployment does not delete omitted secrets).
+  - Production deploy is not performed in this task.
+- Security: no secrets were read or printed; only variable names/public URLs were inspected.

@@ -1,0 +1,32 @@
+{
+  "name": "sportsync-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "install:all": "npm --prefix apps/backend ci && npm --prefix apps/frontend ci",
+    "install:backend": "npm --prefix apps/backend ci",
+    "install:frontend": "npm --prefix apps/frontend ci",
+    "dev:backend": "npm --prefix apps/backend run dev:node",
+    "dev:frontend": "npm --prefix apps/frontend run dev",
+    "lint": "npm --prefix apps/backend run lint && npm --prefix apps/frontend run lint",
+    "lint:backend": "npm --prefix apps/backend run lint",
+    "lint:frontend": "npm --prefix apps/frontend run lint",
+    "typecheck": "npm --prefix apps/backend run lint && npm --prefix apps/frontend run typecheck",
+    "typecheck:frontend": "npm --prefix apps/frontend run typecheck",
+    "test": "npm --prefix apps/backend test",
+    "test:backend": "npm --prefix apps/backend test",
+    "build": "npm --prefix apps/backend run build && npm --prefix apps/frontend run build",
+    "build:backend": "npm --prefix apps/backend run build",
+    "build:frontend": "npm --prefix apps/frontend run build",
+    "db:generate": "npm --prefix apps/backend run db:generate",
+    "db:migrate": "npm --prefix apps/backend run db:migrate",
+    "db:seed": "npm --prefix apps/backend run db:seed",
+    "db:seed:sports": "npm --prefix apps/backend run db:seed:sports",
+    "worker:dry-run": "npm --prefix apps/backend exec -- wrangler deploy --dry-run --env staging",
+    "docker:up": "docker compose up --build -d",
+    "docker:down": "docker compose down"
+  }
+}

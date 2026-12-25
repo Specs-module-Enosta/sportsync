@@ -1,0 +1,53 @@
+import { neon } from "@neondatabase/serverless";
+import { Hono } from "hono";
+import { corsMiddleware } from "./middlewares/cors.js";
+import { errorHandler } from "./middlewares/error-handler.js";
+import { authRoutes } from "./modules/auth/auth.routes.js";
+import { courtsRoutes } from "./modules/courts/courts.routes.js";
+import { adminVenueRoutes } from "./modules/courts/admin-venues.routes.js";
+import { usersRoutes } from "./modules/users/users.routes.js";
+import { matchesRoutes, bookingDecisionRoutes, adminSportRoutes, paymentWebhookRoutes, slotRoutes } from "./modules/matches/matches.routes.js";
+import { walletRoutes } from "./modules/wallets/wallets.routes.js";
+import { notificationsRoutes } from "./modules/notifications/notifications.routes.js";
+import { adminRevenueRoutes, revenueRoutes } from "./modules/revenue/revenue.routes.js";
+import { publicVenueRoutes } from "./modules/public-venues/public-venues.routes.js";
+import { directBookingRoutes } from "./modules/direct-bookings/direct-bookings.routes.js";
+import type { AppEnv } from "./types.js";
+
+export const app = new Hono<AppEnv>();
+
+app.use(corsMiddleware);
+
+app.get("/health", (c) => c.json({ status: "ok", service: "sportsync-backend" }));
+
+app.get("/health/ready", async (c) => {
+  if (!c.env.DATABASE_URL) {
+    return c.json({ status: "unavailable", database: "not_configured" }, 503);
+  }
+  try {
+    await neon(c.env.DATABASE_URL)`SELECT 1`;
+    return c.json({ status: "ok", database: "connected" });
+  } catch {
+    return c.json({ status: "unavailable", database: "unreachable" }, 503);
+  }
+});
+
+app.route("/users", usersRoutes);
+app.route("/users", authRoutes);
+app.route("/courts", courtsRoutes);
+app.route("/admin/venues", adminVenueRoutes);
+app.route("/revenue", revenueRoutes);
+app.route("/admin/revenue", adminRevenueRoutes);
+app.route("/matches", matchesRoutes);
+app.route("/bookings", bookingDecisionRoutes);
+app.route("/bookings", directBookingRoutes);
+app.route("/admin/sports", adminSportRoutes);
+app.route("/payments", paymentWebhookRoutes);
+app.route("/wallets", walletRoutes);
+app.route("/notifications", notificationsRoutes);
+app.route("/court-slots", slotRoutes);
+app.route("/public/venues", publicVenueRoutes);
+
+app.notFound((c) => c.json({ error: "Not found" }, 404));
+
+app.onError(errorHandler);

@@ -1,0 +1,153 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand-primary: var(--color-brand-600);
+  --color-accent-primary: var(--color-accent-400);
+  --color-navy: var(--color-neutral-900);
+  --color-default-font: var(--color-neutral-900);
+  --color-subtext-color: var(--color-neutral-600);
+  --color-neutral-border: var(--color-neutral-200);
+  --color-default-background: var(--color-neutral-0);
+  --color-page-background: var(--color-neutral-50);
+  --color-white: rgb(255 255 255);
+
+  --color-brand-50: rgb(239 246 255);
+  --color-brand-100: rgb(219 234 254);
+  --color-brand-200: rgb(191 219 254);
+  --color-brand-300: rgb(147 197 253);
+  --color-brand-400: rgb(96 165 250);
+  --color-brand-500: rgb(59 130 246);
+  --color-brand-600: rgb(37 99 235);
+  --color-brand-700: rgb(29 78 216);
+  --color-brand-800: rgb(30 64 175);
+  --color-brand-900: rgb(30 58 138);
+
+  --color-neutral-0: rgb(255 255 255);
+  --color-neutral-50: rgb(245 247 251);
+  --color-neutral-100: rgb(238 241 246);
+  --color-neutral-200: rgb(226 231 239);
+  --color-neutral-300: rgb(203 211 223);
+  --color-neutral-400: rgb(148 160 180);
+  --color-neutral-500: rgb(100 112 138);
+  --color-neutral-600: rgb(74 85 109);
+  --color-neutral-700: rgb(52 62 84);
+  --color-neutral-800: rgb(30 40 64);
+  --color-neutral-900: rgb(16 27 53);
+  --color-neutral-950: rgb(11 18 32);
+
+  --color-accent-50: rgb(236 254 255);
+  --color-accent-100: rgb(207 250 254);
+  --color-accent-300: rgb(103 232 249);
+  --color-accent-400: rgb(34 211 238);
+  --color-accent-600: rgb(8 145 178);
+  --color-accent-700: rgb(14 116 144);
+
+  --color-success-50: rgb(240 253 244);
+  --color-success-100: rgb(220 252 231);
+  --color-success-600: rgb(22 163 74);
+  --color-success-700: rgb(21 128 61);
+  --color-success-800: rgb(22 101 52);
+
+  --color-warning-50: rgb(255 251 235);
+  --color-warning-100: rgb(254 243 199);
+  --color-warning-500: rgb(245 158 11);
+  --color-warning-700: rgb(180 83 9);
+  --color-warning-800: rgb(146 64 14);
+
+  --color-error-50: rgb(254 242 242);
+  --color-error-100: rgb(254 226 226);
+  --color-error-500: rgb(239 68 68);
+  --color-error-600: rgb(220 38 38);
+  --color-error-700: rgb(185 28 28);
+
+  --color-football-50: rgb(236 253 245);
+  --color-football-600: rgb(5 150 105);
+  --color-football-700: rgb(4 120 87);
+  --color-badminton-50: rgb(245 243 255);
+  --color-badminton-600: rgb(124 58 237);
+  --color-badminton-700: rgb(109 40 217);
+  --color-pickleball-50: rgb(247 254 231);
+  --color-pickleball-600: rgb(101 163 13);
+  --color-pickleball-700: rgb(77 124 15);
+
+  --text-display: 56px;
+  --text-display--font-weight: 800;
+  --text-display--letter-spacing: -0.025em;
+  --text-display--line-height: 68px;
+  --text-heading-1: 36px;
+  --text-heading-1--font-weight: 700;
+  --text-heading-1--letter-spacing: -0.02em;
+  --text-heading-1--line-height: 48px;
+  --text-heading-2: 26px;
+  --text-heading-2--font-weight: 700;
+  --text-heading-2--letter-spacing: -0.015em;
+  --text-heading-2--line-height: 36px;
+  --text-heading-3: 18px;
+  --text-heading-3--font-weight: 700;
+  --text-heading-3--letter-spacing: -0.005em;
+  --text-heading-3--line-height: 28px;
+  --text-body: 15px;
+  --text-body--font-weight: 400;
+  --text-body--letter-spacing: 0em;
+  --text-body--line-height: 24px;
+  --text-body-bold: 15px;
+  --text-body-bold--font-weight: 600;
+  --text-body-bold--letter-spacing: 0em;
+  --text-body-bold--line-height: 24px;
+  --text-caption: 13px;
+  --text-caption--font-weight: 400;
+  --text-caption--letter-spacing: 0em;
+  --text-caption--line-height: 20px;
+  --text-caption-bold: 13px;
+  --text-caption-bold--font-weight: 600;
+  --text-caption-bold--letter-spacing: 0em;
+  --text-caption-bold--line-height: 20px;
+
+  --font-display: "Be Vietnam Pro";
+  --font-heading-1: "Be Vietnam Pro";
+  --font-heading-2: "Be Vietnam Pro";
+  --font-heading-3: "Be Vietnam Pro";
+  --font-body: Inter;
+  --font-body-bold: Inter;
+  --font-caption: Inter;
+  --font-caption-bold: Inter;
+
+  --shadow-sm: 0px 1px 2px 0px rgb(16 27 53 / 0.06);
+  --shadow-md: 0px 4px 16px -4px rgb(16 27 53 / 0.1), 0px 1px 3px 0px rgb(16 27 53 / 0.05);
+  --shadow-lg: 0px 16px 40px -12px rgb(16 27 53 / 0.2);
+  --shadow-overlay: 0px 24px 64px -16px rgb(11 18 32 / 0.25);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+
+  --spacing-112: 28rem;
+  --spacing-144: 36rem;
+  --spacing-192: 48rem;
+  --spacing-256: 64rem;
+  --spacing-320: 80rem;
+}
+
+@utility container {
+  padding-left: 16px;
+  padding-right: 16px;
+  @media (width >= theme(--breakpoint-sm)) { padding-left: calc((100vw + 16px - 640px) / 2); padding-right: calc((100vw + 16px - 640px) / 2); }
+  @media (width >= theme(--breakpoint-md)) { padding-left: calc((100vw + 16px - 768px) / 2); padding-right: calc((100vw + 16px - 768px) / 2); }
+  @media (width >= theme(--breakpoint-lg)) { padding-left: calc((100vw + 16px - 1024px) / 2); padding-right: calc((100vw + 16px - 1024px) / 2); }
+  @media (width >= theme(--breakpoint-xl)) { padding-left: calc((100vw + 16px - 1280px) / 2); padding-right: calc((100vw + 16px - 1280px) / 2); }
+  @media (width >= theme(--breakpoint-2xl)) { padding-left: calc((100vw + 16px - 1536px) / 2); padding-right: calc((100vw + 16px - 1536px) / 2); }
+}
+
+@custom-variant mobile (@media (max-width: 767px));
+@layer base {
+  html, body, #root { min-height: 100%; }
+  body {
+    margin: 0;
+    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+    color: var(--color-default-font);
+    background: var(--color-page-background);
+    -webkit-font-smoothing: antialiased;
+  }
+}

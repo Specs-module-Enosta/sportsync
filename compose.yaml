@@ -1,0 +1,43 @@
+services:
+  backend:
+    build:
+      context: ./apps/backend
+      dockerfile: Dockerfile.dev
+    ports:
+      - "127.0.0.1:8080:3000"
+    env_file:
+      - path: ./apps/backend/.env
+        required: false
+    environment:
+      PORT: "3000"
+      CORS_ALLOWED_ORIGIN: http://localhost:3000
+      CHOKIDAR_USEPOLLING: "true"
+    volumes:
+      - ./apps/backend:/app
+      - backend_node_modules:/app/node_modules
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  frontend:
+    build:
+      context: ./apps/frontend
+      dockerfile: Dockerfile.dev
+    ports:
+      - "127.0.0.1:3000:5173"
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      VITE_API_URL: /api
+      VITE_APP_NAME: Sport Sync
+      CHOKIDAR_USEPOLLING: "true"
+    volumes:
+      - ./apps/frontend:/app
+      - frontend_node_modules:/app/node_modules
+
+volumes:
+  backend_node_modules:
+  frontend_node_modules:

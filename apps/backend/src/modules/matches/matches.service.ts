@@ -1,0 +1,130 @@
+import { HTTPException } from "hono/http-exception";
+import type { z } from "zod";
+import { withDb } from "../../db/client.js";
+import type { AppEnv } from "../../types.js";
+import { createPaymentLink } from "./payos.js";
+import { recordTopupPayment } from "../wallets/wallets.repository.js";
+import type {
+  cancelOwnerBookingSchema,
+  collectBookingPaymentSchema,
+  createGuestBookingSchema,
+} from "./matches.schema.js";
+import {
+  assertRole, availableSlots, cancelOwnerBooking, cancelRoom, collectOwnerBookingPayment, configureSport,
+  createGuestBooking as createGuestBookingRecord, createRoom, decideRoomBooking, getOwnerBooking,
+  getOwnedPayment, getRoom, joinRoom, listRefunds, openRooms, ownerBookings, processDueRooms,
+  processRoom, recordPayment, savePaymentLink, withdrawRoom,
+} from "./matches.repository.js";
+
+type Bindings = AppEnv["Bindings"];
+type GuestBookingInput = z.infer<typeof createGuestBookingSchema>;
+type CollectPaymentInput = z.infer<typeof collectBookingPaymentSchema>;
+type CancelOwnerBookingInput = z.infer<typeof cancelOwnerBookingSchema>;
+function paymentConfig(env: Bindings) {
+  return {
+    clientId: env.PAYOS_CLIENT_ID, apiKey: env.PAYOS_API_KEY,
+    checksumKey: env.PAYOS_CHECKSUM_KEY, apiUrl: env.PAYOS_API_URL,
+    returnUrl: env.PAYOS_RETURN_URL, cancelUrl: env.PAYOS_CANCEL_URL,
+  };
+}
+async function attachLink(env: Bindings, payment: {
+  id: string; orderCode: number; amount: number; expiresAt: Date;
+  checkoutUrl: string | null; qrCode: string | null;
+}) {
+  if (payment.checkoutUrl && payment.qrCode) return payment;
+  const link = await createPaymentLink(paymentConfig(env), payment.orderCode,
+    payment.amount, payment.expiresAt);
+  return withDb(env.DATABASE_URL, (db) => savePaymentLink(db, payment.id, link));
+}
+
+export async function create(env: Bindings, actor: { id: string; role: string },
+  input: { courtSlotId: string; minPlayers: number; maxPlayers: number }) {
+  assertRole(actor.role, ["PLAYER"]);
+  const result = await withDb(env.DATABASE_URL, (db) => createRoom(db, actor.id, input));
+  try {
+    return { ...result, payment: await attachLink(env, result.payment) };
+  } catch {
+    // The private draft and reservation remain recoverable via /payment-link.
+    return { ...result, payment: result.payment, paymentProviderUnavailable: true };
+  }
+}
+export async function createGuestBooking(env: Bindings, actor: { id: string; role: string },
+  input: GuestBookingInput) {
+  assertRole(actor.role, ["VENUE_OWNER"]);
+  return withDb(env.DATABASE_URL, (db) => createGuestBookingRecord(db, actor.id, input));
+}
+export async function join(env: Bindings, actor: { id: string; role: string }, id: string) {
+  assertRole(actor.role, ["PLAYER"]);
+  const result = await withDb(env.DATABASE_URL, (db) => joinRoom(db, id, actor.id));
+  if (!result.payment) return result;
+  try {
+    return { ...result, payment: await attachLink(env, result.payment) };
+  } catch {
+    return { ...result, paymentProviderUnavailable: true };
+  }
+}
+export async function link(env: Bindings, actor: { id: string; role: string }, id: string, kind: string) {
+  assertRole(actor.role, ["PLAYER"]);
+  if (kind === "SETTLEMENT") {
+    await withDb(env.DATABASE_URL, (db) => processRoom(db, id));
+  }
+  const payment = await withDb(env.DATABASE_URL, (db) => getOwnedPayment(db, id, actor.id, kind));
+  return { payment: await attachLink(env, payment) };
+}
+export const details = (env: Bindings, actorId: string, id: string) =>
+  withDb(env.DATABASE_URL, async (db) => {
+    await processRoom(db, id);
+    return getRoom(db, id, actorId);
+  });
+export const withdraw = (env: Bindings, actorId: string, id: string) =>
+  withDb(env.DATABASE_URL, (db) => withdrawRoom(db, id, actorId));
+export const cancel = (env: Bindings, actor: { id: string; role: string }, id: string, reason: string) =>
+  withDb(env.DATABASE_URL, (db) => cancelRoom(db, id, actor.id, actor.role, reason));
+export async function decide(env: Bindings, actor: { id: string; role: string }, bookingId: string,
+  decision: "APPROVED" | "REJECTED", reason?: string) {
+  assertRole(actor.role, ["VENUE_OWNER"]);
+  return withDb(env.DATABASE_URL, (db) => decideRoomBooking(db, bookingId, actor.id, decision, reason));
+}
+export const refunds = (env: Bindings, actor: { id: string; role: string }, id: string) =>
+  withDb(env.DATABASE_URL, (db) => listRefunds(db, id, actor.id, actor.role));
+export async function configure(env: Bindings, actor: { id: string; role: string },
+  code: string, input: { defaultDepositAmount?: number; cutoffMinutes?: number;
+    settlementTimeoutMinutes?: number; holdMinutes?: number }) {
+  assertRole(actor.role, ["ADMIN"]);
+  return withDb(env.DATABASE_URL, (db) => configureSport(db, code, input));
+}
+export const slots = (env: Bindings) =>
+  withDb(env.DATABASE_URL, (db) => availableSlots(db));
+export const matches = (env: Bindings) => withDb(env.DATABASE_URL, (db) => openRooms(db));
+export const bookings = (env: Bindings, actor: { id: string; role: string }) => {
+  assertRole(actor.role, ["VENUE_OWNER"]);
+  return withDb(env.DATABASE_URL, (db) => ownerBookings(db, actor.id));
+};
+export const bookingDetails = (env: Bindings, actor: { id: string; role: string }, id: string) => {
+  assertRole(actor.role, ["VENUE_OWNER"]);
+  return withDb(env.DATABASE_URL, (db) => getOwnerBooking(db, id, actor.id));
+};
+export const collectBookingPayment = (env: Bindings, actor: { id: string; role: string }, id: string,
+  input: CollectPaymentInput) => {
+  assertRole(actor.role, ["VENUE_OWNER"]);
+  return withDb(env.DATABASE_URL, (db) => collectOwnerBookingPayment(db, id, actor.id, input));
+};
+export const cancelOwnerBookingById = (env: Bindings, actor: { id: string; role: string }, id: string,
+  input: CancelOwnerBookingInput) => {
+  assertRole(actor.role, ["VENUE_OWNER"]);
+  return withDb(env.DATABASE_URL, (db) => cancelOwnerBooking(db, id, actor.id, input));
+};
+export const received = (env: Bindings, order: {
+  orderCode: number; amount: number; currency: string; paymentLinkId: string; reference: string;
+}) => withDb(env.DATABASE_URL, async (db) => {
+  try {
+    return await recordPayment(db, order);
+  } catch (error) {
+    if (error instanceof HTTPException && error.status === 404) {
+      return recordTopupPayment(db, order);
+    }
+    throw error;
+  }
+});
+export const closeDue = (env: Bindings) =>
+  withDb(env.DATABASE_URL, (db) => processDueRooms(db));

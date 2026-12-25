@@ -1,0 +1,31 @@
+# Vercel API proxy for relative `/api` requests (405 on staging signup) — 2026-12-24
+
+- Request: fix `auth-api-inM_uhYP.js:1 POST https://sportsync-frontend-staging.vercel.app/api/users/signUp 405 (Method Not Allowed)`.
+- Repository/branch: `Sportsync-frontend`, `fix/deploy-vercel-api-proxy` created from local `develop` at `a59dd50` (merge of PR #2). Changes are uncommitted; no commit/push/deploy performed.
+- Root cause:
+  - `src/lib/auth-api.ts` (and `wallet-api.ts`, `matches-api.ts`) builds requests from `API_BASE = import.meta.env.VITE_API_URL || "/api"`.
+  - The Vercel build had no absolute `VITE_API_URL`, so the browser sent `POST /api/users/signUp` to the same Vercel host.
+  - Vercel static hosting serves the SPA fallback rewrite `/(.*) -> /index.html` for non-file paths; that static route does not accept `POST`, producing `405 Method Not Allowed`.
+- Fix:
+  - `vercel.json`: added proxy rewrites before the SPA fallback:
+    - `/api/:path*` with `has` host `sportsync-frontend.vercel.app` → `https://sportsync-backend.levanhuy06042003.workers.dev/:path*` (Production).
+    - `/api/:path*` (all other Vercel hosts, including `sportsync-frontend-staging.vercel.app`) → `https://sportsync-backend-staging.levanhuy06042003.workers.dev/:path*` (Staging).
+    - Kept `/(.*) -> /index.html` last so client-side routes still fall back to the SPA.
+  - `docs/ci-cd.md`: documented the Vercel API proxy mapping, requirement that the backend be deployed with matching routes and `CORS_ALLOWED_ORIGIN`, and that `VITE_API_URL` (absolute origin) still takes precedence.
+  - No client source changes and no hardcoded API URL in source; the proxy keeps session cookies first-party on the Vercel host.
+- Checks (run on the task branch in the Docker dev frontend container):
+  - `npm run lint`: passed.
+  - `npm run typecheck`: passed.
+  - `npm run build`: passed (Vite 8.4.5, `auth-api-inM_uhYP.js` emitted).
+  - `vercel.json` parsed as valid JSON and rewrites inspected.
+- Verified staging blockers outside this change (no secrets read/printed):
+  - Backend staging Worker is stale: `POST https://sportsync-backend-staging.levanhuy06042003.workers.dev/users/signUp` returns `404 {"error":"Not found"}`, `GET /wallets/me` returns 404, and CORS responses for the staging origin lack `Access-Control-Allow-Credentials: true`. It was deployed before backend PR #5/#6 merged into `develop` (`7ff4ee5`); the last scheduled sync in `Sportsync-deploy` ran `2026-12-24T01:43:51Z` (run `51485025716`).
+  - `sportsync-frontend-staging.vercel.app` currently has Vercel deployment protection: requests without a Vercel session receive the Vercel login page instead of the app.
+  - Local Vercel CLI credentials exist but the API token returns 403 `Not authorized`, so Vercel project/environment settings could not be read or changed from here.
+- Limitations/follow-ups:
+  - Live staging verification of the proxy is pending because the change is not committed/pushed to `develop` and Vercel has not rebuilt with the new `vercel.json`.
+  - Backend staging needs a deploy from `Sportsync-deploy` `deploy-backend-worker.yml` with `source_ref=develop` (or the scheduled sync catching up) so `/users/signUp`, `/wallets/*`, and credentialed CORS are live.
+  - After both deploy: confirm `POST https://sportsync-frontend-staging.vercel.app/api/users/signUp` no longer returns 405, check authenticated cookie flow, and consider setting absolute `VITE_API_URL` in Vercel environment settings as an alternative/complement.
+  - Preview deployment URLs with random hosts are not in the backend `CORS_ALLOWED_ORIGIN` allowlist unless added separately.
+  - If unauthenticated public access to staging is desired, Vercel deployment protection must be adjusted in the Vercel dashboard.
+- Security: no secrets were read or printed.

@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+apps/*/dist/
+.wrangler/
+apps/*/.wrangler/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+apps/*/.env
+apps/*/.env.*
+!apps/*/.env.example
+.dev.vars
+.dev.vars.*
+apps/*/.dev.vars
+apps/*/.dev.vars.*
+
+# Logs & OS artifacts
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

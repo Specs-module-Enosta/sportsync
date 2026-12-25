@@ -1,0 +1,46 @@
+{
+  "name": "sportsync-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "lint": "tsc --noEmit",
+    "build": "tsc",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "start": "node dist/server.js",
+    "dev": "npm run build && node --watch dist/server.js",
+    "dev:docker": "tsx watch src/server.ts",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:seed": "tsx --env-file=.env src/db/seeds/accounts.ts",
+    "db:seed:sports": "tsx --env-file=.env src/db/seeds/sports.ts",
+    "dev:node": "tsx watch --env-file=.env src/server.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "drizzle-kit": "^0.31.11",
+    "pg": "^8.23.1",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.0",
+    "wrangler": "^4.176.1"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.13",
+    "@neon/config": "^1.18.2",
+    "@neon/env": "^2.1.31",
+    "@neondatabase/serverless": "^1.2.2",
+    "bcryptjs": "^3.0.3",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^5.0.4",
+    "zod": "^4.6.7"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261217.1": true,
+    "esbuild@0.18.20": true,
+    "esbuild@0.25.12": true
+  }
+}

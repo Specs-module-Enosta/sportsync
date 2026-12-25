@@ -1,0 +1,25 @@
+export type AuthUser = {
+    id: string;
+    role: string;
+    email: string;
+};
+
+export type AppEnv = {
+    Bindings: {
+        DATABASE_URL?: string;
+        CORS_ALLOWED_ORIGIN?: string;
+        AUTH_SECRET?: string;
+        PAYOS_CLIENT_ID?: string;
+        PAYOS_API_KEY?: string;
+        PAYOS_CHECKSUM_KEY?: string;
+        PAYOS_API_URL?: string;
+        PAYOS_RETURN_URL?: string;
+        PAYOS_CANCEL_URL?: string;
+        FIREBASE_PROJECT_ID?: string;
+        FIREBASE_CLIENT_EMAIL?: string;
+        FIREBASE_PRIVATE_KEY?: string;
+    };
+    Variables: {
+        authUser: AuthUser;
+    };
+};

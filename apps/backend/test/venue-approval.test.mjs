@@ -1,0 +1,157 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { PgDialect } from "drizzle-orm/pg-core";
+import { HTTPException } from "hono/http-exception";
+import worker from "../dist/worker.js";
+import { app } from "../dist/app.js";
+import { createVenueSchema, updateVenueSchema } from "../dist/modules/courts/courts.schema.js";
+import { adminVenueQuerySchema, venueDecisionSchema } from "../dist/modules/courts/admin-venues.schema.js";
+import { createVenue } from "../dist/modules/courts/courts.service.js";
+import { decideVenue } from "../dist/modules/courts/admin-venues.service.js";
+import { updateVenueById } from "../dist/modules/courts/courts.repository.js";
+import { availableSlots, createRoom } from "../dist/modules/matches/matches.repository.js";
+
+const uuid = "11111111-1111-4111-8111-111111111111";
+const input = { name: "Court House", address: "1 Main St", areaName: "Center", city: "Da Nang" };
+
+test("venue creation requires only identity fields; owner cannot submit a status", () => {
+  assert.deepEqual(createVenueSchema.parse(input), input);
+  for (const body of [{ ...input, status: "ACTIVE" }, { ...input, address: " " }, {}]) {
+    assert.equal(createVenueSchema.safeParse(body).success, false);
+  }
+  assert.equal(updateVenueSchema.safeParse({ name: "Edited" }).success, true);
+  assert.equal(updateVenueSchema.safeParse({ status: "ACTIVE" }).success, false);
+  assert.equal(updateVenueSchema.safeParse({}).success, false);
+});
+
+test("admin decision validates status and a nonblank rejection reason", () => {
+  assert.equal(adminVenueQuerySchema.parse({ status: "PENDING_REVIEW" }).status, "PENDING_REVIEW");
+  assert.equal(adminVenueQuerySchema.safeParse({ status: "WRONG" }).success, false);
+  assert.equal(venueDecisionSchema.safeParse({ decision: "REJECTED" }).success, false);
+  assert.equal(venueDecisionSchema.safeParse({ decision: "REJECTED", reason: "  " }).success, false);
+  assert.equal(venueDecisionSchema.safeParse({ decision: "REJECTED", reason: "Location unverifiable" }).success, true);
+  assert.equal(venueDecisionSchema.safeParse({ decision: "APPROVED" }).success, true);
+});
+
+test("owner registration stores authenticated owner and pending status, not client status", async () => {
+  let saved;
+  const db = { insert: () => ({ values: (value) => {
+    saved = value;
+    return { returning: async () => [{ id: uuid, ...value }] };
+  } }) };
+  const result = await createVenue(db, uuid, input);
+  assert.equal(saved.ownerUserId, uuid);
+  assert.equal(saved.status, "PENDING_REVIEW");
+  assert.equal(result.status, "PENDING_REVIEW");
+});
+
+test("editing an approved or rejected venue atomically returns it to review without touching bookings", async () => {
+  let values;
+  let where;
+  const db = { update: () => ({ set: (value) => {
+    values = value;
+    return { where: (condition) => {
+      where = condition;
+      return { returning: async () => [{ id: uuid, status: "PENDING_REVIEW" }] };
+    } };
+  } }) };
+  await updateVenueById(db, uuid, uuid, { name: "New name" });
+  const dialect = new PgDialect();
+  const statusSql = dialect.sqlToQuery(values.status).sql;
+  const whereSql = dialect.sqlToQuery(where).sql;
+  assert.match(statusSql, /CASE WHEN .*status.* IN \('ACTIVE', 'INACTIVE'\) THEN 'PENDING_REVIEW' ELSE .*status.* END/);
+  assert.match(whereSql, /owner_user_id/);
+  assert.deepEqual(Object.keys(values).sort(), ["name", "status"]);
+});
+
+test("admin decision is conditional on PENDING_REVIEW and maps outcomes", async () => {
+  for (const [decision, status] of [["APPROVED", "ACTIVE"], ["REJECTED", "INACTIVE"]]) {
+    let update;
+    const db = { update: () => ({ set: (values) => {
+      update = values;
+      return { where: (condition) => ({ returning: async () => {
+        const query = new PgDialect().sqlToQuery(condition);
+        assert.match(query.sql, /venues.*status/);
+        assert.ok(query.params.includes("PENDING_REVIEW"));
+        return [{ id: uuid, status: values.status }];
+      } }) };
+    } }) };
+    assert.equal((await decideVenue(db, uuid, decision)).status, status);
+    assert.equal(update.status, status);
+  }
+});
+
+test("slot discovery filters inactive venues and courts before limiting results", async () => {
+  let predicate;
+  const db = {
+    select: () => ({ from: () => ({
+      innerJoin: () => chain,
+    }) }),
+  };
+  const chain = {
+    innerJoin: () => chain,
+    where: (where) => { predicate = where; return chain; },
+    orderBy: () => chain,
+    limit: async () => [],
+  };
+  assert.deepEqual(await availableSlots(db), { slots: [] });
+  const query = new PgDialect().sqlToQuery(predicate);
+  assert.match(query.sql, /venues.*status/);
+  assert.match(query.sql, /courts.*status/);
+  assert.equal(query.params.filter((value) => value === "ACTIVE").length, 2);
+});
+
+test("match creation rejects a pending venue or inactive court before booking/payment writes", async () => {
+  for (const [venueStatus, courtStatus] of [
+    ["PENDING_REVIEW", "ACTIVE"], ["INACTIVE", "ACTIVE"], ["ACTIVE", "MAINTENANCE"],
+  ]) {
+    let written = false;
+    const slot = { id: uuid, venueStatus, courtStatus };
+    const selectChain = { innerJoin: () => selectChain, where: async () => [slot] };
+    const tx = {
+      execute: async () => {},
+      select: () => ({ from: () => selectChain }),
+      insert: () => { written = true; throw new Error("unexpected insert"); },
+    };
+    const db = { transaction: (run) => run(tx) };
+    await assert.rejects(createRoom(db, uuid, { courtSlotId: uuid, minPlayers: 2, maxPlayers: 4 }),
+      (error) => error instanceof HTTPException && error.status === 409);
+    assert.equal(written, false);
+  }
+});
+
+test("stale decisions conflict and missing venue returns 404", async () => {
+  const db = {
+    update: () => ({ set: () => ({ where: () => ({ returning: async () => [] }) }) }),
+    select: () => ({ from: () => ({ where: () => Promise.resolve([{ id: uuid }]) }) }),
+  };
+  await assert.rejects(decideVenue(db, uuid, "APPROVED"),
+    (error) => error instanceof HTTPException && error.status === 409);
+  db.select = () => ({ from: () => ({ where: () => Promise.resolve([]) }) });
+  await assert.rejects(decideVenue(db, uuid, "APPROVED"),
+    (error) => error instanceof HTTPException && error.status === 404);
+});
+
+test("admin and owner endpoints require sessions in both shared runtimes", async () => {
+  const endpoints = [
+    ["GET", "/admin/venues?status=PENDING_REVIEW"],
+    ["POST", `/admin/venues/${uuid}/decision`],
+    ["GET", "/courts/venues"],
+    ["POST", "/courts/venues"],
+    ["PATCH", `/courts/venues/${uuid}`],
+  ];
+  for (const [method, path] of endpoints) {
+    const url = `https://sportsync.test${path}`;
+    const request = () => new Request(url, {
+      method, headers: { Origin: "https://sportsync.test", "Content-Type": "application/json" },
+      ...(method === "GET" ? {} : { body: JSON.stringify(input) }),
+    });
+    for (const response of [
+      await worker.fetch(request(), { AUTH_SECRET: "a".repeat(32) }),
+      await app.fetch(request(), { AUTH_SECRET: "a".repeat(32) }),
+    ]) {
+      assert.equal(response.status, 401, path);
+      assert.deepEqual(await response.json(), { error: "Authentication required" });
+    }
+  }
+});

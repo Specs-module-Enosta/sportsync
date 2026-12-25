@@ -1,0 +1,189 @@
+import type { Context } from "hono";
+import { z } from "zod";
+import { withDb } from "../../db/client.js";
+import type { AppEnv } from "../../types.js";
+import {
+  autoGenerateWeekSlots as autoGenerateWeekSlotsService,
+  batchUpdateCourtPricing as batchUpdateCourtPricingService,
+  createCourt as createCourtService,
+  createVenue as createVenueService,
+  createCourtSlots as createCourtSlotsService,
+  getCourtSchedule as getCourtScheduleService,
+  getOwnerProfile as getOwnerProfileService,
+  listActiveSports,
+  listOwnerCourts,
+  listOwnerVenues,
+  removeCourtSlot as removeCourtSlotService,
+  putCourtSchedule as putCourtScheduleService,
+  updateCourt as updateCourtService,
+  updateCourtSlot as updateCourtSlotService,
+  updateOwnerProfile as updateOwnerProfileService,
+  updateVenue as updateVenueService,
+} from "./courts.service.js";
+import {
+  autoGenerateWeekSlotsSchema,
+  batchUpdatePricingSchema,
+  createCourtSchema,
+  createVenueSchema,
+  createCourtSlotsSchema,
+  courtScheduleSchema,
+  updateCourtSchema,
+  updateCourtSlotSchema,
+  updateOwnerProfileSchema,
+  updateVenueSchema,
+} from "./courts.schema.js";
+
+export async function getOwnerProfile(c: Context<AppEnv>) {
+  const owner = c.get("authUser");
+  const data = await withDb(c.env.DATABASE_URL, (db) => getOwnerProfileService(db, owner.id));
+  return c.json({ data });
+}
+
+export async function patchOwnerProfile(c: Context<AppEnv>) {
+  const parsed = updateOwnerProfileSchema.safeParse(await c.req.json().catch(() => undefined));
+  if (!parsed.success) return c.json({ error: "Invalid request body", details: parsed.error.issues }, 400);
+  const owner = c.get("authUser");
+  const data = await withDb(c.env.DATABASE_URL, (db) =>
+    updateOwnerProfileService(db, owner.id, parsed.data),
+  );
+  return c.json({ data });
+}
+
+export async function getActiveSports(c: Context<AppEnv>) {
+  const data = await withDb(c.env.DATABASE_URL, (db) => listActiveSports(db));
+  return c.json({ data });
+}
+
+export async function getOwnerVenues(c: Context<AppEnv>) {
+  const owner = c.get("authUser");
+  const data = await withDb(c.env.DATABASE_URL, (db) => listOwnerVenues(db, owner.id));
+  return c.json({ data });
+}
+
+export async function postVenue(c: Context<AppEnv>) {
+  const parsed = createVenueSchema.safeParse(await c.req.json().catch(() => undefined));
+  if (!parsed.success) return c.json({ error: "Invalid request body", details: parsed.error.issues }, 400);
+  const data = await withDb(c.env.DATABASE_URL, (db) =>
+    createVenueService(db, c.get("authUser").id, parsed.data));
+  return c.json({ data }, 201);
+}
+
+export async function patchVenue(c: Context<AppEnv>) {
+  const parsedId = z.uuid().safeParse(c.req.param("venueId"));
+  if (!parsedId.success) return c.json({ error: "Invalid venue id" }, 400);
+  const parsed = updateVenueSchema.safeParse(await c.req.json().catch(() => undefined));
+  if (!parsed.success) return c.json({ error: "Invalid request body", details: parsed.error.issues }, 400);
+  const owner = c.get("authUser");
+  const data = await withDb(c.env.DATABASE_URL, (db) =>
+    updateVenueService(db, owner.id, parsedId.data, parsed.data),
+  );
+  return c.json({ data });
+}
+
+export async function getOwnerCourts(c: Context<AppEnv>) {
+  const owner = c.get("authUser");
+  const courts = await withDb(c.env.DATABASE_URL, (db) => listOwnerCourts(db, owner.id));
+  return c.json({ data: courts });
+}
+
+export async function postCourt(c: Context<AppEnv>) {
+  const parsed = createCourtSchema.safeParse(await c.req.json().catch(() => undefined));
+  if (!parsed.success) return c.json({ error: "Invalid request body", details: parsed.error.issues }, 400);
+  const owner = c.get("authUser");
+  const court = await withDb(c.env.DATABASE_URL, (db) => createCourtService(db, owner.id, parsed.data));
+  return c.json({ data: court }, 201);
+}
+
+export async function patchCourt(c: Context<AppEnv>) {
+  const parsedCourtId = z.uuid().safeParse(c.req.param("courtId"));
+  if (!parsedCourtId.success) return c.json({ error: "Invalid court id" }, 400);
+  const parsed = updateCourtSchema.safeParse(await c.req.json().catch(() => undefined));
+  if (!parsed.success) return c.json({ error: "Invalid request body", details: parsed.error.issues }, 400);
+  const owner = c.get("authUser");
+  const court = await withDb(c.env.DATABASE_URL, (db) =>
+    updateCourtService(db, owner.id, parsedCourtId.data, parsed.data),
+  );
+  return c.json({ data: court });
+}
+
+export async function postCourtSlots(c: Context<AppEnv>) {
+  const parsedCourtId = z.uuid().safeParse(c.req.param("courtId"));
+  if (!parsedCourtId.success) return c.json({ error: "Invalid court id" }, 400);
+  const parsed = createCourtSlotsSchema.safeParse(await c.req.json().catch(() => undefined));
+  if (!parsed.success) return c.json({ error: "Invalid request body", details: parsed.error.issues }, 400);
+  const owner = c.get("authUser");
+  const slots = await withDb(c.env.DATABASE_URL, (db) =>
+    createCourtSlotsService(db, owner.id, parsedCourtId.data, parsed.data),
+  );
+  return c.json({ data: slots }, 201);
+}
+
+export async function patchCourtSlot(c: Context<AppEnv>) {
+  const parsedCourtId = z.uuid().safeParse(c.req.param("courtId"));
+  const parsedSlotId = z.uuid().safeParse(c.req.param("slotId"));
+  if (!parsedCourtId.success || !parsedSlotId.success) {
+    return c.json({ error: "Invalid court or slot id" }, 400);
+  }
+  const parsed = updateCourtSlotSchema.safeParse(await c.req.json().catch(() => undefined));
+  if (!parsed.success) return c.json({ error: "Invalid request body", details: parsed.error.issues }, 400);
+  const owner = c.get("authUser");
+  const slot = await withDb(c.env.DATABASE_URL, (db) =>
+    updateCourtSlotService(db, owner.id, parsedCourtId.data, parsedSlotId.data, parsed.data),
+  );
+  return c.json({ data: slot });
+}
+
+export async function postRemoveCourtSlot(c: Context<AppEnv>) {
+  const parsedCourtId = z.uuid().safeParse(c.req.param("courtId"));
+  const parsedSlotId = z.uuid().safeParse(c.req.param("slotId"));
+  if (!parsedCourtId.success || !parsedSlotId.success) {
+    return c.json({ error: "Invalid court or slot id" }, 400);
+  }
+  const owner = c.get("authUser");
+  const deleted = await withDb(c.env.DATABASE_URL, (db) =>
+    removeCourtSlotService(db, owner.id, parsedCourtId.data, parsedSlotId.data),
+  );
+  return c.json({ data: deleted });
+}
+
+export async function patchCourtPricing(c: Context<AppEnv>) {
+  const parsedCourtId = z.uuid().safeParse(c.req.param("courtId"));
+  if (!parsedCourtId.success) return c.json({ error: "Invalid court id" }, 400);
+  const parsed = batchUpdatePricingSchema.safeParse(await c.req.json().catch(() => undefined));
+  if (!parsed.success) return c.json({ error: "Invalid request body", details: parsed.error.issues }, 400);
+  const owner = c.get("authUser");
+  const result = await withDb(c.env.DATABASE_URL, (db) =>
+    batchUpdateCourtPricingService(db, owner.id, parsedCourtId.data, parsed.data),
+  );
+  return c.json({ data: result });
+}
+
+export async function postAutoGenerateWeekSlots(c: Context<AppEnv>) {
+  const parsedCourtId = z.uuid().safeParse(c.req.param("courtId"));
+  if (!parsedCourtId.success) return c.json({ error: "Invalid court id" }, 400);
+  const parsed = autoGenerateWeekSlotsSchema.safeParse(await c.req.json().catch(() => undefined));
+  if (!parsed.success) return c.json({ error: "Invalid request body", details: parsed.error.issues }, 400);
+  const owner = c.get("authUser");
+  const result = await withDb(c.env.DATABASE_URL, (db) =>
+    autoGenerateWeekSlotsService(db, owner.id, parsedCourtId.data, parsed.data),
+  );
+  return c.json({ data: result }, 201);
+}
+
+export async function getCourtSchedule(c: Context<AppEnv>) {
+  const id = z.uuid().safeParse(c.req.param("courtId"));
+  if (!id.success) return c.json({ error: "Invalid court id" }, 400);
+  const data = await withDb(c.env.DATABASE_URL, (db) =>
+    getCourtScheduleService(db, c.get("authUser").id, id.data));
+  return c.json({ data });
+}
+
+export async function putCourtSchedule(c: Context<AppEnv>) {
+  const id = z.uuid().safeParse(c.req.param("courtId"));
+  if (!id.success) return c.json({ error: "Invalid court id" }, 400);
+  const parsed = courtScheduleSchema.safeParse(await c.req.json().catch(() => undefined));
+  if (!parsed.success) return c.json({ error: "Invalid request body", details: parsed.error.issues }, 400);
+  const data = await withDb(c.env.DATABASE_URL, (db) =>
+    putCourtScheduleService(db, c.get("authUser").id, id.data, parsed.data));
+  return c.json({ data });
+}

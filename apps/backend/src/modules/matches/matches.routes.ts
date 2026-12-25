@@ -1,0 +1,38 @@
+import { Hono } from "hono";
+import { requireAuth } from "../../middlewares/auth.js";
+import { requireTrustedOrigin } from "../../middlewares/trusted-origin.js";
+import type { AppEnv } from "../../types.js";
+import {
+  cancelMatch, cancelOwnerBooking, collectBookingPayment, createGuestBooking, createMatch, decideBooking,
+  getBooking, getMatch, getRefunds, issuePaymentLink, issueSettlement, joinMatch, listBookings, listMatches,
+  listSlots, receiveWebhook, updateSportConfig, withdrawMatch,
+} from "./matches.controller.js";
+
+export const matchesRoutes = new Hono<AppEnv>();
+matchesRoutes.use("*", requireAuth, requireTrustedOrigin);
+matchesRoutes.get("/", listMatches);
+matchesRoutes.post("/", createMatch);
+matchesRoutes.get("/:id", getMatch);
+matchesRoutes.post("/:id/join", joinMatch);
+matchesRoutes.post("/:id/payment-link", issuePaymentLink);
+matchesRoutes.post("/:id/settlement", issueSettlement);
+matchesRoutes.post("/:id/withdraw", withdrawMatch);
+matchesRoutes.post("/:id/cancel", cancelMatch);
+matchesRoutes.get("/:id/refunds", getRefunds);
+
+export const bookingDecisionRoutes = new Hono<AppEnv>();
+bookingDecisionRoutes.use("*", requireAuth, requireTrustedOrigin);
+bookingDecisionRoutes.get("/", listBookings);
+bookingDecisionRoutes.post("/guest", createGuestBooking);
+bookingDecisionRoutes.get("/:id", getBooking);
+bookingDecisionRoutes.post("/:id/decision", decideBooking);
+bookingDecisionRoutes.post("/:id/payment", collectBookingPayment);
+bookingDecisionRoutes.post("/:id/cancel", cancelOwnerBooking);
+export const adminSportRoutes = new Hono<AppEnv>();
+adminSportRoutes.use("*", requireAuth, requireTrustedOrigin);
+adminSportRoutes.patch("/:code", updateSportConfig);
+export const paymentWebhookRoutes = new Hono<AppEnv>();
+paymentWebhookRoutes.post("/payos/webhook", receiveWebhook);
+export const slotRoutes = new Hono<AppEnv>();
+slotRoutes.use("*", requireAuth);
+slotRoutes.get("/", listSlots);
