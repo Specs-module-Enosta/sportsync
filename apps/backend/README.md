@@ -135,7 +135,7 @@ Admins list statements with venue name, area/city and owner email, disputed firs
 | `VENUE_OWNER` | `owner@sportsync.dev` |
 | `ADMIN` | `admin@sportsync.dev` |
 
-All use the development password `SportSync@123` (stored as a bcrypt hash with cost 12 in `password_hash`, same mechanism as `POST /users/signUp`, never plain text) and status `Active`, so they can sign in through `POST /users/signIn`. For local development only — change or remove these accounts before production.
+All use the development password `SportSync@123` (stored as a bcrypt hash with cost 12 in `password_hash`, same mechanism as `POST /users/signUp`, never plain text) and status `Active`, so they can sign in through `POST /users/signIn`. `deploy-backend` runs this seed after `db:migrate` in CI/CD, using the environment `DATABASE_URL` secret and without needing a `.env` file. Change these default passwords before using them on a public server.
 
 ## Project structure
 
