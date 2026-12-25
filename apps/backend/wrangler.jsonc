@@ -8,6 +8,7 @@
       "name": "sportsync-backend-staging",
       "triggers": { "crons": ["* * * * *", "10 17 * * *"] },
       "vars": {
+        "CORS_ALLOWED_ORIGIN": "https://sportsync-frontend-staging.vercel.app",
         "PAYOS_API_URL": "https://api-merchant.payos.vn",
         "PAYOS_RETURN_URL": "https://sportsync-frontend-staging.vercel.app/nguoi-choi/giao-dich-cua-toi",
         "PAYOS_CANCEL_URL": "https://sportsync-frontend-staging.vercel.app/nguoi-choi/giao-dich-cua-toi"
@@ -17,6 +18,7 @@
       "name": "sportsync-backend",
       "triggers": { "crons": ["* * * * *", "10 17 * * *"] },
       "vars": {
+        "CORS_ALLOWED_ORIGIN": "https://sportsync-frontend.vercel.app",
         "PAYOS_API_URL": "https://api-merchant.payos.vn",
         "PAYOS_RETURN_URL": "https://sportsync-frontend.vercel.app/nguoi-choi/giao-dich-cua-toi",
         "PAYOS_CANCEL_URL": "https://sportsync-frontend.vercel.app/nguoi-choi/giao-dich-cua-toi"

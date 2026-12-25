@@ -220,7 +220,6 @@ Configure the Worker's runtime secrets once per environment from `apps/backend`:
 
 ```sh
 npx wrangler secret put DATABASE_URL --env staging      # or --env production
-npx wrangler secret put CORS_ALLOWED_ORIGIN --env staging
 npx wrangler secret put AUTH_SECRET --env staging
 npx wrangler secret put PAYOS_CLIENT_ID --env staging
 npx wrangler secret put PAYOS_API_KEY --env staging
@@ -230,6 +229,6 @@ npx wrangler secret put FIREBASE_CLIENT_EMAIL --env staging
 npx wrangler secret put FIREBASE_PRIVATE_KEY --env staging
 ```
 
-Use `https://sportsync-frontend-staging.vercel.app` for staging `CORS_ALLOWED_ORIGIN` and `https://sportsync-frontend.vercel.app` for production.
+`CORS_ALLOWED_ORIGIN` is declared per environment in `wrangler.jsonc` (`https://sportsync-frontend-staging.vercel.app` for staging, `https://sportsync-frontend.vercel.app` for production) so every CI deploy keeps it; do not rely on `--var` at deploy time because `wrangler deploy` replaces non-secret vars with the config file.
 
 Deployment applies committed Drizzle migrations with the environment's `DATABASE_URL` before deploying its Worker. Generate and review migration SQL before committing it. Migration `0001_full_schema` retains legacy user rows, names and numeric IDs while assigning UUIDs; their passwords were never stored in the old schema, so they are marked `RESET_REQUIRED` with non-loginable placeholder hashes until a secure reset flow exists. Do not seed staging or production. A failed migration blocks deployment; inspect the database before retrying.
