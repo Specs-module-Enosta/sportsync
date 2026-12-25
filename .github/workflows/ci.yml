@@ -2,9 +2,9 @@ name: SportSync Monorepo CI/CD
 
 on:
   push:
-    branches: [develop, main]
+    branches: [develop, staging]
   pull_request:
-    branches: [develop, main]
+    branches: [develop, staging]
   workflow_dispatch:
     inputs:
       publish_images:
@@ -129,7 +129,9 @@ jobs:
         run: npm run db:migrate
 
       - name: Validate Cloudflare Worker bundle
-        run: npx wrangler deploy --dry-run --env staging
+        env:
+          WORKER_ENV: ${{ (github.event_name == 'pull_request' && github.base_ref || github.ref_name) == 'develop' && 'production' || 'staging' }}
+        run: npx wrangler deploy --dry-run --env "$WORKER_ENV"
 
   frontend-ci:
     name: Frontend CI (typecheck, lint, build)
@@ -206,7 +208,8 @@ jobs:
           tags: |
             type=ref,event=branch
             type=sha,prefix=sha-
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=staging,enable=${{ github.ref == 'refs/heads/staging' }}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/develop' }}
 
       - name: Build and publish backend Docker image
         uses: docker/build-push-action@v7
@@ -251,7 +254,8 @@ jobs:
           tags: |
             type=ref,event=branch
             type=sha,prefix=sha-
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=staging,enable=${{ github.ref == 'refs/heads/staging' }}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/develop' }}
 
       - name: Build and publish frontend Docker image
         uses: docker/build-push-action@v7
@@ -274,6 +278,7 @@ jobs:
     timeout-minutes: 5
     env:
       DEPLOY_REPO_TOKEN: ${{ secrets.SPORTSYNC_DEPLOY_REPO_TOKEN }}
+      WORKER_ENV: ${{ github.ref_name == 'develop' && 'production' || 'staging' }}
     steps:
       - name: Dispatch deployment repository
         if: env.DEPLOY_REPO_TOKEN != ''
@@ -282,7 +287,7 @@ jobs:
           token: ${{ env.DEPLOY_REPO_TOKEN }}
           repository: Specs-module-Enosta/Sportsync-deploy
           event-type: backend-push
-          client-payload: '{"source_ref":"${{ github.ref_name }}","source_sha":"${{ github.sha }}","monorepo_path":"apps/backend"}'
+          client-payload: '{"source_ref":"${{ github.ref_name }}","source_sha":"${{ github.sha }}","monorepo_path":"apps/backend","environment":"${{ env.WORKER_ENV }}"}'
 
       - name: Explain skipped dispatch
         if: env.DEPLOY_REPO_TOKEN == ''

@@ -203,14 +203,14 @@ docker run --rm -p 3000:3000 -e DATABASE_URL=... -e CORS_ALLOWED_ORIGIN=... -e A
 
 ## CI/CD
 
-`.github/workflows/ci.yml` runs on pull requests and pushes to `develop` and `main`, plus `workflow_dispatch`: `npm ci` → `npm run lint` → `npm test` → `npm run build` → reject destructive migration SQL → run committed migrations against disposable PostgreSQL → `npx wrangler deploy --dry-run --env staging`. On pushes, a second job dispatches `Specs-module-Enosta/Sportsync-deploy` (event `backend-push`) when the optional `SPORTSYNC_DEPLOY_REPO_TOKEN` secret is configured; otherwise the deploy repository checks for CI-passed commits every 15 minutes. Never substitute a broad PAT for that token.
+`.github/workflows/ci.yml` runs on pull requests and pushes to `develop` and `staging`, plus `workflow_dispatch`: `npm ci` → `npm run lint` → `npm test` → `npm run build` → reject destructive migration SQL → run committed migrations against disposable PostgreSQL → `npx wrangler deploy --dry-run --env production|staging` (`production` for `develop` and PRs to `develop`, `staging` for `staging` and PRs to `staging`). On pushes, a second job dispatches `Specs-module-Enosta/Sportsync-deploy` (event `backend-push`) when the optional `SPORTSYNC_DEPLOY_REPO_TOKEN` secret is configured; otherwise the deploy repository checks for CI-passed commits every 15 minutes. Never substitute a broad PAT for that token.
 
-On pushes to `develop`/`main`, and on manual dispatch with `publish_images` true, the workflow publishes `ghcr.io/specs-module-enosta/sportsync-monorepo-backend` only after backend CI passes, tagged with the branch name, `sha-<short SHA>`, and `latest` on the default branch (`develop`).
+On pushes to `develop`/`staging`, and on manual dispatch with `publish_images` true, the workflow publishes `ghcr.io/specs-module-enosta/sportsync-monorepo-backend` only after backend CI passes. `staging` (staging) pushes are tagged `staging`, `sha-<short SHA>`; `develop` (production) pushes are tagged `develop`, `latest`, `sha-<short SHA>`.
 
 | Branch | Worker |
 |---|---|
-| `develop` | `sportsync-backend-staging` |
-| `main` | `sportsync-backend` |
+| `staging` | `sportsync-backend-staging` (staging) |
+| `develop` | `sportsync-backend` (production) |
 
 `wrangler.jsonc` maps those environments and deploys `dist/worker.js`; the Worker uses Fetch APIs and the Neon serverless driver (`@neondatabase/serverless` Pool via `drizzle-orm/neon-serverless`), so `nodejs_compat` is not required.
 

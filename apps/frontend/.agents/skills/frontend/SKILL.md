@@ -55,9 +55,9 @@ Run the applicable checks and report their actual results: `npm ci`, `npm run li
 
 - Use ESM and Vite. Keep Node `24.x` aligned in `package.json` and GitHub Actions.
 - Vercel settings: project root `./`, framework Vite, install `npm ci`, build `npm run build`, output `dist`.
-- Preserve the SPA rewrite to `/index.html` for client-side deep links. Production branch selection (`main`) is a Vercel Dashboard setting, not a repository-only setting.
+- Preserve the SPA rewrite to `/index.html` for client-side deep links. Branch mapping: `staging` → staging environment, `develop` → production environment. Production branch selection (`develop`) is a Vercel Dashboard setting, not a repository-only setting.
 - Keep `.env` ignored and `.env.example` safe and current. Do not add real secrets.
-- For each new feature, create a task branch from `develop` before editing. Never branch a feature from `main`.
+- For each new feature, create a task branch from `develop` before editing. Never branch a feature from `staging`.
 - Branch names use `<type>/<scope>-<short-kebab-description>`, for example `feat/booking-create-flow`, `fix/auth-token-refresh`, `chore/ci-node24`, or `docs/frontend-agent-workflow`. Allowed types: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`.
 - The shared convention also accepts `ci` and `perf`; a fullstack task must create its branch from `develop` before any edit to this repository. Never use an unrelated task branch. See `D:\Sportsync\AGENT_STANDARD.md`.
 - Before creating/switching branches, inspect `git status` and the current branch. Preserve uncommitted user work: do not stash, overwrite, reset, or switch away from it without permission. If the tree is dirty or the intended base is unclear, stop and ask.

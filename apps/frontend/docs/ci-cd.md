@@ -2,7 +2,7 @@
 
 ## Frontend CI and image publishing
 
-`.github/workflows/ci.yml` runs for pull requests and pushes to `develop` or `main`, plus manual `workflow_dispatch`:
+`.github/workflows/ci.yml` runs for pull requests and pushes to `develop` or `staging`, plus manual `workflow_dispatch`:
 
 1. Install from the lockfile using `npm ci`.
 2. Run ESLint, typecheck, the optional `test:ci` script, and the Vite production build.
@@ -11,7 +11,11 @@
 
 Image: `ghcr.io/specs-module-enosta/sportsync-monorepo-frontend`
 
-Tags include the branch name, `sha-<short SHA>`, and `latest` on the repository's default branch (`develop`). The Docker image serves the Vite static build through Nginx and falls back to `index.html` for client-side routes.
+Tags:
+- `staging` push (staging): `staging`, `sha-<short SHA>`
+- `develop` push (production): `develop`, `latest`, `sha-<short SHA>`
+
+`latest` only tracks `develop` (production); `staging` images use the `staging` tag. The Docker image serves the Vite static build through Nginx and falls back to `index.html` for client-side routes.
 
 The image name is prefixed with `sportsync-monorepo-` so it is published as a new GHCR package owned by this monorepo repository. The older `sportsync-frontend`/`sportsync-backend` packages were linked to the previous standalone repositories and reject pushes authenticated with this repository's `GITHUB_TOKEN`.
 
@@ -20,16 +24,16 @@ The image name is prefixed with `sportsync-monorepo-` so it is published as a ne
 - The workflow uses the repository-provided `GITHUB_TOKEN`; `packages: write` is declared in workflow permissions. Confirm organization Actions policies allow GitHub Packages publishing.
 - Add repository Actions Variables `VITE_API_URL` and `VITE_APP_NAME` to supply public Vite build-time values. `VITE_API_URL` is embedded in the client image and must not contain secrets.
 - Pull requests run CI but never publish an image.
-- Pushing to `develop`/`main` publishes only after the matching CI job succeeds. `workflow_dispatch` inputs `publish_images` (default `true`) control whether images are published.
+- Pushing to `develop`/`staging` publishes only after the matching CI job succeeds. `workflow_dispatch` inputs `publish_images` (default `true`) control whether images are published.
 - The frontend has no `test:ci` script yet, so the optional test step is a no-op.
 
 ## Deployment boundary
 
 Vercel's Git integration deploys the frontend independently of GitHub Actions:
 
-- Pushes to `develop` create Preview deployments, with the `develop` branch
+- Pushes to `staging` create Preview deployments, with the `staging` branch
   domain at https://sportsync-frontend-staging.vercel.app/.
-- Pushes to `main` create Production deployments at
+- Pushes to `develop` (Vercel Production Branch) create Production deployments at
   https://sportsync-frontend.vercel.app/.
 - A deployment-specific Preview URL (with a random suffix) is immutable; use
   the branch domain above to see the latest Staging build.

@@ -43,7 +43,7 @@ git checkout -b <feat|fix>/<scope>-<slug>
 ```
 
 - Allowed branch types: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`.
-- Never commit, push, or merge directly to `develop` or `main` without explicit user authorization.
+- Never commit, push, or merge directly to `develop` or `staging` without explicit user authorization.
 - If the working tree is dirty, stop and ask the user how to handle uncommitted work (never silently stash/reset/discard).
 
 ## Step 1 - BA (Business Analysis)

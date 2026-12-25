@@ -43,8 +43,15 @@ Stop both services with `docker compose down`.
 
 - **Vercel (Frontend):** Set **Root Directory** to `apps/frontend`, Install Command `npm ci`, Build Command `npm run build`, Output Directory `dist`.
 - **Cloudflare Workers (Backend):** Deploy from `apps/backend` using `apps/backend/wrangler.jsonc`.
-- **CI/CD:** `.github/workflows/ci.yml` runs for pull requests and pushes to `develop`/`main`, plus manual `workflow_dispatch`. It detects which app(s) changed (`apps/backend/**`, `apps/frontend/**`, root/workflow files), runs the corresponding checks (lint/typecheck, backend tests, migrations against disposable PostgreSQL 18, Wrangler dry-run, Vite build) and, only after those checks pass on a branch push or manual dispatch, publishes the Docker images to GHCR:
+- **CI/CD:** `.github/workflows/ci.yml` runs for pull requests and pushes to `develop`/`staging`, plus manual `workflow_dispatch`. It detects which app(s) changed (`apps/backend/**`, `apps/frontend/**`, root/workflow files), runs the corresponding checks (lint/typecheck, backend tests, migrations against disposable PostgreSQL 18, Wrangler dry-run, Vite build) and, only after those checks pass on a branch push or manual dispatch, publishes the Docker images to GHCR:
   - `ghcr.io/specs-module-enosta/sportsync-monorepo-backend`
   - `ghcr.io/specs-module-enosta/sportsync-monorepo-frontend`
 
-  Both images are tagged with the branch name, `sha-<short SHA>`, and `latest` on the default branch (`develop`). Manual dispatch can skip publishing by setting `publish_images` to `false`. Pull requests never publish images. On backend pushes to `develop`/`main`, a final job optionally dispatches `Specs-module-Enosta/Sportsync-deploy` when `SPORTSYNC_DEPLOY_REPO_TOKEN` is configured.
+  Branch-to-environment mapping:
+
+  | Branch | Environment | Image tags | Backend Worker | Frontend |
+  |---|---|---|---|---|
+  | `staging` | staging | `staging`, `sha-<short SHA>` | `sportsync-backend-staging` | Vercel staging (`sportsync-frontend-staging.vercel.app`) |
+  | `develop` | production | `develop`, `latest`, `sha-<short SHA>` | `sportsync-backend` | Vercel production (`sportsync-frontend.vercel.app`) |
+
+  `develop` is the default/production branch and `staging` is the staging branch (feature branches still merge into `develop`). The backend CI dry-runs the Wrangler env matching the target branch (`production` for `develop`/PRs into `develop`, `staging` for `staging`/PRs into `staging`). `latest` is reserved for `develop` (production). Manual dispatch can skip publishing by setting `publish_images` to `false`. Pull requests never publish images. On backend pushes to `develop`/`staging`, a final job optionally dispatches `Specs-module-Enosta/Sportsync-deploy` when `SPORTSYNC_DEPLOY_REPO_TOKEN` is configured, including `environment` = `production`/`staging`.
