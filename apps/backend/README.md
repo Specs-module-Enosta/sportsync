@@ -203,9 +203,9 @@ docker run --rm -p 3000:3000 -e DATABASE_URL=... -e CORS_ALLOWED_ORIGIN=... -e A
 
 ## CI/CD
 
-`.github/workflows/ci.yml` runs on pull requests and pushes to `develop` and `staging`, plus `workflow_dispatch`: `npm ci` → `npm run lint` → `npm test` → `npm run build` → reject destructive migration SQL → run committed migrations against disposable PostgreSQL → `npx wrangler deploy --dry-run --env production|staging` (`production` for `develop` and PRs to `develop`, `staging` for `staging` and PRs to `staging`). On pushes, a second job dispatches `Specs-module-Enosta/Sportsync-deploy` (event `backend-push`) when the optional `SPORTSYNC_DEPLOY_REPO_TOKEN` secret is configured; otherwise the deploy repository checks for CI-passed commits every 15 minutes. Never substitute a broad PAT for that token.
+`.github/workflows/ci.yml` runs on pull requests and pushes to `develop` and `staging`, plus `workflow_dispatch`: `npm ci` → `npm run lint` → `npm test` → `npm run build` → reject destructive migration SQL → run committed migrations against disposable PostgreSQL → `npx wrangler deploy --dry-run --env production|staging` (`production` for `develop` and PRs to `develop`, `staging` for `staging` and PRs to `staging`). After `backend-ci` passes on a push to `develop`/`staging`, the `deploy-backend` job applies committed Drizzle migrations to the target environment's `DATABASE_URL`, runs `npx wrangler deploy --env production|staging`, and smoke-tests `/health/ready`. It runs in GitHub Environment `production` (from `develop`) or `staging` (from `staging`), which need secrets `DATABASE_URL`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`; set an environment/repository variable `WORKER_URL` to override the smoke-test base URL and enable required reviewers on `production` if you want manual approval.
 
-On pushes to `develop`/`staging`, and on manual dispatch with `publish_images` true, the workflow publishes `ghcr.io/specs-module-enosta/sportsync-monorepo-backend` only after backend CI passes. `staging` (staging) pushes are tagged `staging`, `sha-<short SHA>`; `develop` (production) pushes are tagged `develop`, `latest`, `sha-<short SHA>`.
+On pushes to `develop`/`staging`, and on manual dispatch with `publish_images` true, the workflow publishes `ghcr.io/specs-module-enosta/sportsync-monorepo-backend` only after backend CI passes (the frontend image is published analogously after frontend CI). `staging` (staging) pushes are tagged `staging`, `sha-<short SHA>`; `develop` (production) pushes are tagged `develop`, `latest`, `sha-<short SHA>`.
 
 | Branch | Worker |
 |---|---|
@@ -214,4 +214,22 @@ On pushes to `develop`/`staging`, and on manual dispatch with `publish_images` t
 
 `wrangler.jsonc` maps those environments and deploys `dist/worker.js`; the Worker uses Fetch APIs and the Neon serverless driver (`@neondatabase/serverless` Pool via `drizzle-orm/neon-serverless`), so `nodejs_compat` is not required.
 
-Deployment, secrets and environment variables are managed in the `Sportsync-deploy` repository (GitHub Environments `Sportsync` for staging and `production` for production). Deployment applies committed Drizzle migrations with that environment's `DATABASE_URL` before publishing its Worker. Generate and review migration SQL before committing it. Migration `0001_full_schema` retains legacy user rows, names and numeric IDs while assigning UUIDs; their passwords were never stored in the old schema, so they are marked `RESET_REQUIRED` with non-loginable placeholder hashes until a secure reset flow exists. Do not seed staging or production. A failed migration blocks deployment; inspect the database before retrying.
+### Worker runtime secrets
+
+Configure the Worker's runtime secrets once per environment from `apps/backend`:
+
+```sh
+npx wrangler secret put DATABASE_URL --env staging      # or --env production
+npx wrangler secret put CORS_ALLOWED_ORIGIN --env staging
+npx wrangler secret put AUTH_SECRET --env staging
+npx wrangler secret put PAYOS_CLIENT_ID --env staging
+npx wrangler secret put PAYOS_API_KEY --env staging
+npx wrangler secret put PAYOS_CHECKSUM_KEY --env staging
+npx wrangler secret put FIREBASE_PROJECT_ID --env staging
+npx wrangler secret put FIREBASE_CLIENT_EMAIL --env staging
+npx wrangler secret put FIREBASE_PRIVATE_KEY --env staging
+```
+
+Use `https://sportsync-frontend-staging.vercel.app` for staging `CORS_ALLOWED_ORIGIN` and `https://sportsync-frontend.vercel.app` for production.
+
+Deployment applies committed Drizzle migrations with the environment's `DATABASE_URL` before deploying its Worker. Generate and review migration SQL before committing it. Migration `0001_full_schema` retains legacy user rows, names and numeric IDs while assigning UUIDs; their passwords were never stored in the old schema, so they are marked `RESET_REQUIRED` with non-loginable placeholder hashes until a secure reset flow exists. Do not seed staging or production. A failed migration blocks deployment; inspect the database before retrying.

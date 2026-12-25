@@ -270,26 +270,77 @@ jobs:
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
 
-  trigger-worker-deploy:
-    name: Trigger Cloudflare Worker deployment
+  deploy-backend:
+    name: Deploy backend Worker (${{ github.ref_name == 'develop' && 'production' || 'staging' }})
     needs: [changes, backend-ci]
     if: github.event_name == 'push' && needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
+    environment:
+      name: ${{ github.ref_name == 'develop' && 'production' || 'staging' }}
+    defaults:
+      run:
+        working-directory: apps/backend
     env:
-      DEPLOY_REPO_TOKEN: ${{ secrets.SPORTSYNC_DEPLOY_REPO_TOKEN }}
       WORKER_ENV: ${{ github.ref_name == 'develop' && 'production' || 'staging' }}
     steps:
-      - name: Dispatch deployment repository
-        if: env.DEPLOY_REPO_TOKEN != ''
-        uses: peter-evans/repository-dispatch@v4
-        with:
-          token: ${{ env.DEPLOY_REPO_TOKEN }}
-          repository: Specs-module-Enosta/Sportsync-deploy
-          event-type: backend-push
-          client-payload: '{"source_ref":"${{ github.ref_name }}","source_sha":"${{ github.sha }}","monorepo_path":"apps/backend","environment":"${{ env.WORKER_ENV }}"}'
+      - name: Checkout repository
+        uses: actions/checkout@v5
 
-      - name: Explain skipped dispatch
-        if: env.DEPLOY_REPO_TOKEN == ''
+      - name: Check deploy configuration
+        id: deploy-config
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
-          echo "::notice::No SPORTSYNC_DEPLOY_REPO_TOKEN; deploy repository checks for CI-passed commits every 15 minutes."
+          if [[ -n "$CLOUDFLARE_API_TOKEN" && -n "$CLOUDFLARE_ACCOUNT_ID" && -n "$DATABASE_URL" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Skipping Worker deploy: set environment secrets DATABASE_URL, CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID."
+          fi
+
+      - name: Set up Node.js
+        if: steps.deploy-config.outputs.configured == 'true'
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/backend/package-lock.json
+
+      - name: Install backend dependencies
+        if: steps.deploy-config.outputs.configured == 'true'
+        run: npm ci
+
+      - name: Build backend
+        if: steps.deploy-config.outputs.configured == 'true'
+        run: npm run build
+
+      - name: Apply database migrations
+        if: steps.deploy-config.outputs.configured == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: npm run db:migrate
+
+      - name: Deploy Cloudflare Worker
+        if: steps.deploy-config.outputs.configured == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy --env "$WORKER_ENV"
+
+      - name: Smoke test deployed Worker
+        if: steps.deploy-config.outputs.configured == 'true'
+        env:
+          WORKER_URL: ${{ vars.WORKER_URL || (github.ref_name == 'develop' && 'https://sportsync-backend.levanhuy06042003.workers.dev' || 'https://sportsync-backend-staging.levanhuy06042003.workers.dev') }}
+        shell: bash
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            if curl -fsS --max-time 10 "$WORKER_URL/health/ready"; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Worker readiness check failed: $WORKER_URL/health/ready"
+          exit 1

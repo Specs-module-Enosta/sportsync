@@ -11,7 +11,7 @@ Unified monorepo containing both the SportSync backend and frontend applications
 │   └── frontend/     # React 19, TypeScript, Vite 8, Tailwind CSS v4, React Router v7
 ├── .github/
 │   └── workflows/
-│       └── ci.yml          # Monorepo CI (backend + frontend checks, GHCR publish, Worker deploy dispatch)
+│       └── ci.yml          # Monorepo CI (checks, GHCR publish, Worker deploy)
 ├── compose.yaml      # One-command local Docker dev stack with hot reload
 └── package.json      # Root scripts delegating to apps/backend and apps/frontend
 ```
@@ -54,4 +54,6 @@ Stop both services with `docker compose down`.
   | `staging` | staging | `staging`, `sha-<short SHA>` | `sportsync-backend-staging` | Vercel staging (`sportsync-frontend-staging.vercel.app`) |
   | `develop` | production | `develop`, `latest`, `sha-<short SHA>` | `sportsync-backend` | Vercel production (`sportsync-frontend.vercel.app`) |
 
-  `develop` is the default/production branch and `staging` is the staging branch (feature branches still merge into `develop`). The backend CI dry-runs the Wrangler env matching the target branch (`production` for `develop`/PRs into `develop`, `staging` for `staging`/PRs into `staging`). `latest` is reserved for `develop` (production). Manual dispatch can skip publishing by setting `publish_images` to `false`. Pull requests never publish images. On backend pushes to `develop`/`staging`, a final job optionally dispatches `Specs-module-Enosta/Sportsync-deploy` when `SPORTSYNC_DEPLOY_REPO_TOKEN` is configured, including `environment` = `production`/`staging`.
+  `develop` is the default/production branch and `staging` is the staging branch (feature branches still merge into `develop`). The backend CI dry-runs the Wrangler env matching the target branch (`production` for `develop`/PRs into `develop`, `staging` for `staging`/PRs into `staging`). `latest` is reserved for `develop` (production). Manual dispatch can skip publishing by setting `publish_images` to `false`. Pull requests never publish images.
+
+  On backend pushes to `develop`/`staging`, after `backend-ci` passes, the `deploy-backend` job runs in GitHub Environment `production`/`staging`: it applies committed Drizzle migrations with that environment's `DATABASE_URL`, runs `npx wrangler deploy --env production|staging`, then smoke-tests `/health/ready`. Configure per-environment secrets `DATABASE_URL`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`; until all three are set, the job logs a warning and skips deploy steps instead of failing. Optionally set an environment or repository variable `WORKER_URL` to override the smoke-test base URL (defaults to the production/staging `workers.dev` URLs). Enable required reviewers on `production` to gate production deploys.
