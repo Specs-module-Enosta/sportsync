@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { requireAuth } from "../../middlewares/auth.js";
 import { requireTrustedOrigin } from "../../middlewares/trusted-origin.js";
 import type { AppEnv } from "../../types.js";
-import { getAdminVenues, postVenueDecision } from "./admin-venues.controller.js";
+import { getAdminVenues, postRestoreVenue, postSuspendVenue, postVenueDecision } from "./admin-venues.controller.js";
 
 export const adminVenueRoutes = new Hono<AppEnv>();
 adminVenueRoutes.use("*", requireAuth, async (c, next) => {
@@ -11,3 +11,5 @@ adminVenueRoutes.use("*", requireAuth, async (c, next) => {
 }, requireTrustedOrigin);
 adminVenueRoutes.get("/", getAdminVenues);
 adminVenueRoutes.post("/:venueId/decision", postVenueDecision);
+adminVenueRoutes.post("/:venueId/suspend", postSuspendVenue);
+adminVenueRoutes.post("/:venueId/restore", postRestoreVenue);

@@ -1,412 +1,142 @@
-"use client";
+import { useEffect, useState, type FormEvent } from "react";
+import { adminStatusLabel, getAdminPlayers, setAdminPlayerStatus, type AdminPlayer } from "@/lib/admin-api";
+import { formatVietnamDateTime } from "@/lib/matches-api";
+import AdminLayout from "./AdminLayout";
+import { AdminEmpty, AdminFeedback, AdminLoading, FilterButton, inputClass, smallInputClass } from "./AdminUi";
 
-import React from "react";
-import { useNavigate } from "react-router-dom";
-import { BrandLogo } from "@/ui/components/BrandLogo";
-import { AdminNotificationMenu } from "@/ui/components/AdminNotificationMenu";
-import { Button } from "@/ui/components/Button";
-import * as SubframeCore from "@subframe/core";
+type StatusFilter = "ALL" | "ACTIVE" | "LOCKED";
 
-function AdminPlayers() {
-  const navigate = useNavigate();
+export default function AdminPlayers() {
+  const [status, setStatus] = useState<StatusFilter>("ALL");
+  const [searchText, setSearchText] = useState("");
+  const [search, setSearch] = useState("");
+  const [players, setPlayers] = useState<AdminPlayer[]>([]);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [busyId, setBusyId] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
+  const [loadedKey, setLoadedKey] = useState("");
+  const requestKey = `${status}:${search}:${reloadKey}`;
+  const loading = loadedKey !== requestKey;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getAdminPlayers({ status, search }, controller.signal)
+      .then((list) => {
+        if (controller.signal.aborted) return;
+        setPlayers(list);
+        setError("");
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        setPlayers([]);
+        setError(cause instanceof Error ? cause.message : "Không thể tải danh sách người chơi.");
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoadedKey(requestKey); });
+    return () => controller.abort();
+  }, [status, search, reloadKey, requestKey]);
+
+  function submitSearch(event: FormEvent) {
+    event.preventDefault();
+    setNotice("");
+    setError("");
+    setSearch(searchText.trim());
+  }
+
+  async function changeStatus(player: AdminPlayer, action: "LOCK" | "UNLOCK") {
+    const note = notes[player.id]?.trim() ?? "";
+    if (!note) {
+      setError("Vui lòng nhập lý do xử lý.");
+      return;
+    }
+    setBusyId(player.id);
+    setError("");
+    setNotice("");
+    try {
+      await setAdminPlayerStatus(player.id, action, note);
+      setNotes((current) => ({ ...current, [player.id]: "" }));
+      setNotice(`Đã ${action === "LOCK" ? "tạm khóa" : "mở lại"} tài khoản ${player.displayName || player.email}.`);
+      setReloadKey((key) => key + 1);
+    } catch (cause: unknown) {
+      setError(cause instanceof Error ? cause.message : "Không thể xử lý tài khoản.");
+    } finally {
+      setBusyId("");
+    }
+  }
+
   return (
-    <div
-      className="flex h-full w-full gap-2 bg-page-background items-stretch mobile:flex-col"
-    >
-      <aside
-        className="flex w-64 flex-none flex-col items-start gap-6 border-r border-solid border-neutral-border bg-default-background px-4 py-5 mobile:w-full mobile:flex-none mobile:flex-row mobile:items-center mobile:gap-3 mobile:py-3 mobile:overflow-x-auto mobile:border-r-0 mobile:border-b"
-      >
-        <div className="flex w-full items-center px-2 mobile:hidden">
-          <BrandLogo badge="Quản trị" onClick={() => navigate("/quan-tri/tong-quan")} />
-        </div>
-        <div
-          className="flex w-full flex-col items-start gap-1 flex-1 mobile:flex-row mobile:items-center mobile:flex-none mobile:overflow-x-auto mobile:whitespace-nowrap"
-        >
-          <span
-            className="w-full text-caption-bold font-caption-bold text-subtext-color px-3 pb-2 mobile:hidden"
-          >
-            Vận hành
-          </span>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/tong-quan"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Tổng quan
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md bg-brand-50 px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none"
-          >
-            <span
-              className="self-stretch text-body-bold font-body-bold text-brand-700"
-            >
-              Người chơi
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/doi"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Đội
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/giao-dich-hoan-tien"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Giao dịch &amp; hoàn tiền
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/san-doi-tac"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Sân đối tác
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/doi-soat-doanh-thu"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Đối soát doanh thu
-            </span>
-          </div>
-          <span
-            className="w-full text-caption-bold font-caption-bold text-subtext-color px-3 pt-5 pb-2 mobile:hidden"
-          >
-            An toàn &amp; kiểm duyệt
-          </span>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/trust-score"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Trust Score
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/danh-gia"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Đánh giá
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 hover:bg-neutral-50 cursor-pointer mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/bao-cao-vi-pham"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Báo cáo vi phạm
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 hover:bg-neutral-50 cursor-pointer mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/duyet-doi-tac"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Duyệt hồ sơ đối tác
-            </span>
-          </div>
-          <span
-            className="w-full text-caption-bold font-caption-bold text-subtext-color px-3 pt-5 pb-2 mobile:hidden"
-          >
-            Hệ thống
-          </span>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 hover:bg-neutral-50 cursor-pointer mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/thong-bao"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Thông báo
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 hover:bg-neutral-50 cursor-pointer mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/cai-dat-he-thong"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Cài đặt hệ thống
-            </span>
-          </div>
-          <div
-            className="flex min-h-[40px] w-full items-center gap-3 border-t border-solid border-neutral-border px-3 py-3 mt-auto cursor-pointer hover:bg-error-50 mobile:w-auto mobile:flex-none mobile:mt-0 mobile:border-t-0 mobile:border-l" onClick={(e) => { e.stopPropagation(); navigate("/"); }}
-          >
-            <svg
-              className="text-body font-body text-error-700 flex-none"
-              width="1em"
-              height="1em"
-              viewBox="0 0 24 24"
-            >
-              <path
-                d="M10 17v3H3V4h7v3m-2 5h13m-5-5 5 5-5 5"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeOpacity="1"
-              />
-            </svg>
-            <span
-              className="whitespace-nowrap text-body font-body text-error-700"
-            >
-              Đăng xuất
-            </span>
-          </div>
-        </div>
-      </aside>
-      <main
-        className="flex flex-col items-start gap-5 px-8 py-7 min-w-0 grow mobile:w-full mobile:flex-none mobile:px-4"
-      >
-        <nav
-          className="flex w-full flex-wrap gap-2 items-stretch"
-        >
-          <AdminNotificationMenu className="ml-auto">
-            <div
-              className="flex w-full flex-col items-start gap-2"
-            >
-              <div
-                className="flex w-full flex-col items-start gap-1 rounded-md bg-brand-50 px-3 py-3 cursor-pointer hover:bg-brand-100"
-                data-layer-name="Partner alert" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/duyet-doi-tac"); }}
-              >
-                <span
-                  className="w-full text-caption-bold font-caption-bold text-brand-700"
-                >
-                  Hồ sơ đối tác chờ duyệt
-                </span>
-                <span
-                  className="w-full text-caption font-caption text-default-font"
-                >
-                  DT-018 · CLB Pickleball Sơn Trà
-                </span>
-              </div>
-              <div
-                className="flex w-full flex-col items-start gap-1 rounded-md border border-solid border-neutral-border px-3 py-3 cursor-pointer hover:bg-neutral-50"
-                data-layer-name="Report alert" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/bao-cao-vi-pham"); }}
-              >
-                <span
-                  className="w-full text-caption-bold font-caption-bold text-default-font"
-                >
-                  Báo cáo cần xác minh
-                </span>
-                <span
-                  className="w-full text-caption font-caption text-subtext-color"
-                >
-                  BC-026 · Cần đối chiếu nhật ký điểm danh
-                </span>
-              </div>
-              <div
-                className="flex w-full flex-col items-start gap-1 rounded-md border border-solid border-neutral-border px-3 py-3 cursor-pointer hover:bg-neutral-50"
-                data-layer-name="Refund alert" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/chi-tiet-hoan-tien"); }}
-              >
-                <span
-                  className="w-full text-caption-bold font-caption-bold text-error-700"
-                >
-                  Hoàn tiền cần đối soát
-                </span>
-                <span
-                  className="w-full text-caption font-caption text-subtext-color"
-                >
-                  HT-010 · 10.000đ · Chưa hoàn thành
-                </span>
-              </div>
-            </div>
-          </AdminNotificationMenu>
-        </nav>
-        <h1
-          className="w-full text-heading-2 font-heading-2 text-default-font"
-        >
-          Người chơi
-        </h1>
-        <p
-          className="w-full text-body font-body text-neutral-600"
-        >
-          Phạm vi vận hành: Đà Nẵng
-        </p>
+    <AdminLayout title="Người chơi" description="Tìm kiếm tài khoản người chơi và tạm khóa hoặc mở lại khi có căn cứ.">
+      <form className="flex w-full flex-wrap gap-3" onSubmit={submitSearch}>
         <input
-          className="w-full rounded-md border border-solid border-neutral-300 bg-white px-3 py-3 text-body font-body text-default-font outline-none placeholder:text-[#a3a3a3]"
-          placeholder="Tìm theo tên hoặc mã hồ sơ"
-          defaultValue=""
+          className={`${inputClass} min-w-[240px] grow`}
           type="search"
+          placeholder="Tìm theo tên, email, số điện thoại hoặc mã hồ sơ"
+          value={searchText}
+          maxLength={100}
+          onChange={(event) => setSearchText(event.target.value)}
         />
-        <section
-          className="flex w-full flex-col items-start gap-4"
-          data-layer-name="Workspace"
-        >
-          <section
-            className="flex w-full flex-col items-start gap-3 rounded-lg border border-solid border-neutral-border bg-white px-5 py-5"
-          >
-            <h2
-              className="w-full text-heading-3 font-heading-3 text-default-font"
-            >
-              Danh sách tài khoản
-            </h2>
-            <p
-              className="w-full text-body font-body text-default-font"
-            >
-              Nguyễn Minh · NC-001 · Hải Châu · Đang hoạt động
-            </p>
-            <p
-              className="w-full text-body font-body text-default-font"
-            >
-              Trần Hoàng · NC-026 · Sơn Trà · Cần rà soát
-            </p>
-            <p
-              className="w-full text-body font-body text-default-font"
-            >
-              Lê Anh · NC-032 · Thanh Khê · Tạm khóa
-            </p>
-            <Button
-              className="h-10 w-full flex-none"
-              variant="secondary"
-              onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/bao-cao-vi-pham"); }}
-            >
-              Xem báo cáo tài khoản
-            </Button>
-          </section>
-          <section
-            className="flex w-full flex-col items-start gap-3 rounded-lg border border-solid border-neutral-border bg-white px-5 py-5"
-          >
-            <h2
-              className="w-full text-heading-3 font-heading-3 text-default-font"
-            >
-              Trần Hoàng · NC-026
-            </h2>
-            <p
-              className="w-full text-body font-body text-default-font"
-            >
-              12 đội đã tham gia · 2 báo cáo đang xác minh · Tài khoản đã xác
-              thực
-            </p>
-            <p
-              className="w-full text-caption font-caption text-neutral-600"
-            >
-              Chỉ hạn chế tài khoản khi có căn cứ. Không thay đổi hoặc xóa lịch
-              sử giao dịch và hoàn tiền.
-            </p>
-            <input
-              className="w-full rounded-md border border-solid border-neutral-300 px-3 py-3 text-body font-body text-default-font outline-none placeholder:text-[#a3a3a3]"
-              placeholder="Lý do xử lý"
-              defaultValue="Đang xác minh hành vi điểm danh hộ"
-              type="text"
-            />
-            <div
-              className="flex w-full flex-wrap gap-3 items-stretch"
-            >
-              <SubframeCore.Popover.Root>
-                <SubframeCore.Popover.Trigger asChild={true}>
-                  <Button
-                    onClick={() => {}}
-                  >
-                    Tạm khóa tài khoản
-                  </Button>
-                </SubframeCore.Popover.Trigger>
-                <SubframeCore.Popover.Portal>
-                  <SubframeCore.Popover.Content
-                    side="bottom"
-                    align="start"
-                    sideOffset={4}
-                    asChild={true}
-                  >
-                    <div
-                      className="flex w-[300px] flex-none flex-col items-start gap-3 rounded-lg border border-solid border-neutral-border bg-white px-4 py-4 shadow-lg shrink"
-                    >
-                      <h3
-                        className="w-full text-heading-3 font-heading-3 text-default-font"
-                      >
-                        Tạm khóa Trần Hoàng
-                      </h3>
-                      <p
-                        className="w-full text-caption font-caption text-neutral-700"
-                      >
-                        NC-026 · Lý do: đang xác minh hành vi điểm danh hộ.
-                        Không xóa dữ liệu hoặc lịch sử giao dịch.
-                      </p>
-                      <input
-                        className="w-full rounded-md border border-solid border-neutral-300 px-2 py-2 text-body font-body text-default-font outline-none placeholder:text-[#a3a3a3]"
-                        placeholder="Ghi chú / lý do xử lý"
-                        defaultValue="Đã kiểm tra thông tin"
-                        type="text"
-                      />
-                      <Button
-                        className="h-10 w-full flex-none"
-                        onClick={(e) => { e.stopPropagation(); navigate("/trang-thai/quan-tri-tai-khoan-da-tam-khoa"); }}
-                      >
-                        Xác nhận xử lý
-                      </Button>
+        <button type="submit" className="rounded-lg bg-brand-600 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700">Tìm</button>
+      </form>
+      <div className="flex w-full flex-wrap gap-2" role="group" aria-label="Lọc trạng thái người chơi">
+        <FilterButton active={status === "ALL"} onClick={() => { setStatus("ALL"); setNotice(""); setError(""); }}>Tất cả</FilterButton>
+        <FilterButton active={status === "ACTIVE"} onClick={() => { setStatus("ACTIVE"); setNotice(""); setError(""); }}>Đang hoạt động</FilterButton>
+        <FilterButton active={status === "LOCKED"} onClick={() => { setStatus("LOCKED"); setNotice(""); setError(""); }}>Tạm khóa</FilterButton>
+      </div>
+      <AdminFeedback error={error} notice={notice} onRetry={() => { setError(""); setReloadKey((key) => key + 1); }} />
+      {loading ? (
+        <AdminLoading>Đang tải người chơi...</AdminLoading>
+      ) : players.length === 0 ? (
+        error ? null : <AdminEmpty>Không tìm thấy người chơi phù hợp.</AdminEmpty>
+      ) : (
+        <div className="flex w-full flex-col gap-4">
+          {players.map((player) => {
+            const active = player.status === "ACTIVE" || player.status === "Active";
+            const locked = player.status === "LOCKED";
+            return (
+              <article key={player.id} className="flex w-full flex-col gap-4 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
+                <div className="flex w-full flex-wrap items-start justify-between gap-2">
+                  <div className="flex flex-col gap-1">
+                    <h2 className="text-heading-3 font-heading-3 text-default-font">{player.displayName || "(Chưa đặt tên)"}</h2>
+                    <p className="text-body text-neutral-700">{player.email}{player.phone ? ` · ${player.phone}` : ""}</p>
+                    <p className="text-caption text-neutral-600">Mã hồ sơ: {player.id} · Tham gia {formatVietnamDateTime(player.createdAt)}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-md bg-brand-50 px-2 py-1 text-caption-bold text-brand-700">Điểm uy tín: {player.reputationScore}/100</span>
+                    <span className={`rounded-md px-2 py-1 text-caption-bold ${active ? "bg-success-50 text-success-800" : locked ? "bg-error-50 text-error-700" : "bg-neutral-100 text-neutral-700"}`}>
+                      {adminStatusLabel(player.status)}
+                    </span>
+                  </div>
+                </div>
+                {(active || locked) && (
+                  <div className="flex w-full flex-col gap-2 border-t border-neutral-100 pt-3">
+                    <input
+                      className={smallInputClass}
+                      placeholder={locked ? "Lý do mở lại tài khoản" : "Lý do tạm khóa tài khoản"}
+                      maxLength={500}
+                      value={notes[player.id] ?? ""}
+                      disabled={busyId === player.id}
+                      onChange={(event) => setNotes((current) => ({ ...current, [player.id]: event.target.value }))}
+                    />
+                    <div className="flex flex-wrap gap-2">
+                      {active && (
+                        <button type="button" disabled={!!busyId} className="rounded-lg bg-brand-600 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-50" onClick={() => void changeStatus(player, "LOCK")}>
+                          {busyId === player.id ? "Đang xử lý..." : "Tạm khóa tài khoản"}
+                        </button>
+                      )}
+                      {locked && (
+                        <button type="button" disabled={!!busyId} className="rounded-lg border border-neutral-200 bg-white px-4 py-2.5 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-50 disabled:opacity-50" onClick={() => void changeStatus(player, "UNLOCK")}>
+                          {busyId === player.id ? "Đang xử lý..." : "Mở lại tài khoản"}
+                        </button>
+                      )}
                     </div>
-                  </SubframeCore.Popover.Content>
-                </SubframeCore.Popover.Portal>
-              </SubframeCore.Popover.Root>
-              <SubframeCore.Popover.Root>
-                <SubframeCore.Popover.Trigger asChild={true}>
-                  <Button
-                    variant="secondary"
-                    onClick={() => {}}
-                  >
-                    Mở lại tài khoản
-                  </Button>
-                </SubframeCore.Popover.Trigger>
-                <SubframeCore.Popover.Portal>
-                  <SubframeCore.Popover.Content
-                    side="bottom"
-                    align="start"
-                    sideOffset={4}
-                    asChild={true}
-                  >
-                    <div
-                      className="flex w-[300px] flex-none flex-col items-start gap-3 rounded-lg border border-solid border-neutral-border bg-white px-4 py-4 shadow-lg shrink"
-                    >
-                      <h3
-                        className="w-full text-heading-3 font-heading-3 text-default-font"
-                      >
-                        Mở lại tài khoản NC-032
-                      </h3>
-                      <p
-                        className="w-full text-caption font-caption text-neutral-700"
-                      >
-                        Lê Anh · Cần đảm bảo đã hoàn tất xác minh lý do tạm
-                        khóa.
-                      </p>
-                      <input
-                        className="w-full rounded-md border border-solid border-neutral-300 px-2 py-2 text-body font-body text-default-font outline-none placeholder:text-[#a3a3a3]"
-                        placeholder="Lý do xử lý"
-                        defaultValue="Đã đối chiếu hồ sơ và căn cứ xử lý"
-                        type="text"
-                      />
-                      <Button
-                        className="h-10 w-full flex-none"
-                        onClick={(e) => { e.stopPropagation(); navigate("/trang-thai/quan-tri-da-mo-lai-tai-khoan"); }}
-                      >
-                        Xác nhận
-                      </Button>
-                    </div>
-                  </SubframeCore.Popover.Content>
-                </SubframeCore.Popover.Portal>
-              </SubframeCore.Popover.Root>
-            </div>
-          </section>
-        </section>
-      </main>
-    </div>
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </AdminLayout>
   );
 }
-
-export default AdminPlayers;

@@ -25,6 +25,9 @@ export const matchRooms = pgTable("match_rooms", {
   closedAt: timestamp("closed_at", { withTimezone: true }),
   status: varchar("status", { length: 20 }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  hiddenAt: timestamp("hidden_at", { withTimezone: true }),
+  hiddenByUserId: uuid("hidden_by_user_id").references(() => users.id),
+  hiddenReason: varchar("hidden_reason", { length: 500 }),
 });
 
 export const matchParticipants = pgTable("match_participants", {
@@ -69,4 +72,8 @@ export const matchReviews = pgTable("match_reviews", {
   comment: text("comment"),
   recommendedLevel: numeric("recommended_level", { precision: 2, scale: 1 }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  moderationStatus: varchar("moderation_status", { length: 20 }).notNull().default("VISIBLE"),
+  moderationNote: varchar("moderation_note", { length: 500 }),
+  moderatedAt: timestamp("moderated_at", { withTimezone: true }),
+  moderatedByUserId: uuid("moderated_by_user_id").references(() => users.id),
 });
