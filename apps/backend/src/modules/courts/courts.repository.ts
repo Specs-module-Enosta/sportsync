@@ -1,10 +1,18 @@
-import { and, asc, eq, gt, gte, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, ilike, inArray, lt, ne, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../../db/client.js";
-import { courtBookings, courtSchedules, courtSlots, courts, matchRooms, sports, users, venues } from "../../db/schema/index.js";
+import { adminAuditLog, courtBookings, courtSchedules, courtSlots, courts, matchRooms, sports, users, venues } from "../../db/schema/index.js";
 
 export const venueFields = {
   id: venues.id, name: venues.name, address: venues.address,
   areaName: venues.areaName, city: venues.city, status: venues.status, createdAt: venues.createdAt,
+};
+
+export const adminVenueFields = {
+  ...venueFields,
+  suspendedAt: venues.suspendedAt,
+  suspensionReason: venues.suspensionReason,
+  reviewedAt: venues.reviewedAt,
+  reviewNote: venues.reviewNote,
 };
 
 export async function findOwnerProfile(db: Db, ownerUserId: string) {
@@ -56,17 +64,48 @@ export async function insertVenue(db: Db, ownerUserId: string, input: {
   return venue;
 }
 
-export async function findVenuesForAdmin(db: Db, status: string) {
-  return db.select({ ...venueFields, ownerEmail: users.email }).from(venues)
+export async function findVenuesForAdmin(db: Db, status: string, search = "") {
+  const conditions = [];
+  if (status !== "ALL") conditions.push(eq(venues.status, status));
+  if (search) {
+    const value = `%${search.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+    conditions.push(or(
+      ilike(venues.name, value),
+      ilike(venues.address, value),
+      ilike(venues.areaName, value),
+      ilike(users.email, value),
+    )!);
+  }
+  return db.select({ ...adminVenueFields, ownerEmail: users.email }).from(venues)
     .innerJoin(users, eq(users.id, venues.ownerUserId))
-    .where(eq(venues.status, status)).orderBy(asc(venues.createdAt));
+    .where(conditions.length ? and(...conditions) : undefined)
+    .orderBy(asc(venues.createdAt));
 }
 
-export async function decidePendingVenue(db: Db, venueId: string, status: "ACTIVE" | "INACTIVE") {
-  const [venue] = await db.update(venues).set({ status })
-    .where(and(eq(venues.id, venueId), eq(venues.status, "PENDING_REVIEW")))
-    .returning(venueFields);
-  return venue;
+export async function decidePendingVenue(db: Db, venueId: string, status: "ACTIVE" | "INACTIVE",
+  actorId?: string, reason?: string) {
+  return db.transaction(async (tx) => {
+    const [venue] = await tx.update(venues).set({
+      status,
+      suspendedAt: null,
+      suspendedByUserId: null,
+      suspensionReason: null,
+      reviewedAt: new Date(),
+      reviewedByUserId: actorId ?? null,
+      reviewNote: reason?.trim() || null,
+    }).where(and(eq(venues.id, venueId), eq(venues.status, "PENDING_REVIEW")))
+      .returning(adminVenueFields);
+    if (venue && actorId) {
+      await tx.insert(adminAuditLog).values({
+        actorUserId: actorId,
+        entityType: "venue",
+        entityId: venueId,
+        action: status === "ACTIVE" ? "VENUE_APPROVED" : "VENUE_REJECTED",
+        note: reason?.trim() || null,
+      });
+    }
+    return venue;
+  });
 }
 
 export async function findVenueById(db: Db, venueId: string) {
@@ -98,7 +137,7 @@ export async function updateVenueById(
 ) {
   const [venue] = await db
     .update(venues)
-    .set({ ...values, status: sql`CASE WHEN ${venues.status} IN ('ACTIVE', 'INACTIVE') THEN 'PENDING_REVIEW' ELSE ${venues.status} END` })
+    .set({ ...values, status: sql`CASE WHEN ${venues.status} IN ('ACTIVE', 'INACTIVE') AND ${venues.suspendedAt} IS NULL THEN 'PENDING_REVIEW' ELSE ${venues.status} END` })
     .where(and(eq(venues.id, venueId), eq(venues.ownerUserId, ownerUserId)))
     .returning(venueFields);
   return venue;

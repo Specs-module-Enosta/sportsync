@@ -1,18 +1,26 @@
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Route, Routes, useLocation } from "react-router-dom";
 import { allRoutes } from "./pages/registry";
 import ScreenIndex from "./pages/ScreenIndex";
 import NotFound from "./pages/NotFound";
 import OwnerGuard from "./pages/partner/OwnerGuard";
+import AdminGuard from "./pages/admin/AdminGuard";
 import { APP_NAME } from "./config.js";
+import { getPublicSettings, type PublicSettings } from "./lib/public-settings-api";
 
-function TitleSync() {
+function formatDateTime(value: string | null): string {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" });
+}
+
+function TitleSync({ systemName }: { systemName: string }) {
   const { pathname } = useLocation();
   useEffect(() => {
     const match = allRoutes.find((r) => r.path === pathname);
-    document.title = match ? `${match.title} · ${APP_NAME}` : APP_NAME;
+    document.title = match ? `${match.title} · ${systemName}` : systemName;
     window.scrollTo(0, 0);
-  }, [pathname]);
+  }, [pathname, systemName]);
   return null;
 }
 
@@ -24,21 +32,72 @@ function PageFallback() {
   );
 }
 
+function MaintenanceBanner({ settings }: { settings: PublicSettings }) {
+  if (!settings.maintenanceActive) return null;
+  const end = formatDateTime(settings.maintenanceEndAt);
+  return (
+    <div role="alert" className="w-full border-b border-warning-300 bg-warning-50 px-4 py-3 text-center text-body text-warning-900">
+      <strong>{settings.maintenanceMessage || "Hệ thống đang bảo trì."}</strong>
+      {end && <span> Dự kiến kết thúc: {end}.</span>}
+      {(settings.supportEmail || settings.supportPhone) && (
+        <span> Hỗ trợ: {[settings.supportEmail, settings.supportPhone].filter(Boolean).join(" · ")}.</span>
+      )}
+    </div>
+  );
+}
+
+function SupportFooter({ settings }: { settings: PublicSettings | null }) {
+  if (!settings) return null;
+  const contacts = [settings.supportEmail, settings.supportPhone].filter(Boolean);
+  return (
+    <footer className="w-full border-t border-neutral-border bg-white px-4 py-4 text-center text-caption text-neutral-600">
+      <span>{settings.systemName}</span>
+      {contacts.length > 0 && <span> · Hỗ trợ: {contacts.join(" · ")}</span>}
+      {settings.cancellationPolicy && (
+        <details className="mx-auto mt-2 max-w-3xl text-left">
+          <summary className="cursor-pointer text-center font-semibold text-neutral-700">Chính sách hủy &amp; hoàn tiền</summary>
+          <p className="mt-2 whitespace-pre-line text-neutral-700">{settings.cancellationPolicy}</p>
+        </details>
+      )}
+    </footer>
+  );
+}
+
 export default function App() {
+  const { pathname } = useLocation();
+  const isAdminRoute = pathname === "/quan-tri" || pathname.startsWith("/quan-tri/");
+  const [settings, setSettings] = useState<PublicSettings | null>(null);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getPublicSettings(controller.signal)
+      .then((value) => { if (!controller.signal.aborted) setSettings(value); })
+      .catch(() => { if (!controller.signal.aborted) setSettings(null); })
+      .finally(() => { if (!controller.signal.aborted) setLoaded(true); });
+    return () => controller.abort();
+  }, []);
+
+  const systemName = settings?.systemName || APP_NAME;
+
   return (
     <>
-      <TitleSync />
+      <TitleSync systemName={systemName} />
+      {loaded && settings && <MaintenanceBanner settings={settings} />}
       <Suspense fallback={<PageFallback />}>
         <Routes>
           {allRoutes.map(({ path, Component }) => (
             <Route key={path} path={path} element={
-              path.startsWith("/doi-tac/") ? <OwnerGuard><Component /></OwnerGuard> : <Component />
+              path.startsWith("/doi-tac/") ? <OwnerGuard><Component /></OwnerGuard>
+                : path.startsWith("/quan-tri/") ? <AdminGuard><Component /></AdminGuard>
+                  : <Component />
             } />
           ))}
           <Route path="/screens" element={<ScreenIndex />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>
+      {!isAdminRoute && <SupportFooter settings={settings} />}
     </>
   );
 }

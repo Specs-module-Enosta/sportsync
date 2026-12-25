@@ -1,230 +1,198 @@
-"use client";
-
-import React from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { AppHeader } from "@/ui/components/AppHeader";
-import { Badge } from "@/ui/components/Badge";
-import { Button } from "@/ui/components/Button";
+import { formatVietnamDateTime } from "@/lib/matches-api";
+import {
+  getMyReviews,
+  getPublicReviews,
+  submitReview,
+  type EligibleReview,
+  type MyReviews,
+  type PublicReview,
+} from "@/lib/player-community-api";
 
-function PlayerRatePlayers() {
-  const navigate = useNavigate();
+const moderationLabel: Record<string, string> = {
+  VISIBLE: "Đang hiển thị",
+  APPROVED: "Đã duyệt",
+  HIDDEN: "Đã ẩn",
+};
+
+export default function PlayerReviews() {
+  const [data, setData] = useState<MyReviews | null>(null);
+  const [publicReviews, setPublicReviews] = useState<PublicReview[]>([]);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [reload, setReload] = useState(0);
+  const [loadedKey, setLoadedKey] = useState(-1);
+  const loading = loadedKey !== reload;
+  const [active, setActive] = useState<EligibleReview | null>(null);
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState("");
+  const [level, setLevel] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.all([getMyReviews(controller.signal), getPublicReviews(controller.signal).catch(() => [])])
+      .then(([mine, publicList]) => {
+        if (controller.signal.aborted) return;
+        setData(mine);
+        setPublicReviews(publicList);
+        setError("");
+      })
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Không thể tải đánh giá.");
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoadedKey(reload); });
+    return () => controller.abort();
+  }, [reload]);
+
+  async function sendReview() {
+    if (!active) return;
+    const levelValue = level.trim() === "" ? null : Number(level);
+    if (levelValue !== null && (!Number.isFinite(levelValue) || levelValue < 0 || levelValue > 10)) {
+      setError("Trình độ đề xuất phải từ 0 đến 10.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await submitReview({
+        revieweeParticipantId: active.revieweeParticipantId,
+        rating,
+        comment: comment.trim() || undefined,
+        recommendedLevel: levelValue,
+      });
+      setNotice(`Đã gửi đánh giá cho ${active.revieweeName || "người chơi"}. Đánh giá có thể bị ẩn nếu vi phạm.`);
+      setActive(null);
+      setRating(5);
+      setComment("");
+      setLevel("");
+      setReload((key) => key + 1);
+    } catch (cause: unknown) {
+      setError(cause instanceof Error ? cause.message : "Không thể gửi đánh giá.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <div
-      className="flex w-full flex-col items-start bg-page-background min-h-full"
-    >
+    <div className="flex min-h-screen w-full flex-col bg-neutral-50">
       <AppHeader mode="player" />
-      <main
-        className="flex w-full max-w-[1040px] flex-col items-start gap-6 px-6 py-10 mx-auto mobile:gap-4 mobile:px-4 mobile:pt-6 mobile:pb-24"
-      >
-        <header
-          className="flex w-full flex-col items-start gap-2"
-        >
-          <h1
-            className="text-heading-1 font-heading-1 text-default-font mobile:text-heading-2 mobile:font-heading-2"
-          >
-            Đánh giá người chơi
-          </h1>
-          <p
-            className="max-w-[672px] text-body font-body text-subtext-color"
-          >
-            Chỉ người có tên trong danh sách trận đã hoàn thành mới có thể đánh
-            giá thành viên khác. Người nhận không thấy tên hay ảnh của người
-            gửi.
-          </p>
-        </header>
-        <Badge
-          className="h-6 w-full flex-none"
-          variant="warning"
-        >
-          Bản xem trước · dữ liệu và thao tác chỉ lưu trong phiên demo
-        </Badge>
-        <section
-          className="w-full items-start gap-5 grid grid-cols-[0.85fr_1.15fr] mobile:grid-cols-1"
-        >
-          <div
-            className="flex grow shrink-0 basis-0 flex-col items-start gap-4"
-          >
-            <article
-              className="flex w-full flex-col items-start gap-2 rounded-xl border border-solid border-neutral-border bg-default-background px-5 py-5"
-            >
-              <div className="flex items-center gap-2">
-                <Badge variant="brand">
-                  Bóng đá
-                </Badge>
-                <Badge variant="success">
-                  Đã hoàn thành
-                </Badge>
-              </div>
-              <h2
-                className="text-heading-3 font-heading-3 text-default-font"
-              >
-                Bóng đá giao lưu sau giờ làm
-              </h2>
-              <p
-                className="text-body font-body text-subtext-color"
-              >
-                15/12 · 19:00–20:30 · Cẩm Lệ, Đà Nẵng
-              </p>
-            </article>
-            <h2
-              className="text-heading-3 font-heading-3 text-default-font"
-            >
-              Thành viên cùng trận
-            </h2>
-            <Button
-              className="h-10 w-full flex-none justify-start"
-              variant="secondary"
-              onClick={() => {}}
-            >
-              Linh Nguyễn · Chưa đánh giá
-            </Button>
-            <Button
-              className="h-10 w-full flex-none justify-start"
-              variant="secondary"
-              onClick={() => {}}
-            >
-              Minh Phạm · Chưa đánh giá
-            </Button>
-            <Button
-              className="h-10 w-full flex-none justify-start"
-              variant="secondary"
-              onClick={() => {}}
-            >
-              Quốc Anh · Chưa đánh giá
-            </Button>
-            <p
-              className="text-caption font-caption text-subtext-color"
-            >
-              Bạn không thể tự đánh giá mình. Mỗi người chỉ gửi một đánh giá cho
-              mỗi trận.
-            </p>
+      <main className="mx-auto flex w-full max-w-[1024px] flex-1 flex-col gap-6 px-8 py-10 mobile:px-4 mobile:py-6">
+        <div className="flex w-full flex-wrap items-start justify-between gap-3">
+          <div className="flex flex-col gap-1">
+            <p className="text-caption-bold text-brand-700">HỒ SƠ THỂ THAO</p>
+            <h1 className="text-heading-1 font-heading-1 text-neutral-900">Đánh giá người chơi</h1>
+            <p className="text-body text-neutral-600">Đánh giá người chơi cùng trận sau khi trận đã bắt đầu. Danh tính người đánh giá không hiển thị công khai.</p>
           </div>
-          <section
-            className="flex grow shrink-0 basis-0 flex-col items-start gap-4 rounded-xl border border-solid border-neutral-border bg-default-background px-5 py-5 mobile:px-4 mobile:py-4"
-          >
-            <div className="flex flex-col items-start">
-              <p
-                className="grow shrink-0 basis-0 text-caption font-caption text-subtext-color"
-              >
-                Đang đánh giá
-              </p>
-              <h2
-                className="grow shrink-0 basis-0 text-heading-3 font-heading-3 text-default-font mt-1"
-              >
-                Linh Nguyễn
-              </h2>
+          <Link to="/nguoi-choi/bao-cao-vi-pham" className="rounded-lg border border-neutral-300 bg-white px-4 py-2 text-body-bold text-neutral-800 hover:bg-neutral-50">
+            Báo cáo vi phạm
+          </Link>
+        </div>
+
+        {error && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-error-300 bg-error-50 p-4 text-body-bold text-error-800">
+            <span>{error}</span>
+            <button type="button" className="underline" onClick={() => { setError(""); setReload((key) => key + 1); }}>Thử lại</button>
+          </div>
+        )}
+        {notice && <p role="status" className="rounded-lg border border-success-300 bg-success-50 p-4 text-body-bold text-success-800">{notice}</p>}
+
+        {loading ? (
+          <p className="rounded-xl border border-neutral-200 bg-white p-6 text-body text-neutral-600">Đang tải đánh giá...</p>
+        ) : !data ? null : (
+          <>
+            <section className="flex flex-col gap-3 rounded-xl border border-neutral-200 bg-white p-5">
+              <h2 className="text-heading-3 font-heading-3 text-neutral-900">Cần đánh giá ({data.eligible.length})</h2>
+              {data.eligible.length === 0 ? (
+                <p className="text-body text-neutral-600">Không có người chơi nào cần đánh giá.</p>
+              ) : data.eligible.map((item) => (
+                <article key={`${item.matchRoomId}:${item.revieweeParticipantId}`} className="flex flex-col gap-2 border-b border-neutral-100 pb-3 last:border-b-0 last:pb-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-body-bold text-neutral-900">{item.revieweeName || "Người chơi"}</p>
+                      <p className="text-caption text-neutral-600">{item.venueName} · {formatVietnamDateTime(item.startsAt)}</p>
+                    </div>
+                    {active?.revieweeParticipantId !== item.revieweeParticipantId && (
+                      <button type="button" className="rounded-md bg-brand-600 px-4 py-2 text-caption-bold text-white" onClick={() => { setActive(item); setError(""); }}>
+                        Viết đánh giá
+                      </button>
+                    )}
+                  </div>
+                  {active?.revieweeParticipantId === item.revieweeParticipantId && (
+                    <div className="flex flex-col gap-2 rounded-lg border border-neutral-200 bg-neutral-50 p-3">
+                      <label className="flex items-center gap-2 text-body text-neutral-800">
+                        Điểm (1-5)
+                        <select className="rounded-md border border-neutral-300 px-3 py-2" value={rating} onChange={(event) => setRating(Number(event.target.value))}>
+                          {[1, 2, 3, 4, 5].map((value) => <option key={value} value={value}>{value}</option>)}
+                        </select>
+                      </label>
+                      <textarea className="min-h-[80px] w-full rounded-md border border-neutral-300 px-3 py-2 text-body" placeholder="Nhận xét (không bắt buộc)" maxLength={1000} value={comment} onChange={(event) => setComment(event.target.value)} />
+                      <label className="flex items-center gap-2 text-body text-neutral-800">
+                        Trình độ đề xuất (0-10, không bắt buộc)
+                        <input className="w-24 rounded-md border border-neutral-300 px-3 py-2" type="number" min={0} max={10} step={0.5} value={level} onChange={(event) => setLevel(event.target.value)} />
+                      </label>
+                      <div className="flex gap-2">
+                        <button type="button" disabled={busy} className="rounded-md bg-brand-600 px-4 py-2 text-caption-bold text-white disabled:opacity-50" onClick={() => void sendReview()}>
+                          {busy ? "Đang gửi..." : "Gửi đánh giá"}
+                        </button>
+                        <button type="button" disabled={busy} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-caption-bold text-neutral-700" onClick={() => setActive(null)}>
+                          Hủy
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </article>
+              ))}
+            </section>
+
+            <div className="grid w-full grid-cols-2 gap-5 mobile:grid-cols-1">
+              <section className="flex flex-col gap-3 rounded-xl border border-neutral-200 bg-white p-5">
+                <h2 className="text-heading-3 font-heading-3 text-neutral-900">Đánh giá đã nhận ({data.received.length})</h2>
+                {data.received.length === 0 ? (
+                  <p className="text-body text-neutral-600">Chưa có đánh giá nào.</p>
+                ) : data.received.map((item) => (
+                  <article key={item.id} className="border-b border-neutral-100 pb-2 last:border-b-0 last:pb-0">
+                    <p className="text-body-bold text-neutral-900">{item.rating}/5 · {item.revieweeName || "Bạn"}</p>
+                    <p className="text-body text-neutral-700">{item.comment || "(Không có nhận xét)"}</p>
+                    <p className="text-caption text-neutral-500">{item.venueName} · {formatVietnamDateTime(item.createdAt)}</p>
+                  </article>
+                ))}
+              </section>
+              <section className="flex flex-col gap-3 rounded-xl border border-neutral-200 bg-white p-5">
+                <h2 className="text-heading-3 font-heading-3 text-neutral-900">Đánh giá đã gửi ({data.given.length})</h2>
+                {data.given.length === 0 ? (
+                  <p className="text-body text-neutral-600">Bạn chưa gửi đánh giá nào.</p>
+                ) : data.given.map((item) => (
+                  <article key={item.id} className="border-b border-neutral-100 pb-2 last:border-b-0 last:pb-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-body-bold text-neutral-900">{item.rating}/5 · {item.revieweeName || "Người chơi"}</p>
+                      <span className="rounded-md bg-neutral-100 px-2 py-1 text-caption-bold text-neutral-700">{moderationLabel[item.moderationStatus] ?? item.moderationStatus}</span>
+                    </div>
+                    <p className="text-body text-neutral-700">{item.comment || "(Không có nhận xét)"}</p>
+                    <p className="text-caption text-neutral-500">{item.venueName} · {formatVietnamDateTime(item.createdAt)}</p>
+                  </article>
+                ))}
+              </section>
             </div>
-            <div
-              className="flex w-full flex-col items-start gap-4"
-            >
-              <div
-                className="flex w-full flex-wrap items-center justify-between border-b border-solid border-neutral-border pb-3 gap-2"
-              >
-                <span
-                  className="text-body font-body text-default-font"
-                >
-                  Thái độ và tinh thần thể thao
-                </span>
-                <span
-                  className="text-heading-3 font-heading-3 text-neutral-400"
-                >
-                  ☆ ☆ ☆ ☆ ☆
-                </span>
-              </div>
-              <div
-                className="flex w-full flex-wrap items-center justify-between border-b border-solid border-neutral-border pb-3 gap-2"
-              >
-                <span
-                  className="text-body font-body text-default-font"
-                >
-                  Đúng giờ
-                </span>
-                <span
-                  className="text-heading-3 font-heading-3 text-neutral-400"
-                >
-                  ☆ ☆ ☆ ☆ ☆
-                </span>
-              </div>
-              <div
-                className="flex w-full flex-wrap items-center justify-between border-b border-solid border-neutral-border pb-3 gap-2"
-              >
-                <span
-                  className="text-body font-body text-default-font"
-                >
-                  Tinh thần hợp tác
-                </span>
-                <span
-                  className="text-heading-3 font-heading-3 text-neutral-400"
-                >
-                  ☆ ☆ ☆ ☆ ☆
-                </span>
-              </div>
-              <div
-                className="flex w-full flex-wrap items-center justify-between border-b border-solid border-neutral-border pb-3 gap-2"
-              >
-                <span
-                  className="text-body font-body text-default-font"
-                >
-                  Kỹ năng thi đấu (cập nhật Skill Level)
-                </span>
-                <span
-                  className="text-heading-3 font-heading-3 text-neutral-400"
-                >
-                  ☆ ☆ ☆ ☆ ☆
-                </span>
-              </div>
-              <div
-                className="flex w-full flex-wrap items-center justify-between border-b border-solid border-neutral-border pb-3 gap-2"
-              >
-                <span
-                  className="text-body font-body text-default-font"
-                >
-                  Ý thức và trách nhiệm
-                </span>
-                <span
-                  className="text-heading-3 font-heading-3 text-neutral-400"
-                >
-                  ☆ ☆ ☆ ☆ ☆
-                </span>
-              </div>
-            </div>
-            <p
-              className="text-caption font-caption text-subtext-color"
-            >
-              Chọn từ 1 đến 5 sao cho từng tiêu chí. Nhận xét là tùy chọn.
-            </p>
-            <textarea
-              className="w-full rounded-lg border border-solid border-neutral-border px-3 py-3 text-body font-body text-default-font outline-none placeholder:text-[#a3a3a3]"
-              placeholder="Chia sẻ góp ý tôn trọng, không thêm thông tin nhận dạng cá nhân"
-              defaultValue=""
-            />
-            <div
-              className="flex w-full flex-col items-start gap-2 rounded-lg bg-neutral-50 px-3 py-3"
-            >
-              <span
-                className="text-body-bold font-body-bold text-info-700"
-              >
-                Ẩn danh
-              </span>
-              <p
-                className="text-caption font-caption text-subtext-color"
-              >
-                Người nhận không thấy tên hoặc ảnh của bạn. Không thể sửa sau
-                khi gửi; quy tắc công bố chưa được cấu hình.
-              </p>
-            </div>
-            <Button
-              className="h-10 w-full flex-none"
-              variant="primary"
-              onClick={(e) => { e.stopPropagation(); navigate("/trang-thai/danh-gia-xac-nhan-gui"); }}
-            >
-              Tiếp tục gửi đánh giá
-            </Button>
-          </section>
-        </section>
+
+            <section className="flex flex-col gap-3 rounded-xl border border-neutral-200 bg-white p-5">
+              <h2 className="text-heading-3 font-heading-3 text-neutral-900">Đánh giá công khai gần đây ({publicReviews.length})</h2>
+              {publicReviews.length === 0 ? (
+                <p className="text-body text-neutral-600">Chưa có đánh giá công khai.</p>
+              ) : publicReviews.map((item) => (
+                <article key={item.id} className="border-b border-neutral-100 pb-2 last:border-b-0 last:pb-0">
+                  <p className="text-body-bold text-neutral-900">{item.rating}/5 · {item.revieweeName || "Người chơi"}</p>
+                  <p className="text-body text-neutral-700">{item.comment || "(Không có nhận xét)"}</p>
+                  <p className="text-caption text-neutral-500">{item.venueName} · {formatVietnamDateTime(item.createdAt)}</p>
+                </article>
+              ))}
+            </section>
+          </>
+        )}
       </main>
     </div>
   );
 }
-
-export default PlayerRatePlayers;

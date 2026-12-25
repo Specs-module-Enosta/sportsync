@@ -1,6 +1,5 @@
 export * from "./components/Accordion";
 export * from "./components/AccountMenu";
-export * from "./components/AdminNotificationMenu";
 export * from "./components/AppHeader";
 export * from "./components/Avatar";
 export * from "./components/Badge";

@@ -4,6 +4,7 @@ import { withDb } from "../../db/client.js";
 import type { AppEnv } from "../../types.js";
 import { createPaymentLink } from "./payos.js";
 import { recordTopupPayment } from "../wallets/wallets.repository.js";
+import { getAppliedSettings } from "../settings/settings.service.js";
 import type {
   cancelOwnerBookingSchema,
   collectBookingPaymentSchema,
@@ -12,7 +13,7 @@ import type {
 import {
   assertRole, availableSlots, cancelOwnerBooking, cancelRoom, collectOwnerBookingPayment, configureSport,
   createGuestBooking as createGuestBookingRecord, createRoom, decideRoomBooking, getOwnerBooking,
-  getOwnedPayment, getRoom, joinRoom, listRefunds, openRooms, ownerBookings, processDueRooms,
+  getOwnedPayment, getRoom, joinRoom, listRefunds, listSportConfigs, openRooms, ownerBookings, processDueRooms,
   processRoom, recordPayment, savePaymentLink, withdrawRoom,
 } from "./matches.repository.js";
 
@@ -40,7 +41,10 @@ async function attachLink(env: Bindings, payment: {
 export async function create(env: Bindings, actor: { id: string; role: string },
   input: { courtSlotId: string; minPlayers: number; maxPlayers: number }) {
   assertRole(actor.role, ["PLAYER"]);
-  const result = await withDb(env.DATABASE_URL, (db) => createRoom(db, actor.id, input));
+  const result = await withDb(env.DATABASE_URL, async (db) => {
+    const settings = await getAppliedSettings(db);
+    return createRoom(db, actor.id, input, settings.paymentTimeoutMinutes);
+  });
   try {
     return { ...result, payment: await attachLink(env, result.payment) };
   } catch {
@@ -55,7 +59,10 @@ export async function createGuestBooking(env: Bindings, actor: { id: string; rol
 }
 export async function join(env: Bindings, actor: { id: string; role: string }, id: string) {
   assertRole(actor.role, ["PLAYER"]);
-  const result = await withDb(env.DATABASE_URL, (db) => joinRoom(db, id, actor.id));
+  const result = await withDb(env.DATABASE_URL, async (db) => {
+    const settings = await getAppliedSettings(db);
+    return joinRoom(db, id, actor.id, settings.paymentTimeoutMinutes);
+  });
   if (!result.payment) return result;
   try {
     return { ...result, payment: await attachLink(env, result.payment) };
@@ -77,7 +84,10 @@ export const details = (env: Bindings, actorId: string, id: string) =>
     return getRoom(db, id, actorId);
   });
 export const withdraw = (env: Bindings, actorId: string, id: string) =>
-  withDb(env.DATABASE_URL, (db) => withdrawRoom(db, id, actorId));
+  withDb(env.DATABASE_URL, async (db) => {
+    const settings = await getAppliedSettings(db);
+    return withdrawRoom(db, id, actorId, settings.withdrawalCutoffHours);
+  });
 export const cancel = (env: Bindings, actor: { id: string; role: string }, id: string, reason: string) =>
   withDb(env.DATABASE_URL, (db) => cancelRoom(db, id, actor.id, actor.role, reason));
 export async function decide(env: Bindings, actor: { id: string; role: string }, bookingId: string,
@@ -87,6 +97,10 @@ export async function decide(env: Bindings, actor: { id: string; role: string },
 }
 export const refunds = (env: Bindings, actor: { id: string; role: string }, id: string) =>
   withDb(env.DATABASE_URL, (db) => listRefunds(db, id, actor.id, actor.role));
+export async function sports(env: Bindings, actor: { id: string; role: string }) {
+  assertRole(actor.role, ["ADMIN"]);
+  return withDb(env.DATABASE_URL, (db) => listSportConfigs(db));
+}
 export async function configure(env: Bindings, actor: { id: string; role: string },
   code: string, input: { defaultDepositAmount?: number; cutoffMinutes?: number;
     settlementTimeoutMinutes?: number; holdMinutes?: number }) {
@@ -112,7 +126,10 @@ export const collectBookingPayment = (env: Bindings, actor: { id: string; role: 
 export const cancelOwnerBookingById = (env: Bindings, actor: { id: string; role: string }, id: string,
   input: CancelOwnerBookingInput) => {
   assertRole(actor.role, ["VENUE_OWNER"]);
-  return withDb(env.DATABASE_URL, (db) => cancelOwnerBooking(db, id, actor.id, input));
+  return withDb(env.DATABASE_URL, async (db) => {
+    const settings = await getAppliedSettings(db);
+    return cancelOwnerBooking(db, id, actor.id, input, settings.bookingCancelCutoffHours);
+  });
 };
 export const received = (env: Bindings, order: {
   orderCode: number; amount: number; currency: string; paymentLinkId: string; reference: string;

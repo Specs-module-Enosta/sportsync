@@ -1,4 +1,5 @@
 import { relations } from "drizzle-orm";
+import { adminAuditLog, platformSettings, reputationAppeals, violationReports } from "./admin.js";
 import { bookingManualEvents, courtBookings } from "./bookings.js";
 import {
   matchAttendance,
@@ -24,6 +25,7 @@ export * from "./reputation.js";
 export * from "./revenue.js";
 export * from "./wallets.js";
 export * from "./notifications.js";
+export * from "./admin.js";
 
 export const usersRelations = relations(users, ({ many, one }) => ({
   playerSportProfiles: many(playerSportProfiles),

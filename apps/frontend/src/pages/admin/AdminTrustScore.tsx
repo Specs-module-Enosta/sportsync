@@ -1,401 +1,175 @@
-"use client";
+import { useEffect, useState, type FormEvent } from "react";
+import {
+  adminStatusLabel,
+  decideAdminAppeal,
+  getAdminTrustScore,
+  type AdminAppeal,
+  type AdminTrustScore as AdminTrustScoreData,
+} from "@/lib/admin-api";
+import { formatVietnamDateTime } from "@/lib/matches-api";
+import AdminLayout from "./AdminLayout";
+import { AdminEmpty, AdminFeedback, AdminLoading, cardClass, inputClass, smallInputClass } from "./AdminUi";
 
-import React from "react";
-import { useNavigate } from "react-router-dom";
-import { BrandLogo } from "@/ui/components/BrandLogo";
-import { AdminNotificationMenu } from "@/ui/components/AdminNotificationMenu";
-import { Button } from "@/ui/components/Button";
-import * as SubframeCore from "@subframe/core";
+export default function AdminTrustScore() {
+  const [searchText, setSearchText] = useState("");
+  const [search, setSearch] = useState("");
+  const [data, setData] = useState<AdminTrustScoreData | null>(null);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [busyId, setBusyId] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
+  const [loadedKey, setLoadedKey] = useState("");
+  const requestKey = `${search}:${reloadKey}`;
+  const loading = loadedKey !== requestKey;
 
-function AdminTrustScore() {
-  const navigate = useNavigate();
+  useEffect(() => {
+    const controller = new AbortController();
+    getAdminTrustScore(search, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setData(result);
+        setError("");
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        setData(null);
+        setError(cause instanceof Error ? cause.message : "Không thể tải dữ liệu điểm uy tín.");
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoadedKey(requestKey); });
+    return () => controller.abort();
+  }, [search, reloadKey, requestKey]);
+
+  function submitSearch(event: FormEvent) {
+    event.preventDefault();
+    setNotice("");
+    setError("");
+    setSearch(searchText.trim());
+  }
+
+  async function decide(appeal: AdminAppeal, decision: "ACCEPT" | "REJECT") {
+    const note = notes[appeal.id]?.trim() ?? "";
+    if (!note) {
+      setError("Vui lòng nhập lý do xử lý.");
+      return;
+    }
+    setBusyId(appeal.id);
+    setError("");
+    setNotice("");
+    try {
+      await decideAdminAppeal(appeal.id, decision, note);
+      setNotes((current) => ({ ...current, [appeal.id]: "" }));
+      setNotice(decision === "ACCEPT" ? "Đã chấp nhận khiếu nại và ghi nhận điều chỉnh điểm theo sự kiện gốc." : "Đã giữ nguyên ghi nhận và lưu lý do.");
+      setReloadKey((key) => key + 1);
+    } catch (cause: unknown) {
+      setError(cause instanceof Error ? cause.message : "Không thể xử lý khiếu nại.");
+    } finally {
+      setBusyId("");
+    }
+  }
+
   return (
-    <div
-      className="flex h-full w-full gap-2 bg-page-background items-stretch mobile:flex-col"
-    >
-      <aside
-        className="flex w-64 flex-none flex-col items-start gap-6 border-r border-solid border-neutral-border bg-default-background px-4 py-5 mobile:w-full mobile:flex-none mobile:flex-row mobile:items-center mobile:gap-3 mobile:py-3 mobile:overflow-x-auto mobile:border-r-0 mobile:border-b"
-      >
-        <div className="flex w-full items-center px-2 mobile:hidden">
-          <BrandLogo badge="Quản trị" onClick={() => navigate("/quan-tri/tong-quan")} />
-        </div>
-        <div
-          className="flex w-full flex-col items-start gap-1 flex-1 mobile:flex-row mobile:items-center mobile:flex-none mobile:overflow-x-auto mobile:whitespace-nowrap"
-        >
-          <span
-            className="w-full text-caption-bold font-caption-bold text-subtext-color px-3 pb-2 mobile:hidden"
-          >
-            Vận hành
-          </span>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/tong-quan"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Tổng quan
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/nguoi-choi"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Người chơi
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/doi"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Đội
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/giao-dich-hoan-tien"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Giao dịch &amp; hoàn tiền
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/san-doi-tac"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Sân đối tác
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/doi-soat-doanh-thu"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Đối soát doanh thu
-            </span>
-          </div>
-          <span
-            className="w-full text-caption-bold font-caption-bold text-subtext-color px-3 pt-5 pb-2 mobile:hidden"
-          >
-            An toàn &amp; kiểm duyệt
-          </span>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md bg-brand-50 px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none"
-          >
-            <span
-              className="self-stretch text-body-bold font-body-bold text-brand-700"
-            >
-              Trust Score
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/danh-gia"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Đánh giá
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 hover:bg-neutral-50 cursor-pointer mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/bao-cao-vi-pham"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Báo cáo vi phạm
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 hover:bg-neutral-50 cursor-pointer mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/duyet-doi-tac"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Duyệt hồ sơ đối tác
-            </span>
-          </div>
-          <span
-            className="w-full text-caption-bold font-caption-bold text-subtext-color px-3 pt-5 pb-2 mobile:hidden"
-          >
-            Hệ thống
-          </span>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 hover:bg-neutral-50 cursor-pointer mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/thong-bao"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Thông báo
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 hover:bg-neutral-50 cursor-pointer mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/cai-dat-he-thong"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Cài đặt hệ thống
-            </span>
-          </div>
-          <div
-            className="flex min-h-[40px] w-full items-center gap-3 border-t border-solid border-neutral-border px-3 py-3 mt-auto cursor-pointer hover:bg-error-50 mobile:w-auto mobile:flex-none mobile:mt-0 mobile:border-t-0 mobile:border-l" onClick={(e) => { e.stopPropagation(); navigate("/"); }}
-          >
-            <svg
-              className="text-body font-body text-error-700 flex-none"
-              width="1em"
-              height="1em"
-              viewBox="0 0 24 24"
-            >
-              <path
-                d="M10 17v3H3V4h7v3m-2 5h13m-5-5 5 5-5 5"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeOpacity="1"
-              />
-            </svg>
-            <span
-              className="whitespace-nowrap text-body font-body text-error-700"
-            >
-              Đăng xuất
-            </span>
-          </div>
-        </div>
-      </aside>
-      <main
-        className="flex flex-col items-start gap-5 px-8 py-7 min-w-0 grow mobile:w-full mobile:flex-none mobile:px-4"
-      >
-        <nav
-          className="flex w-full flex-wrap gap-2 items-stretch"
-        >
-          <AdminNotificationMenu className="ml-auto">
-            <div
-              className="flex w-full flex-col items-start gap-2"
-            >
-              <div
-                className="flex w-full flex-col items-start gap-1 rounded-md bg-brand-50 px-3 py-3 cursor-pointer hover:bg-brand-100"
-                data-layer-name="Partner alert" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/duyet-doi-tac"); }}
-              >
-                <span
-                  className="w-full text-caption-bold font-caption-bold text-brand-700"
-                >
-                  Hồ sơ đối tác chờ duyệt
-                </span>
-                <span
-                  className="w-full text-caption font-caption text-default-font"
-                >
-                  DT-018 · CLB Pickleball Sơn Trà
-                </span>
-              </div>
-              <div
-                className="flex w-full flex-col items-start gap-1 rounded-md border border-solid border-neutral-border px-3 py-3 cursor-pointer hover:bg-neutral-50"
-                data-layer-name="Report alert" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/bao-cao-vi-pham"); }}
-              >
-                <span
-                  className="w-full text-caption-bold font-caption-bold text-default-font"
-                >
-                  Báo cáo cần xác minh
-                </span>
-                <span
-                  className="w-full text-caption font-caption text-subtext-color"
-                >
-                  BC-026 · Cần đối chiếu nhật ký điểm danh
-                </span>
-              </div>
-              <div
-                className="flex w-full flex-col items-start gap-1 rounded-md border border-solid border-neutral-border px-3 py-3 cursor-pointer hover:bg-neutral-50"
-                data-layer-name="Refund alert" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/chi-tiet-hoan-tien"); }}
-              >
-                <span
-                  className="w-full text-caption-bold font-caption-bold text-error-700"
-                >
-                  Hoàn tiền cần đối soát
-                </span>
-                <span
-                  className="w-full text-caption font-caption text-subtext-color"
-                >
-                  HT-010 · 10.000đ · Chưa hoàn thành
-                </span>
-              </div>
-            </div>
-          </AdminNotificationMenu>
-        </nav>
-        <h1
-          className="w-full text-heading-2 font-heading-2 text-default-font"
-        >
-          Điểm uy tín
-        </h1>
-        <p
-          className="w-full text-body font-body text-neutral-600"
-        >
-          Phạm vi vận hành: Đà Nẵng
-        </p>
+    <AdminLayout title="Điểm uy tín" description="Xem điểm người chơi, xử lý khiếu nại và đối chiếu lịch sử sự kiện. Không sửa điểm tùy ý.">
+      <form className="flex w-full flex-wrap gap-3" onSubmit={submitSearch}>
         <input
-          className="w-full rounded-md border border-solid border-neutral-300 bg-white px-3 py-3 text-body font-body text-default-font outline-none placeholder:text-[#a3a3a3]"
-          placeholder="Tìm theo tên hoặc mã hồ sơ"
-          defaultValue=""
+          className={`${inputClass} min-w-[240px] grow`}
           type="search"
+          placeholder="Tìm theo tên, email hoặc mã người chơi"
+          value={searchText}
+          maxLength={100}
+          onChange={(event) => setSearchText(event.target.value)}
         />
-        <section
-          className="flex w-full flex-col items-start gap-4"
-          data-layer-name="Workspace"
-        >
-          <section
-            className="flex w-full flex-col items-start gap-3 rounded-lg border border-solid border-neutral-border bg-white px-5 py-5"
-          >
-            <h2
-              className="w-full text-heading-3 font-heading-3 text-default-font"
-            >
-              Yêu cầu KN-014 · Nguyễn Minh
-            </h2>
-            <p
-              className="w-full text-body font-body text-default-font"
-            >
-              Điểm hiện tại: 92/100 · Đề nghị xem lại ghi nhận vắng mặt ngày
-              15/12.
-            </p>
-            <p
-              className="w-full text-body font-body text-default-font"
-            >
-              Bằng chứng: đội trưởng xác nhận người chơi có mặt, điểm danh chưa
-              được ghi nhận.
-            </p>
-            <p
-              className="w-full text-caption font-caption text-neutral-600"
-            >
-              Không sửa điểm tùy ý. Quyết định chỉ xác nhận hoặc bác sự kiện;
-              điểm được tính lại theo chính sách hiện hành.
-            </p>
-            <div
-              className="flex w-full flex-wrap gap-3 items-stretch"
-            >
-              <SubframeCore.Popover.Root>
-                <SubframeCore.Popover.Trigger asChild={true}>
-                  <Button
-                    onClick={() => {}}
-                  >
-                    Chấp nhận khiếu nại
-                  </Button>
-                </SubframeCore.Popover.Trigger>
-                <SubframeCore.Popover.Portal>
-                  <SubframeCore.Popover.Content
-                    side="bottom"
-                    align="start"
-                    sideOffset={4}
-                    asChild={true}
-                  >
-                    <div
-                      className="flex w-[300px] flex-none flex-col items-start gap-3 rounded-lg border border-solid border-neutral-border bg-white px-4 py-4 shadow-lg shrink"
-                    >
-                      <h3
-                        className="w-full text-heading-3 font-heading-3 text-default-font"
-                      >
-                        Chấp nhận KN-014
-                      </h3>
-                      <p
-                        className="w-full text-caption font-caption text-neutral-700"
-                      >
-                        Nguyễn Minh · Xác nhận lại sự kiện có mặt dựa trên bằng
-                        chứng, không nhập điểm tùy ý.
-                      </p>
-                      <input
-                        className="w-full rounded-md border border-solid border-neutral-300 px-2 py-2 text-body font-body text-default-font outline-none placeholder:text-[#a3a3a3]"
-                        placeholder="Ghi chú / lý do xử lý"
-                        defaultValue="Đã kiểm tra thông tin"
-                        type="text"
-                      />
-                      <Button
-                        className="h-10 w-full flex-none"
-                        onClick={(e) => { e.stopPropagation(); navigate("/trang-thai/quan-tri-da-ghi-nhan-quyet-dinh"); }}
-                      >
-                        Xác nhận xử lý
-                      </Button>
-                    </div>
-                  </SubframeCore.Popover.Content>
-                </SubframeCore.Popover.Portal>
-              </SubframeCore.Popover.Root>
-              <SubframeCore.Popover.Root>
-                <SubframeCore.Popover.Trigger asChild={true}>
-                  <Button
-                    variant="secondary"
-                    onClick={() => {}}
-                  >
+        <button type="submit" className="rounded-lg bg-brand-600 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700">Tìm</button>
+      </form>
+      <AdminFeedback error={error} notice={notice} onRetry={() => { setError(""); setReloadKey((key) => key + 1); }} />
+      {loading ? (
+        <AdminLoading>Đang tải dữ liệu điểm uy tín...</AdminLoading>
+      ) : !data ? (
+        error ? null : <AdminEmpty>Chưa có dữ liệu điểm uy tín.</AdminEmpty>
+      ) : (
+        <>
+          <section className="flex w-full flex-col gap-4">
+            <h2 className="text-heading-3 font-heading-3 text-default-font">Khiếu nại chờ xử lý ({data.appeals.length})</h2>
+            {data.appeals.length === 0 ? (
+              <AdminEmpty>Không có khiếu nại nào đang chờ xử lý.</AdminEmpty>
+            ) : data.appeals.map((appeal) => (
+              <article key={appeal.id} className={cardClass}>
+                <div className="flex w-full flex-wrap items-start justify-between gap-2">
+                  <div className="flex flex-col gap-1">
+                    <h3 className="text-heading-3 font-heading-3 text-default-font">{appeal.userName || appeal.userEmail}</h3>
+                    <p className="text-caption text-neutral-600">{appeal.userEmail} · Gửi {formatVietnamDateTime(appeal.createdAt)}</p>
+                  </div>
+                  <span className="rounded-md bg-warning-50 px-2 py-1 text-caption-bold text-warning-800">{adminStatusLabel(appeal.status)}</span>
+                </div>
+                <p className="text-body text-default-font">Lý do: {appeal.reason}</p>
+                {appeal.evidence && <p className="text-body text-neutral-700">Bằng chứng: {appeal.evidence}</p>}
+                <p className="text-caption text-neutral-600">Sự kiện gốc: {appeal.reputationEventId ?? "Không liên kết sự kiện cụ thể"}</p>
+                <p className="text-caption text-neutral-600">Không sửa điểm tùy ý. Chấp nhận khiếu nại sẽ tạo sự kiện đảo ngược có kiểm toán; từ chối giữ nguyên ghi nhận.</p>
+                <input
+                  className={smallInputClass}
+                  placeholder="Ghi chú / lý do xử lý"
+                  maxLength={500}
+                  value={notes[appeal.id] ?? ""}
+                  disabled={busyId === appeal.id}
+                  onChange={(event) => setNotes((current) => ({ ...current, [appeal.id]: event.target.value }))}
+                />
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" disabled={!!busyId} className="rounded-lg bg-brand-600 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-50" onClick={() => void decide(appeal, "ACCEPT")}>
+                    {busyId === appeal.id ? "Đang xử lý..." : "Chấp nhận khiếu nại"}
+                  </button>
+                  <button type="button" disabled={!!busyId} className="rounded-lg border border-neutral-200 bg-white px-4 py-2.5 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-50 disabled:opacity-50" onClick={() => void decide(appeal, "REJECT")}>
                     Giữ nguyên ghi nhận
-                  </Button>
-                </SubframeCore.Popover.Trigger>
-                <SubframeCore.Popover.Portal>
-                  <SubframeCore.Popover.Content
-                    side="bottom"
-                    align="start"
-                    sideOffset={4}
-                    asChild={true}
-                  >
-                    <div
-                      className="flex w-[300px] flex-none flex-col items-start gap-3 rounded-lg border border-solid border-neutral-border bg-white px-4 py-4 shadow-lg shrink"
-                    >
-                      <h3
-                        className="w-full text-heading-3 font-heading-3 text-default-font"
-                      >
-                        Không chấp nhận KN-014
-                      </h3>
-                      <p
-                        className="w-full text-caption font-caption text-neutral-700"
-                      >
-                        Cần ghi rõ căn cứ. Không thay đổi sự kiện điểm danh hoặc
-                        điểm uy tín.
-                      </p>
-                      <input
-                        className="w-full rounded-md border border-solid border-neutral-300 px-2 py-2 text-body font-body text-default-font outline-none placeholder:text-[#a3a3a3]"
-                        placeholder="Lý do xử lý"
-                        defaultValue="Đã đối chiếu hồ sơ và căn cứ xử lý"
-                        type="text"
-                      />
-                      <Button
-                        className="h-10 w-full flex-none"
-                        onClick={(e) => { e.stopPropagation(); navigate("/trang-thai/quan-tri-da-giu-nguyen-ghi-nhan"); }}
-                      >
-                        Xác nhận
-                      </Button>
+                  </button>
+                </div>
+              </article>
+            ))}
+          </section>
+
+          <section className="flex w-full flex-col gap-4">
+            <h2 className="text-heading-3 font-heading-3 text-default-font">Điểm người chơi ({data.players.length})</h2>
+            {data.players.length === 0 ? (
+              <AdminEmpty>Không tìm thấy người chơi phù hợp.</AdminEmpty>
+            ) : (
+              <div className="flex w-full flex-col gap-2">
+                {data.players.map((player) => (
+                  <div key={player.id} className="flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl border border-neutral-200 bg-white px-4 py-3 shadow-sm">
+                    <div className="flex flex-col">
+                      <span className="text-body-bold text-default-font">{player.displayName || player.email}</span>
+                      <span className="text-caption text-neutral-600">{player.email} · {adminStatusLabel(player.status)}</span>
                     </div>
-                  </SubframeCore.Popover.Content>
-                </SubframeCore.Popover.Portal>
-              </SubframeCore.Popover.Root>
+                    <span className="rounded-md bg-brand-50 px-2 py-1 text-caption-bold text-brand-700">{player.reputationScore}/100</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="grid w-full grid-cols-2 gap-4 mobile:grid-cols-1">
+            <div className={cardClass}>
+              <h2 className="text-heading-3 font-heading-3 text-default-font">Sự kiện gần đây</h2>
+              {data.events.length === 0 ? (
+                <p className="text-body text-neutral-600">Chưa có sự kiện điểm uy tín.</p>
+              ) : data.events.map((event) => (
+                <div key={event.id} className="flex w-full flex-col gap-0.5 border-b border-neutral-100 pb-2 last:border-b-0">
+                  <span className="text-body-bold text-default-font">{event.userName || event.userEmail} · {event.scoreBefore} → {event.scoreAfter} ({event.scoreDelta >= 0 ? "+" : ""}{event.scoreDelta})</span>
+                  <span className="text-caption text-neutral-700">{event.reason} · {adminStatusLabel(event.eventType)} · {formatVietnamDateTime(event.createdAt)}</span>
+                </div>
+              ))}
+            </div>
+            <div className={cardClass}>
+              <h2 className="text-heading-3 font-heading-3 text-default-font">Lịch sử xem xét</h2>
+              {data.history.length === 0 ? (
+                <p className="text-body text-neutral-600">Chưa có lịch sử xem xét.</p>
+              ) : data.history.map((appeal) => (
+                <div key={appeal.id} className="flex w-full flex-col gap-0.5 border-b border-neutral-100 pb-2 last:border-b-0">
+                  <span className="text-body-bold text-default-font">{appeal.userName || appeal.userEmail} · {adminStatusLabel(appeal.status)}</span>
+                  <span className="text-caption text-neutral-700">{appeal.decisionNote || "Không có ghi chú"}{appeal.decidedAt ? ` · ${formatVietnamDateTime(appeal.decidedAt)}` : ""}</span>
+                </div>
+              ))}
             </div>
           </section>
-          <section
-            className="flex w-full flex-col items-start gap-3 rounded-lg border border-solid border-neutral-border bg-white px-5 py-5"
-          >
-            <h2
-              className="w-full text-heading-3 font-heading-3 text-default-font"
-            >
-              Lịch sử xem xét
-            </h2>
-            <p
-              className="w-full text-body font-body text-default-font"
-            >
-              KN-013 · Lan Anh · Đã đối chiếu nhật ký điểm danh · Đóng ngày
-              16/12
-            </p>
-            <p
-              className="w-full text-caption font-caption text-neutral-600"
-            >
-              Mọi quyết định lưu người xử lý, thời gian và lý do.
-            </p>
-          </section>
-        </section>
-      </main>
-    </div>
+        </>
+      )}
+    </AdminLayout>
   );
 }
-
-export default AdminTrustScore;

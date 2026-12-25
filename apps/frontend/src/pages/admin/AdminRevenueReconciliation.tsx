@@ -1,9 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { AdminNotificationMenu } from "@/ui/components/AdminNotificationMenu";
-import { BrandLogo } from "@/ui/components/BrandLogo";
 import { Button } from "@/ui/components/Button";
 import { formatVnd } from "@/lib/courts-api";
 import { formatVietnamDateTime } from "@/lib/matches-api";
@@ -18,28 +15,9 @@ import {
   type AdminRevenueStatement,
   type StatementStatus,
 } from "@/lib/revenue-api";
+import AdminLayout from "./AdminLayout";
 
 type StatusFilter = "ALL" | StatementStatus;
-
-const NAV_ITEMS = [
-  { label: "Tổng quan", path: "/quan-tri/tong-quan" },
-  { label: "Người chơi", path: "/quan-tri/nguoi-choi" },
-  { label: "Đội", path: "/quan-tri/doi" },
-  { label: "Giao dịch & hoàn tiền", path: "/quan-tri/giao-dich-hoan-tien" },
-  { label: "Sân đối tác", path: "/quan-tri/san-doi-tac" },
-  { label: "Duyệt hồ sơ đối tác", path: "/quan-tri/duyet-doi-tac" },
-];
-
-const SAFETY_ITEMS = [
-  { label: "Trust Score", path: "/quan-tri/trust-score" },
-  { label: "Đánh giá", path: "/quan-tri/danh-gia" },
-  { label: "Báo cáo vi phạm", path: "/quan-tri/bao-cao-vi-pham" },
-];
-
-const SYSTEM_ITEMS = [
-  { label: "Thông báo", path: "/quan-tri/thong-bao" },
-  { label: "Cài đặt hệ thống", path: "/quan-tri/cai-dat-he-thong" },
-];
 
 const FILTERS: Array<{ value: StatusFilter; label: string }> = [
   { value: "ALL", label: "Tất cả" },
@@ -60,7 +38,6 @@ function statusBadgeClass(status: StatementStatus): string {
 }
 
 export default function AdminRevenueReconciliation() {
-  const navigate = useNavigate();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [statements, setStatements] = useState<AdminRevenueStatement[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
@@ -128,45 +105,12 @@ export default function AdminRevenueReconciliation() {
     }
   }
 
-  const navClass = "flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 text-left text-body font-body text-default-font hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-brand-600 mobile:w-auto mobile:flex-none";
-
   return (
-    <div className="flex h-full min-h-screen w-full items-stretch gap-2 bg-page-background mobile:flex-col">
-      <aside className="flex w-64 flex-none flex-col items-start gap-6 border-r border-solid border-neutral-border bg-default-background px-4 py-5 mobile:w-full mobile:flex-none mobile:flex-row mobile:items-center mobile:gap-3 mobile:overflow-x-auto mobile:border-r-0 mobile:border-b mobile:py-3">
-        <div className="flex w-full items-center px-2 mobile:hidden">
-          <BrandLogo badge="Quản trị" onClick={() => navigate("/quan-tri/tong-quan")} />
-        </div>
-        <nav aria-label="Điều hướng quản trị" className="flex w-full flex-1 flex-col items-start gap-1 mobile:flex-none mobile:flex-row mobile:items-center mobile:overflow-x-auto mobile:whitespace-nowrap">
-          <span className="w-full px-3 pb-2 text-caption-bold font-caption-bold text-subtext-color mobile:hidden">Vận hành</span>
-          {NAV_ITEMS.map((item) => (
-            <button key={item.path} type="button" className={navClass} onClick={() => navigate(item.path)}>{item.label}</button>
-          ))}
-          <span aria-current="page" className="flex min-h-[36px] w-full items-center rounded-md bg-brand-50 px-3 py-1.5 text-left text-body-bold font-body-bold text-brand-700 mobile:w-auto mobile:flex-none">Đối soát doanh thu</span>
-          <span className="w-full px-3 pb-2 pt-5 text-caption-bold font-caption-bold text-subtext-color mobile:hidden">An toàn &amp; kiểm duyệt</span>
-          {SAFETY_ITEMS.map((item) => (
-            <button key={item.path} type="button" className={navClass} onClick={() => navigate(item.path)}>{item.label}</button>
-          ))}
-          <span className="w-full px-3 pb-2 pt-5 text-caption-bold font-caption-bold text-subtext-color mobile:hidden">Hệ thống</span>
-          {SYSTEM_ITEMS.map((item) => (
-            <button key={item.path} type="button" className={navClass} onClick={() => navigate(item.path)}>{item.label}</button>
-          ))}
-          <button type="button" className="mt-auto flex min-h-[40px] w-full items-center border-t border-neutral-border px-3 py-3 text-left text-body font-body text-error-700 hover:bg-error-50 focus-visible:outline-2 focus-visible:outline-error-700 mobile:mt-0 mobile:w-auto mobile:flex-none mobile:border-l mobile:border-t-0" onClick={() => navigate("/")}>Đăng xuất</button>
-        </nav>
-      </aside>
-
-      <main className="flex min-w-0 grow flex-col items-start gap-5 px-8 py-7 mobile:w-full mobile:flex-none mobile:px-4">
-        <div className="flex w-full justify-end">
-          <AdminNotificationMenu />
-        </div>
-        <div>
-          <h1 className="w-full text-heading-2 font-heading-2 text-default-font">Đối soát doanh thu</h1>
-          <p className="w-full text-body font-body text-neutral-600">
-            Bảng kê doanh thu theo từng cụm sân và nửa tháng. Vận hành chỉ xác nhận lại hoặc trả bảng kê
-            sai lệch về chủ sân; không sửa số tiền đã chốt và không ghi nhận thanh toán.
-          </p>
-        </div>
-
-        <p className="w-full rounded-lg border border-neutral-border bg-white px-4 py-3 text-caption font-caption text-neutral-700">
+    <AdminLayout
+      title="Đối soát doanh thu"
+      description="Bảng kê doanh thu theo từng cụm sân và nửa tháng. Vận hành chỉ xác nhận lại hoặc trả bảng kê sai lệch về chủ sân; không sửa số tiền đã chốt và không ghi nhận thanh toán."
+    >
+        <p className="w-full rounded-xl border border-neutral-200 bg-white px-4 py-3 text-xs text-neutral-600">
           Chỉ lượt đặt đội CONFIRMED được tính doanh thu (không gồm đặt hộ khách, tiền cọc, lượt chờ duyệt
           hoặc đã hủy). Phí dịch vụ 5% và các số tiền được snapshot khi lập kỳ; xác nhận bảng kê không
           đồng nghĩa tiền đã được thanh toán.
@@ -187,20 +131,20 @@ export default function AdminRevenueReconciliation() {
         </div>
 
         {error && (
-          <div role="alert" className="flex w-full flex-wrap items-center justify-between gap-3 rounded-lg border border-error-300 bg-error-50 p-4 text-body-bold text-error-800">
+          <div role="alert" className="flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-error-200 bg-error-50 px-4 py-3 text-sm font-medium text-error-800">
             <span>{error}</span>
             <Button variant="secondary" onClick={() => { setError(""); setReloadKey((key) => key + 1); }}>Thử lại</Button>
           </div>
         )}
         {notice && (
-          <p role="status" className="w-full rounded-lg border border-success-300 bg-success-50 p-4 text-body-bold text-success-800">{notice}</p>
+          <p role="status" className="w-full rounded-xl border border-success-100 bg-success-50 px-4 py-3 text-sm font-medium text-success-800">{notice}</p>
         )}
 
         {loading ? (
-          <p role="status" className="w-full rounded-lg border border-neutral-border bg-white p-6 text-body text-neutral-600">Đang tải bảng kê đối soát...</p>
+          <p role="status" className="w-full rounded-2xl border border-neutral-200 bg-white p-8 text-center text-sm text-neutral-500 shadow-sm">Đang tải bảng kê đối soát...</p>
         ) : statements.length === 0 ? (
           error ? null : (
-            <p role="status" className="w-full rounded-lg border border-neutral-border bg-white p-6 text-body text-neutral-600">
+            <p role="status" className="w-full rounded-2xl border border-neutral-200 bg-white p-8 text-center text-sm text-neutral-500 shadow-sm">
               {statusFilter === "ALL"
                 ? "Chưa có bảng kê đối soát nào. Bảng kê được lập khi chủ sân xem doanh thu của kỳ đã kết thúc."
                 : "Không có bảng kê nào ở trạng thái này."}
@@ -208,7 +152,7 @@ export default function AdminRevenueReconciliation() {
           )
         ) : (
           statements.map((item) => (
-            <article key={item.id} className="flex w-full flex-col gap-3 rounded-lg border border-neutral-border bg-white p-5">
+            <article key={item.id} className="flex w-full flex-col gap-4 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
               <div className="flex w-full flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-heading-3 font-heading-3 text-default-font">Bảng kê {item.code}</h2>
@@ -293,7 +237,7 @@ export default function AdminRevenueReconciliation() {
                   <label className="flex w-full flex-col gap-1 text-caption-bold font-caption-bold text-neutral-700">
                     Ghi chú xử lý (bắt buộc khi trả về chủ sân, tối đa 500 ký tự)
                     <textarea
-                      className="min-h-[72px] w-full rounded-md border border-neutral-300 px-3 py-2 text-body font-body text-default-font outline-none"
+                      className="min-h-[72px] w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-900 outline-none focus-visible:border-brand-500 focus-visible:outline-2 focus-visible:outline-brand-100"
                       maxLength={500}
                       value={notes[item.id] ?? ""}
                       disabled={busyId === item.id}
@@ -326,7 +270,6 @@ export default function AdminRevenueReconciliation() {
             </article>
           ))
         )}
-      </main>
-    </div>
+    </AdminLayout>
   );
 }

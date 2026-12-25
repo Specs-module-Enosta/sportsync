@@ -99,6 +99,9 @@ export async function decideBooking(c: C) {
 export async function getRefunds(c: C) {
   return c.json(await service.refunds(c.env, user(c), id(c)));
 }
+export async function listSportConfigs(c: C) {
+  return c.json({ sports: await service.sports(c.env, user(c)) });
+}
 export async function updateSportConfig(c: C) {
   const input = await json(c, sportConfigSchema);
   const code = c.req.param("code");

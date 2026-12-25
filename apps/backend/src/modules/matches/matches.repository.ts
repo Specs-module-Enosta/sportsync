@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, lte, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import type { Db, Tx } from "../../db/client.js";
 import {
@@ -144,7 +144,8 @@ async function cancelLocked(tx: Tx, room: typeof matchRooms.$inferSelect, reason
   await log(tx, room.id, "MATCH_CANCELLED", actorUserId, reason);
 }
 export async function createRoom(db: Db, actorId: string,
-  input: { courtSlotId: string; minPlayers: number; maxPlayers: number }) {
+  input: { courtSlotId: string; minPlayers: number; maxPlayers: number },
+  holdMinutesOverride?: number | null) {
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT id FROM court_slots WHERE id = ${input.courtSlotId} FOR UPDATE`);
     const now = new Date();
@@ -172,7 +173,8 @@ export async function createRoom(db: Db, actorId: string,
       input.maxPlayers * slot.deposit > courtPrice) conflict("Deposits exceed court price");
     const cutoffAt = new Date(slot.startsAt.getTime() - slot.cutoffMinutes * 60_000);
     if (cutoffAt <= now) conflict("Registration cutoff has passed");
-    const holdExpiresAt = new Date(Math.min(cutoffAt.getTime(), now.getTime() + slot.holdMinutes * 60_000));
+    const holdMinutes = holdMinutesOverride ?? slot.holdMinutes;
+    const holdExpiresAt = new Date(Math.min(cutoffAt.getTime(), now.getTime() + holdMinutes * 60_000));
     const [booking] = await tx.insert(courtBookings).values({
       courtSlotId: slot.id, bookedByUserId: actorId, bookingType: "MATCH",
       status: "PENDING_APPROVAL", totalPrice: slot.price, depositAmount: String(slot.deposit),
@@ -184,7 +186,7 @@ export async function createRoom(db: Db, actorId: string,
       minPlayers: input.minPlayers, maxPlayers: input.maxPlayers,
       minLevel: "0", maxLevel: "10", cutoffAt, status: DRAFT,
       depositAmount: slot.deposit, courtPrice,
-      holdMinutes: slot.holdMinutes, settlementTimeoutMinutes: slot.settlementTimeoutMinutes,
+      holdMinutes, settlementTimeoutMinutes: slot.settlementTimeoutMinutes,
     }).returning();
     const [participant] = await tx.insert(matchParticipants).values({
       matchRoomId: room.id, userId: actorId, status: HOLD, joinedAt: now, holdExpiresAt,
@@ -291,7 +293,7 @@ export async function getRoom(db: Db, id: string, actorId: string) {
   return { match: { ...row.match, bookingStatus: row.bookingStatus, startsAt: row.startsAt },
     participant: participant ?? null, payment: payment ?? null, settlementPayment: settlementPayment ?? null };
 }
-export async function joinRoom(db: Db, id: string, actorId: string) {
+export async function joinRoom(db: Db, id: string, actorId: string, holdMinutesOverride?: number | null) {
   return db.transaction(async (tx) => {
     const room = await lockRoom(tx, id);
     const now = new Date();
@@ -312,7 +314,8 @@ export async function joinRoom(db: Db, id: string, actorId: string) {
       conflict("Match is full");
     }
     if (!room.holdMinutes) conflict("Match hold duration snapshot is missing");
-    const holdExpiresAt = new Date(Math.min(room.cutoffAt.getTime(), now.getTime() + room.holdMinutes * 60_000));
+    const holdMinutes = holdMinutesOverride ?? room.holdMinutes;
+    const holdExpiresAt = new Date(Math.min(room.cutoffAt.getTime(), now.getTime() + holdMinutes * 60_000));
     const [participant] = await tx.insert(matchParticipants).values({
       matchRoomId: id, userId: actorId, status: HOLD, joinedAt: now, holdExpiresAt,
     }).returning();
@@ -354,12 +357,21 @@ export async function savePaymentLink(db: Db, paymentId: string, link: { checkou
     .returning();
   return payment ?? null;
 }
-export async function withdrawRoom(db: Db, roomId: string, actorId: string) {
+export async function withdrawRoom(db: Db, roomId: string, actorId: string, cutoffHours?: number | null) {
   return db.transaction(async (tx) => {
     const room = await lockRoom(tx, roomId);
     const now = new Date();
     if (room.hostUserId === actorId || ![DRAFT, OPEN].includes(room.status) || room.cutoffAt <= now) {
       conflict("Withdrawal is closed");
+    }
+    if (cutoffHours && cutoffHours > 0) {
+      const [slot] = await tx.select({ startsAt: courtSlots.startsAt }).from(matchRooms)
+        .innerJoin(courtBookings, eq(courtBookings.id, matchRooms.courtBookingId))
+        .innerJoin(courtSlots, eq(courtSlots.id, courtBookings.courtSlotId))
+        .where(eq(matchRooms.id, roomId));
+      if (slot && now > new Date(slot.startsAt.getTime() - cutoffHours * 3_600_000)) {
+        conflict("Withdrawal cutoff has passed");
+      }
     }
     const [participant] = await tx.select().from(matchParticipants).where(and(
       eq(matchParticipants.matchRoomId, roomId), eq(matchParticipants.userId, actorId),
@@ -426,6 +438,19 @@ export async function listRefunds(db: Db, roomId: string, actorId: string, role:
   return { refunds: room.hostUserId === actorId || role === "ADMIN" ?
     refunds : refunds.filter((refund) => refund.userId === actorId) };
 }
+export async function listSportConfigs(db: Db) {
+  return db.select({
+    id: sports.id,
+    code: sports.code,
+    name: sports.name,
+    isActive: sports.isActive,
+    defaultDepositAmount: sports.defaultDepositAmount,
+    holdMinutes: sports.holdMinutes,
+    cutoffMinutes: sports.cutoffMinutes,
+    settlementTimeoutMinutes: sports.settlementTimeoutMinutes,
+  }).from(sports).orderBy(sports.id);
+}
+
 export async function configureSport(db: Db, code: string, input: {
   defaultDepositAmount?: number; cutoffMinutes?: number; settlementTimeoutMinutes?: number; holdMinutes?: number;
 }) {
@@ -460,7 +485,7 @@ export async function openRooms(db: Db, now = new Date()) {
     cutoffAt: matchRooms.cutoffAt, startsAt: courtSlots.startsAt,
   }).from(matchRooms).innerJoin(courtBookings, eq(courtBookings.id, matchRooms.courtBookingId))
     .innerJoin(courtSlots, eq(courtSlots.id, courtBookings.courtSlotId))
-    .where(and(eq(matchRooms.status, OPEN), gt(matchRooms.cutoffAt, now),
+    .where(and(eq(matchRooms.status, OPEN), gt(matchRooms.cutoffAt, now), isNull(matchRooms.hiddenAt),
       sql`${matchRooms.depositAmount} IS NOT NULL AND ${matchRooms.courtPrice} IS NOT NULL`,
       sql`(SELECT COUNT(*) FROM match_participants p WHERE p.match_room_id = ${matchRooms.id}
         AND (p.status = 'PAID' OR (p.status = 'HOLD' AND p.hold_expires_at > ${now})))
@@ -611,7 +636,8 @@ export async function collectOwnerBookingPayment(db: Db, bookingId: string, acto
 }
 
 export async function cancelOwnerBooking(db: Db, bookingId: string, actorId: string,
-  input: { reason: string; refund?: { method: "CASH" | "BANK_TRANSFER"; reference: string; note?: string } }) {
+  input: { reason: string; refund?: { method: "CASH" | "BANK_TRANSFER"; reference: string; note?: string } },
+  cancelCutoffHours?: number | null) {
   return db.transaction(async (tx) => {
     const booking = await lockManualBooking(tx, bookingId);
     if (!booking || booking.ownerId !== actorId) {
@@ -623,6 +649,10 @@ export async function cancelOwnerBooking(db: Db, bookingId: string, actorId: str
     if (booking.status !== "CONFIRMED") conflict("Booking is already cancelled or not active");
     const now = new Date();
     if (booking.startsAt <= now) conflict("Cannot cancel after the booking has started");
+    if (cancelCutoffHours && cancelCutoffHours > 0 &&
+      now > new Date(booking.startsAt.getTime() - cancelCutoffHours * 3_600_000)) {
+      conflict("Booking cancellation cutoff has passed");
+    }
     const refund = input.refund;
     if (booking.paymentStatus === "COLLECTED" && !refund) {
       conflict("Collected booking requires a manual refund record before cancellation");
