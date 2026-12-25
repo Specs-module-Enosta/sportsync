@@ -41,7 +41,7 @@ function PlayerProfile() {
         {loading ? <p role="status">Đang tải hồ sơ…</p> : !profile ? (
           <section className="w-full rounded-xl border border-neutral-200 bg-white p-6">
             <p role="alert">{error || "Không thể tải hồ sơ."}</p>
-            <div className="mt-4 flex gap-4">
+            <div className="mt-4 flex items-center gap-4">
               <Button onClick={() => { setError(""); setLoading(true); setRetry((value) => value + 1); }}>Thử lại</Button>
               <Link className="text-blue-700 underline" to="/dang-nhap">Đăng nhập</Link>
             </div>
@@ -55,12 +55,12 @@ function PlayerProfile() {
               <div className="flex flex-wrap items-center gap-4 p-6 mobile:p-4">
                 <Avatar size="large" />
                 <div className="min-w-0 flex-1">
-                  <h2 className="text-heading-2 font-heading-2 text-default-font">{profile.displayName || "Chưa đặt tên hiển thị"}</h2>
+                  <h2 className="break-words text-heading-2 font-heading-2 text-default-font">{profile.displayName || "Chưa đặt tên hiển thị"}</h2>
                 </div>
-                <Badge variant={profile.readyToPlay ? "success" : "neutral"}>
+                <Badge variant={profile.readyToPlay ? "success" : "neutral"} className="shrink-0">
                   {profile.readyToPlay ? "Sẵn sàng tham gia" : "Chưa sẵn sàng tham gia"}
                 </Badge>
-                <p className="w-full text-body font-body text-default-font">{profile.bio || "Chưa có giới thiệu."}</p>
+                <p className="w-full whitespace-pre-line break-words text-body font-body text-default-font">{profile.bio || "Chưa có giới thiệu."}</p>
               </div>
             </section>
             <section className="w-full rounded-xl border border-neutral-border bg-default-background p-6 mobile:p-4">

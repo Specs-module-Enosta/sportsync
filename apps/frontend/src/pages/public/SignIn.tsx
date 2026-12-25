@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { BrandLogo } from "@/ui/components/BrandLogo";
 import { Button } from "@/ui/components/Button";
+import { PasswordToggleButton } from "@/ui/components/PasswordToggleButton";
 import { signIn } from "@/lib/auth-api";
 
 function SignIn() {
@@ -11,6 +12,7 @@ function SignIn() {
   const location = useLocation();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -121,7 +123,7 @@ function SignIn() {
                 </label>
                 <input
                   id="sign-in-email"
-                  className="w-full rounded-md border border-solid border-neutral-300 px-3 py-3 text-body font-body text-default-font outline-none placeholder:text-[#a3a3a3]"
+                  className="w-full rounded-md border border-solid border-neutral-300 px-3 py-3 text-body font-body text-default-font outline-none placeholder:text-[#a3a3a3] focus:border-brand-600 focus-visible:outline-2 focus-visible:outline-brand-600"
                   placeholder="Nhập email của bạn"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
@@ -142,16 +144,22 @@ function SignIn() {
                     Mật khẩu
                   </label>
                 </div>
-                <input
-                  id="sign-in-password"
-                  className="w-full rounded-md border border-solid border-neutral-300 px-3 py-3 text-body font-body text-default-font outline-none placeholder:text-[#a3a3a3]"
-                  placeholder="Nhập mật khẩu"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  type="password"
-                  autoComplete="current-password"
-                  required
-                />
+                <div className="flex w-full items-center rounded-md border border-solid border-neutral-300 bg-white pr-2 focus-within:border-brand-600 focus-within:outline-2 focus-within:outline-brand-600">
+                  <input
+                    id="sign-in-password"
+                    className="min-w-0 grow bg-transparent px-3 py-3 text-body font-body text-default-font outline-none placeholder:text-[#a3a3a3]"
+                    placeholder="Nhập mật khẩu"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="current-password"
+                    required
+                  />
+                  <PasswordToggleButton
+                    visible={showPassword}
+                    onToggle={() => setShowPassword((value) => !value)}
+                  />
+                </div>
               </div>
               {error && <p role="alert" className="text-sm text-error-700">{error}</p>}
               <Button

@@ -77,7 +77,7 @@ test("Cloudflare Worker handler responds to an allowed CORS preflight", async ()
     { CORS_ALLOWED_ORIGIN: "https://sportsync.vercel.app" },
   );
   assert.equal(response.status, 204);
-  assert.equal(response.headers.get("access-control-allow-methods"), "GET, POST, PUT, PATCH, OPTIONS");
+  assert.equal(response.headers.get("access-control-allow-methods"), "GET, POST, PUT, PATCH, DELETE, OPTIONS");
 });
 
 test("Cloudflare Worker handler rejects a disallowed CORS preflight", async () => {

@@ -3,6 +3,8 @@ import { requireAuth } from "../../middlewares/auth.js";
 import { requireTrustedOrigin } from "../../middlewares/trusted-origin.js";
 import type { AppEnv } from "../../types.js";
 import {
+  deleteCourt,
+  deleteVenue,
   getActiveSports,
   getOwnerCourts,
   getOwnerProfile,
@@ -34,9 +36,11 @@ courtsRoutes.get("/sports", getActiveSports);
 courtsRoutes.get("/venues", getOwnerVenues);
 courtsRoutes.post("/venues", postVenue);
 courtsRoutes.patch("/venues/:venueId", patchVenue);
+courtsRoutes.delete("/venues/:venueId", deleteVenue);
 courtsRoutes.get("/owner", getOwnerCourts);
 courtsRoutes.post("/", postCourt);
 courtsRoutes.patch("/:courtId", patchCourt);
+courtsRoutes.delete("/:courtId", deleteCourt);
 courtsRoutes.get("/:courtId/schedule", getCourtSchedule);
 courtsRoutes.put("/:courtId/schedule", putCourtSchedule);
 courtsRoutes.patch("/:courtId/pricing", patchCourtPricing);

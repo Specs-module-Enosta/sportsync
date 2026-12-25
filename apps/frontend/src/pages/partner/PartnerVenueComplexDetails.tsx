@@ -6,6 +6,7 @@ import { AppHeader } from "@/ui/components/AppHeader";
 import { Button } from "@/ui/components/Button";
 import {
   createVenue,
+  deleteVenue,
   getOwnerVenues,
   updateVenue,
   type OwnerVenue,
@@ -27,11 +28,14 @@ function PartnerVenueInfo() {
   const [status, setStatus] = useState("PENDING_REVIEW");
 
   const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
   function fillForm(venue: OwnerVenue) {
     setCreating(false);
+    setConfirmDelete(false);
     setSelectedId(venue.id);
     setName(venue.name);
     setAddress(venue.address);
@@ -42,6 +46,7 @@ function PartnerVenueInfo() {
 
   function startCreating() {
     setCreating(true);
+    setConfirmDelete(false);
     setSelectedId("");
     setName("");
     setAddress("");
@@ -101,6 +106,24 @@ function PartnerVenueInfo() {
       setError(err instanceof Error ? err.message : "Không thể lưu thông tin cụm sân.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleDeleteVenue() {
+    if (creating || !selectedId || deleting) return;
+    setError("");
+    setNotice("");
+    setDeleting(true);
+    try {
+      const deleted = await deleteVenue(selectedId);
+      setConfirmDelete(false);
+      setSelectedId("");
+      setNotice(`Đã xóa cụm sân "${deleted.name}" cùng toàn bộ sân con và khung giờ trống bên trong.`);
+      setReloadKey((k) => k + 1);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Không thể xóa cụm sân.");
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -229,11 +252,54 @@ function PartnerVenueInfo() {
                 </p>
               </div>
 
-              <div className="flex flex-wrap gap-3 pt-2">
-                <Button type="submit" disabled={saving}>
+              <div className="flex w-full flex-wrap items-center justify-between gap-3 pt-2">
+                <Button type="submit" disabled={saving || deleting}>
                   {saving ? "Đang lưu..." : creating ? "Gửi đăng ký cụm sân" : "Lưu thông tin cụm sân"}
                 </Button>
+                {!creating && selectedId && !confirmDelete && (
+                  <button
+                    type="button"
+                    disabled={saving || deleting}
+                    onClick={() => setConfirmDelete(true)}
+                    className="rounded-lg border border-error-300 bg-white px-4 py-2 text-body-bold text-error-700 transition hover:bg-error-50 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-error-600"
+                  >
+                    Xóa cụm sân
+                  </button>
+                )}
               </div>
+
+              {!creating && selectedId && confirmDelete && (
+                <div
+                  role="alert"
+                  className="flex w-full flex-col gap-3 rounded-lg border border-error-300 bg-error-50 p-4"
+                >
+                  <p className="text-body-bold text-error-800">
+                    Xác nhận xóa cụm sân &ldquo;{name}&rdquo;?
+                  </p>
+                  <p className="text-caption text-error-700">
+                    Hành động này sẽ xóa vĩnh viễn cụm sân, toàn bộ sân con, khung giờ trống và lịch tự động bên trong.
+                    Chỉ thực hiện được khi cụm sân chưa từng có lịch sử đặt sân hoặc biên bản đối soát doanh thu.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={deleting}
+                      onClick={() => { void handleDeleteVenue(); }}
+                      className="rounded-lg bg-error-600 px-4 py-2 text-caption-bold text-white transition hover:bg-error-700 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-error-600"
+                    >
+                      {deleting ? "Đang xóa..." : "Xác nhận xóa cụm sân"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deleting}
+                      onClick={() => setConfirmDelete(false)}
+                      className="rounded-lg border border-neutral-300 bg-white px-4 py-2 text-caption-bold text-default-font hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-brand-600"
+                    >
+                      Hủy
+                    </button>
+                  </div>
+                </div>
+              )}
             </form>
           </>
         )}

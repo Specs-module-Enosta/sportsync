@@ -280,15 +280,22 @@ export function AppHeader({ mode }: AppHeaderProps) {
                     sideOffset={8}
                     asChild={true}
                   >
-                    <div className="z-50 flex w-64 flex-col items-start gap-1 rounded-lg border border-solid border-neutral-border bg-white p-2 shadow-lg">
+                    <div className="z-50 flex w-64 max-w-[calc(100vw-2rem)] flex-col items-start gap-1 rounded-lg border border-solid border-neutral-border bg-white p-2 shadow-lg">
                       <div className="flex w-full flex-col items-start gap-0.5 border-b border-solid border-neutral-border px-3 py-2.5">
-                        <span className="w-full text-body-bold font-body-bold text-default-font">
+                        <span className="w-full truncate text-body-bold font-body-bold text-default-font">
                           Cổng chủ sân
                         </span>
-                        <span className="w-full text-caption font-caption text-subtext-color">
+                        <span className="w-full truncate text-caption font-caption text-subtext-color">
                           Tài khoản đối tác
                         </span>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => go("/doi-tac/thong-tin-chu-san")}
+                        className="flex w-full cursor-pointer items-center rounded-sm px-3 py-2.5 text-left text-body font-body text-default-font hover:bg-neutral-50"
+                      >
+                        Thông tin chủ sân
+                      </button>
                       <button
                         type="button"
                         onClick={() => go("/doi-tac/thong-tin-cum-san")}

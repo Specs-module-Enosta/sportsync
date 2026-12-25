@@ -76,7 +76,7 @@ const WalletMenuRoot = React.forwardRef<HTMLDivElement, WalletMenuRootProps>(
         >
           {balance === null ? "—" : formatVnd(balance)}
         </span>
-        <div className="flex h-7 items-center justify-center rounded-full bg-brand-600 px-2.5 hover:bg-brand-700">
+        <div className="flex h-7 items-center justify-center rounded-full bg-brand-600 px-2.5 hover:bg-brand-700 mobile:hidden">
           <span className="whitespace-nowrap font-['Be_Vietnam_Pro'] text-[11px] font-[700] leading-[14px] text-white">
             + Nạp tiền
           </span>
