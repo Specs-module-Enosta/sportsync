@@ -11,8 +11,7 @@ Unified monorepo containing both the SportSync backend and frontend applications
 │   └── frontend/     # React 19, TypeScript, Vite 8, Tailwind CSS v4, React Router v7
 ├── .github/
 │   └── workflows/
-│       ├── ci.yml                     # Monorepo CI (backend + frontend + Worker deploy dispatch)
-│       └── publish-docker-images.yml  # GHCR Docker image publishing for backend & frontend
+│       └── ci.yml          # Monorepo CI (backend + frontend checks, GHCR publish, Worker deploy dispatch)
 ├── compose.yaml      # One-command local Docker dev stack with hot reload
 └── package.json      # Root scripts delegating to apps/backend and apps/frontend
 ```
@@ -44,4 +43,8 @@ Stop both services with `docker compose down`.
 
 - **Vercel (Frontend):** Set **Root Directory** to `apps/frontend`, Install Command `npm ci`, Build Command `npm run build`, Output Directory `dist`.
 - **Cloudflare Workers (Backend):** Deploy from `apps/backend` using `apps/backend/wrangler.jsonc`.
-- **CI/CD:** `.github/workflows/ci.yml` automatically detects which app(s) changed (`apps/backend/**`, `apps/frontend/**`, or workflow/root files) and runs the corresponding checks, migrations against PostgreSQL 18, Wrangler dry-run, and optional deploy dispatch.
+- **CI/CD:** `.github/workflows/ci.yml` runs for pull requests and pushes to `develop`/`main`, plus manual `workflow_dispatch`. It detects which app(s) changed (`apps/backend/**`, `apps/frontend/**`, root/workflow files), runs the corresponding checks (lint/typecheck, backend tests, migrations against disposable PostgreSQL 18, Wrangler dry-run, Vite build) and, only after those checks pass on a branch push or manual dispatch, publishes the Docker images to GHCR:
+  - `ghcr.io/specs-module-enosta/sportsync-monorepo-backend`
+  - `ghcr.io/specs-module-enosta/sportsync-monorepo-frontend`
+
+  Both images are tagged with the branch name, `sha-<short SHA>`, and `latest` on the default branch (`develop`). Manual dispatch can skip publishing by setting `publish_images` to `false`. Pull requests never publish images. On backend pushes to `develop`/`main`, a final job optionally dispatches `Specs-module-Enosta/Sportsync-deploy` when `SPORTSYNC_DEPLOY_REPO_TOKEN` is configured.

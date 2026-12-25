@@ -2,23 +2,26 @@
 
 ## Frontend CI and image publishing
 
-`.github/workflows/ci.yml` runs for pull requests and pushes to `develop` or `main`:
+`.github/workflows/ci.yml` runs for pull requests and pushes to `develop` or `main`, plus manual `workflow_dispatch`:
 
 1. Install from the lockfile using `npm ci`.
-2. Run ESLint, the optional `test:ci` script, and the Vite production build.
+2. Run ESLint, typecheck, the optional `test:ci` script, and the Vite production build.
 3. Upload `dist/` as a GitHub Actions artifact.
-4. On branch pushes (not pull requests), build and publish a Docker image to GHCR.
+4. On branch pushes (not pull requests) only after the frontend checks pass, build and publish the Docker image to GHCR. A manual dispatch also publishes both images unless `publish_images` is set to `false`.
 
-Image: `ghcr.io/specs-module-enosta/sportsync-frontend`
+Image: `ghcr.io/specs-module-enosta/sportsync-monorepo-frontend`
 
-Tags include the branch name, commit SHA, and `latest` on the repository's default branch. The Docker image serves the Vite static build through Nginx and falls back to `index.html` for client-side routes.
+Tags include the branch name, `sha-<short SHA>`, and `latest` on the repository's default branch (`develop`). The Docker image serves the Vite static build through Nginx and falls back to `index.html` for client-side routes.
+
+The image name is prefixed with `sportsync-monorepo-` so it is published as a new GHCR package owned by this monorepo repository. The older `sportsync-frontend`/`sportsync-backend` packages were linked to the previous standalone repositories and reject pushes authenticated with this repository's `GITHUB_TOKEN`.
 
 ## GitHub configuration
 
 - The workflow uses the repository-provided `GITHUB_TOKEN`; `packages: write` is declared in workflow permissions. Confirm organization Actions policies allow GitHub Packages publishing.
 - Add repository Actions Variables `VITE_API_URL` and `VITE_APP_NAME` to supply public Vite build-time values. `VITE_API_URL` is embedded in the client image and must not contain secrets.
 - Pull requests run CI but never publish an image.
-- The repository currently has no test script, so the optional test command does not run a test suite yet.
+- Pushing to `develop`/`main` publishes only after the matching CI job succeeds. `workflow_dispatch` inputs `publish_images` (default `true`) control whether images are published.
+- The frontend has no `test:ci` script yet, so the optional test step is a no-op.
 
 ## Deployment boundary
 

@@ -205,7 +205,7 @@ docker run --rm -p 3000:3000 -e DATABASE_URL=... -e CORS_ALLOWED_ORIGIN=... -e A
 
 `.github/workflows/ci.yml` runs on pull requests and pushes to `develop` and `main`, plus `workflow_dispatch`: `npm ci` → `npm run lint` → `npm test` → `npm run build` → reject destructive migration SQL → run committed migrations against disposable PostgreSQL → `npx wrangler deploy --dry-run --env staging`. On pushes, a second job dispatches `Specs-module-Enosta/Sportsync-deploy` (event `backend-push`) when the optional `SPORTSYNC_DEPLOY_REPO_TOKEN` secret is configured; otherwise the deploy repository checks for CI-passed commits every 15 minutes. Never substitute a broad PAT for that token.
 
-`publish-docker-image.yml` runs on pushes to `develop` and `main` and publishes `ghcr.io/specs-module-enosta/sportsync-backend:sha-<7-char SHA>`.
+On pushes to `develop`/`main`, and on manual dispatch with `publish_images` true, the workflow publishes `ghcr.io/specs-module-enosta/sportsync-monorepo-backend` only after backend CI passes, tagged with the branch name, `sha-<short SHA>`, and `latest` on the default branch (`develop`).
 
 | Branch | Worker |
 |---|---|
