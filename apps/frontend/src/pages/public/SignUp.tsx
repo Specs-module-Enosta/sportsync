@@ -76,13 +76,13 @@ export default function SignUp() {
           <div>
             <h2 className="text-heading-2 font-heading-2 text-default-font">Tạo tài khoản SportSync</h2>
             <p className="mt-2 text-body font-body text-subtext-color">
-              Hiện hệ thống đăng ký bằng email và mật khẩu; thông tin hồ sơ khác chưa được lưu.
+              Nhập họ tên, email, số điện thoại và mật khẩu để bắt đầu tham gia cộng đồng SportSync.
             </p>
           </div>
           <form onSubmit={submit} className="flex flex-col gap-4">
             <fieldset className="flex flex-col gap-2">
               <legend className="mb-2 text-body-bold font-body-bold">Đăng ký với vai trò</legend>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2 mobile:grid-cols-1">
                 <label className="flex cursor-pointer items-start gap-3 rounded-md border border-neutral-border bg-white px-3 py-3">
                   <input type="radio" name="sign-up-role" value="PLAYER" checked={role === "PLAYER"}
                     onChange={() => setRole("PLAYER")} className="mt-1" />

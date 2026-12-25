@@ -146,6 +146,10 @@ export function updateVenue(
   return request<OwnerVenue>(`/courts/venues/${encodeURIComponent(venueId)}`, "PATCH", payload);
 }
 
+export function deleteVenue(venueId: string): Promise<{ id: string; name: string }> {
+  return request<{ id: string; name: string }>(`/courts/venues/${encodeURIComponent(venueId)}`, "DELETE");
+}
+
 export function createCourt(payload: {
   venueId: string;
   sportId: number;
@@ -207,6 +211,10 @@ export function updateCourt(
   },
 ) {
   return request(`/courts/${encodeURIComponent(courtId)}`, "PATCH", payload);
+}
+
+export function deleteCourt(courtId: string): Promise<{ id: string; name: string }> {
+  return request<{ id: string; name: string }>(`/courts/${encodeURIComponent(courtId)}`, "DELETE");
 }
 
 export function createCourtSlots(

@@ -50,6 +50,14 @@ const AccountMenuRoot = React.forwardRef<HTMLDivElement, AccountMenuRootProps>(
       setOpen(false);
       navigate(path);
     };
+    const roleLabel =
+      account?.role === "PLAYER"
+        ? "Người chơi"
+        : account?.role === "VENUE_OWNER"
+          ? "Chủ sân đối tác"
+          : account?.role === "ADMIN"
+            ? "Quản trị viên"
+            : "Đăng nhập để xem tài khoản";
     return (
       <div
         className={SubframeUtils.twClassNames(
@@ -82,30 +90,35 @@ const AccountMenuRoot = React.forwardRef<HTMLDivElement, AccountMenuRootProps>(
               sideOffset={8}
               asChild={true}
             >
-              <div className="flex w-80 flex-none flex-col items-start gap-2 rounded-2xl border border-solid border-neutral-border bg-white px-3 py-3 shadow-lg">
+              <div className="z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-none flex-col items-start gap-2 rounded-2xl border border-solid border-neutral-border bg-white px-3 py-3 shadow-lg">
                 <div className="flex w-full flex-col items-start gap-3 rounded-xl border border-solid border-neutral-border bg-neutral-50 px-3 py-3">
-                  <div className="flex w-full items-center gap-3">
+                  <div className="flex w-full min-w-0 items-center gap-3">
                     <Avatar
                       size="medium"
+                      className="shrink-0"
                     />
-                    <div className="flex min-w-[0px] grow shrink-0 basis-0 flex-col items-start">
-                      <span className="text-body-bold font-body-bold text-default-font">
+                    <div className="flex min-w-0 flex-1 flex-col items-start overflow-hidden">
+                      <span
+                        title={account?.email ?? "Chưa đăng nhập"}
+                        className="w-full truncate text-body-bold font-body-bold text-default-font"
+                      >
                         {account?.email ?? "Chưa đăng nhập"}
                       </span>
-                      <span className="text-caption font-caption text-subtext-color">
-                        {account?.role ?? "Đăng nhập để xem tài khoản"}
+                      <span className="w-full truncate text-caption font-caption text-subtext-color">
+                        {roleLabel}
                       </span>
                     </div>
                   </div>
                   <div className="flex h-px w-full flex-none items-start bg-neutral-200" />
-                  <div
-                    className="flex h-9 w-full flex-none cursor-pointer items-center justify-center rounded-lg border border-solid border-neutral-border bg-white px-3 hover:bg-neutral-100"
+                  <button
+                    type="button"
+                    className="flex h-9 w-full flex-none cursor-pointer items-center justify-center rounded-lg border border-solid border-neutral-border bg-white px-3 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-brand-600"
                     onClick={() => go("/nguoi-choi/ho-so-ca-nhan")}
                   >
                     <span className="text-caption-bold font-caption-bold text-default-font">
                       Xem hồ sơ cá nhân
                     </span>
-                  </div>
+                  </button>
                 </div>
                 <div className="flex w-full flex-col items-start gap-0.5 pt-1">
                   <div
@@ -126,10 +139,10 @@ const AccountMenuRoot = React.forwardRef<HTMLDivElement, AccountMenuRootProps>(
                         />
                       </svg>
                     </div>
-                    <span className="grow shrink-0 basis-0 text-body-bold font-body-bold text-default-font">
+                    <span className="min-w-0 flex-1 truncate text-body-bold font-body-bold text-default-font">
                       Sẵn sàng thi đấu
                     </span>
-                     <Badge variant="neutral">Chỉnh sửa trong hồ sơ</Badge>
+                    <Badge variant="neutral" className="shrink-0">Hồ sơ</Badge>
                   </div>
                   <div
                     className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 hover:bg-neutral-50"

@@ -5,15 +5,37 @@ import { useNavigate } from "react-router-dom";
 import { AppHeader } from "@/ui/components/AppHeader";
 import { Button } from "@/ui/components/Button";
 import {
+  createCourt,
   createVenue,
+  deleteVenue,
+  getActiveSports,
   getOwnerVenues,
   updateVenue,
+  type ActiveSport,
   type OwnerVenue,
 } from "@/lib/courts-api";
+
+const CORE_SPORT_CODES = ["BADMINTON", "PICKLEBALL", "FOOTBALL"] as const;
+
+const SPORT_META: Record<string, { label: string; hint: string }> = {
+  BADMINTON: { label: "Cầu lông", hint: "Đánh đơn, đánh đôi" },
+  PICKLEBALL: { label: "Pickleball", hint: "Sân tiêu chuẩn" },
+  FOOTBALL: { label: "Bóng đá", hint: "Sân 5 / 7 / 11 người" },
+};
+
+function selectCoreSports(list: ActiveSport[]): ActiveSport[] {
+  const core = CORE_SPORT_CODES
+    .map((code) => list.find((s) => s.code === code))
+    .filter((s): s is ActiveSport => Boolean(s));
+  return core.length > 0 ? core : list;
+}
 
 function PartnerVenueInfo() {
   const navigate = useNavigate();
   const [venues, setVenues] = useState<OwnerVenue[]>([]);
+  const [sports, setSports] = useState<ActiveSport[]>([]);
+  const [selectedSportIds, setSelectedSportIds] = useState<number[]>([]);
+  const [sportCourtCounts, setSportCourtCounts] = useState<Record<number, number>>({});
   const [selectedId, setSelectedId] = useState<string>("");
   const [creating, setCreating] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -27,11 +49,14 @@ function PartnerVenueInfo() {
   const [status, setStatus] = useState("PENDING_REVIEW");
 
   const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
   function fillForm(venue: OwnerVenue) {
     setCreating(false);
+    setConfirmDelete(false);
     setSelectedId(venue.id);
     setName(venue.name);
     setAddress(venue.address);
@@ -42,21 +67,36 @@ function PartnerVenueInfo() {
 
   function startCreating() {
     setCreating(true);
+    setConfirmDelete(false);
     setSelectedId("");
     setName("");
     setAddress("");
     setAreaName("");
     setCity("Da Nang");
     setStatus("PENDING_REVIEW");
+    setSelectedSportIds(sports[0] ? [sports[0].id] : []);
+    setSportCourtCounts(sports[0] ? { [sports[0].id]: 1 } : {});
     setError("");
     setNotice("");
   }
 
+  function toggleSportSelection(id: number) {
+    setSelectedSportIds((current) => {
+      if (current.includes(id)) {
+        return current.filter((item) => item !== id);
+      }
+      setSportCourtCounts((counts) => ({ ...counts, [id]: counts[id] ?? 1 }));
+      return [...current, id];
+    });
+  }
+
   useEffect(() => {
     const controller = new AbortController();
-    getOwnerVenues(controller.signal)
-      .then((list) => {
+    Promise.all([getOwnerVenues(controller.signal), getActiveSports(controller.signal)])
+      .then(([list, sportList]) => {
+        const coreSports = selectCoreSports(sportList);
         setVenues(list);
+        setSports(coreSports);
         setError("");
         const next = list.find((v) => v.id === selectedId) ?? list[0] ?? null;
         if (!creating) {
@@ -84,6 +124,10 @@ function PartnerVenueInfo() {
       setError("Vui lòng nhập đầy đủ tên cụm sân, địa chỉ và khu vực.");
       return;
     }
+    if (creating && sports.length > 0 && selectedSportIds.length === 0) {
+      setError("Vui lòng chọn ít nhất 1 môn thể thao cho cụm sân.");
+      return;
+    }
     setSaving(true);
     try {
       const fields = {
@@ -92,15 +136,64 @@ function PartnerVenueInfo() {
         areaName: areaName.trim(),
         city: city.trim() || "Da Nang",
       };
-      const updated = creating ? await createVenue(fields) : await updateVenue(selectedId, fields);
-      setCreating(false);
-      setSelectedId(updated.id);
-      setNotice(`Đã ${creating ? "gửi đăng ký" : "cập nhật"} cụm sân "${updated.name}". Chờ quản trị viên duyệt trước khi nhận đặt chỗ.`);
+      if (creating) {
+        const created = await createVenue(fields);
+        let createdCourtCount = 0;
+        const selectedNames: string[] = [];
+        for (const sid of selectedSportIds) {
+          const sport = sports.find((item) => item.id === sid);
+          if (!sport) continue;
+          const label = SPORT_META[sport.code]?.label ?? sport.name;
+          selectedNames.push(label);
+          const count = Math.max(1, Math.min(20, sportCourtCounts[sid] ?? 1));
+          for (let index = 1; index <= count; index += 1) {
+            await createCourt({
+              venueId: created.id,
+              sportId: sport.id,
+              name: `${label} ${index}`,
+            });
+            createdCourtCount += 1;
+          }
+        }
+        setCreating(false);
+        setSelectedId(created.id);
+        setNotice(
+          createdCourtCount > 0
+            ? `Đã gửi đăng ký cụm sân "${created.name}" kèm ${createdCourtCount} sân con (${selectedNames.join(", ")}). Chờ quản trị viên duyệt trước khi nhận đặt chỗ.`
+            : `Đã gửi đăng ký cụm sân "${created.name}". Chờ quản trị viên duyệt trước khi nhận đặt chỗ.`,
+        );
+      } else {
+        const updated = await updateVenue(selectedId, fields);
+        setSelectedId(updated.id);
+        setNotice(
+          `Đã cập nhật cụm sân "${updated.name}". Chờ quản trị viên duyệt trước khi nhận đặt chỗ.`,
+        );
+      }
       setReloadKey((k) => k + 1);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Không thể lưu thông tin cụm sân.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleDeleteVenue() {
+    if (creating || !selectedId || deleting) return;
+    setError("");
+    setNotice("");
+    setDeleting(true);
+    try {
+      const deleted = await deleteVenue(selectedId);
+      setConfirmDelete(false);
+      setSelectedId("");
+      setNotice(
+        `Đã xóa cụm sân "${deleted.name}" cùng toàn bộ sân con và khung giờ trống bên trong.`,
+      );
+      setReloadKey((k) => k + 1);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Không thể xóa cụm sân.");
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -129,10 +222,12 @@ function PartnerVenueInfo() {
               Đăng ký cụm sân hoặc cập nhật thông tin. Thay đổi cụm sân đã duyệt sẽ cần duyệt lại.
             </p>
           </div>
-          <Button variant="secondary" onClick={() => navigate("/doi-tac/san-bang-gia")}>
-            Quay lại Sân &amp; bảng giá
-          </Button>
-          <Button onClick={startCreating}>+ Đăng ký cụm sân</Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={() => navigate("/doi-tac/san-bang-gia")}>
+              Quay lại Sân &amp; bảng giá
+            </Button>
+            <Button onClick={startCreating}>+ Đăng ký cụm sân</Button>
+          </div>
         </div>
 
         {notice && (
@@ -156,61 +251,72 @@ function PartnerVenueInfo() {
           </div>
         ) : venues.length === 0 && !creating ? (
           <div className="w-full rounded-lg border border-neutral-border bg-white p-6 text-body text-neutral-600">
-            Bạn chưa có cụm sân. Chọn “Đăng ký cụm sân” để khai báo và gửi quản trị viên duyệt.
+            Bạn chưa có cụm sân. Chọn “+ Đăng ký cụm sân” để khai báo và gửi quản trị viên duyệt.
           </div>
         ) : (
           <>
-            <div className="flex w-full flex-wrap gap-2">
-              {venues.map((v) => (
-                <Button
-                  key={v.id}
-                  variant={selectedId === v.id ? "primary" : "secondary"}
-                  onClick={() => {
-                    fillForm(v);
-                    setNotice("");
-                    setError("");
-                  }}
-                >
-                  {v.name} ({v.areaName})
-                </Button>
-              ))}
-            </div>
+            {venues.length > 0 && (
+              <div className="flex w-full flex-wrap gap-2">
+                {venues.map((v) => (
+                  <Button
+                    key={v.id}
+                    variant={!creating && selectedId === v.id ? "primary" : "secondary"}
+                    onClick={() => {
+                      fillForm(v);
+                      setNotice("");
+                      setError("");
+                    }}
+                  >
+                    {v.name} ({v.areaName})
+                  </Button>
+                ))}
+              </div>
+            )}
 
             <form
               onSubmit={handleSubmit}
-              className="flex w-full flex-col items-start gap-4 rounded-lg border border-solid border-neutral-border bg-white px-6 py-6 mobile:px-4 mobile:py-4"
+              className="flex w-full flex-col items-start gap-4 rounded-xl border border-solid border-neutral-border bg-white px-6 py-6 mobile:px-4 mobile:py-4"
             >
               <h2 className="text-heading-3 font-heading-3 text-default-font">
                 {creating ? "Đăng ký cụm sân mới" : "Chỉnh sửa thông tin cụm sân"}
               </h2>
 
               <label className="flex w-full flex-col gap-1.5">
-                <span className="text-body-bold font-body-bold text-default-font">Tên cụm sân *</span>
+                <span className="text-body-bold font-body-bold text-default-font">
+                  Tên cụm sân *
+                </span>
                 <input
                   className="w-full rounded-md border border-neutral-300 px-3 py-2.5 text-body text-default-font"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
+                  placeholder="VD: Cụm sân Tuyên Sơn Sport"
                   required
                 />
               </label>
 
               <label className="flex w-full flex-col gap-1.5">
-                <span className="text-body-bold font-body-bold text-default-font">Địa chỉ chi tiết *</span>
+                <span className="text-body-bold font-body-bold text-default-font">
+                  Địa chỉ chi tiết *
+                </span>
                 <input
                   className="w-full rounded-md border border-neutral-300 px-3 py-2.5 text-body text-default-font"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
+                  placeholder="Số nhà, đường, phường"
                   required
                 />
               </label>
 
               <div className="grid w-full grid-cols-3 gap-4 mobile:grid-cols-1">
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-body-bold font-body-bold text-default-font">Quận / Khu vực *</span>
+                  <span className="text-body-bold font-body-bold text-default-font">
+                    Quận / Khu vực *
+                  </span>
                   <input
                     className="w-full rounded-md border border-neutral-300 px-3 py-2.5 text-body text-default-font"
                     value={areaName}
                     onChange={(e) => setAreaName(e.target.value)}
+                    placeholder="VD: Hải Châu"
                     required
                   />
                 </label>
@@ -224,16 +330,132 @@ function PartnerVenueInfo() {
                   />
                 </label>
 
-                <p className="text-body text-neutral-600" role="status">
-                  Trạng thái: {status === "ACTIVE" ? "Đã duyệt" : status === "PENDING_REVIEW" ? "Chờ duyệt" : "Bị từ chối / tạm ngưng — lưu thay đổi để gửi duyệt lại"}
+                <p className="self-end pb-2 text-body text-neutral-600" role="status">
+                  Trạng thái:{" "}
+                  {status === "ACTIVE"
+                    ? "Đã duyệt"
+                    : status === "PENDING_REVIEW"
+                      ? "Chờ duyệt"
+                      : "Bị từ chối / tạm ngưng — lưu thay đổi để gửi duyệt lại"}
                 </p>
               </div>
 
-              <div className="flex flex-wrap gap-3 pt-2">
-                <Button type="submit" disabled={saving}>
-                  {saving ? "Đang lưu..." : creating ? "Gửi đăng ký cụm sân" : "Lưu thông tin cụm sân"}
+              {creating && sports.length > 0 && (
+                <fieldset className="flex w-full flex-col gap-3 rounded-xl border border-neutral-border bg-neutral-50/70 p-4">
+                  <legend className="px-1 text-body-bold font-body-bold text-default-font">
+                    Chọn môn thể thao của cụm sân (3 môn hỗ trợ) *
+                  </legend>
+                  <p className="text-caption text-neutral-600">
+                    Chọn 1, 2 hoặc cả 3 môn thể thao và nhập số sân con khởi tạo cho mỗi môn.
+                  </p>
+                  <div className="grid w-full grid-cols-3 gap-3 mobile:grid-cols-1">
+                    {sports.map((sport) => {
+                      const checked = selectedSportIds.includes(sport.id);
+                      const meta = SPORT_META[sport.code];
+                      const count = sportCourtCounts[sport.id] ?? 1;
+                      return (
+                        <div
+                          key={sport.id}
+                          className={`flex flex-col justify-between gap-3 rounded-xl border p-3.5 transition ${
+                            checked
+                              ? "border-[#1f5eff] bg-[#eff6ff] ring-1 ring-[#1f5eff]"
+                              : "border-neutral-border bg-white"
+                          }`}
+                        >
+                          <label className="flex cursor-pointer items-start gap-2.5">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleSportSelection(sport.id)}
+                              className="mt-1 h-4 w-4 shrink-0 accent-[#1f5eff]"
+                            />
+                            <span className="flex flex-col">
+                              <strong className="text-body-bold text-default-font">
+                                {meta?.label ?? sport.name}
+                              </strong>
+                              {meta && (
+                                <span className="text-caption text-neutral-600">{meta.hint}</span>
+                              )}
+                            </span>
+                          </label>
+                          {checked && (
+                            <label className="flex items-center justify-between gap-2 border-t border-neutral-200 pt-2.5 text-caption-bold text-default-font">
+                              <span>Số sân con</span>
+                              <input
+                                type="number"
+                                min={1}
+                                max={20}
+                                value={count}
+                                onChange={(e) => {
+                                  const next = Math.max(1, Math.min(20, Number(e.target.value) || 1));
+                                  setSportCourtCounts((prev) => ({ ...prev, [sport.id]: next }));
+                                }}
+                                className="w-20 rounded-md border border-neutral-300 bg-white px-2 py-1 text-center text-body"
+                              />
+                            </label>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+              )}
+
+              <div className="flex w-full flex-wrap items-center justify-between gap-3 pt-2">
+                <Button type="submit" disabled={saving || deleting}>
+                  {saving
+                    ? "Đang lưu..."
+                    : creating
+                      ? "Gửi đăng ký cụm sân"
+                      : "Lưu thông tin cụm sân"}
                 </Button>
+                {!creating && selectedId && !confirmDelete && (
+                  <button
+                    type="button"
+                    disabled={saving || deleting}
+                    onClick={() => setConfirmDelete(true)}
+                    className="rounded-lg border border-error-300 bg-white px-4 py-2 text-body-bold text-error-700 transition hover:bg-error-50 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-error-600"
+                  >
+                    Xóa cụm sân
+                  </button>
+                )}
               </div>
+
+              {!creating && selectedId && confirmDelete && (
+                <div
+                  role="alert"
+                  className="flex w-full flex-col gap-3 rounded-lg border border-error-300 bg-error-50 p-4"
+                >
+                  <p className="text-body-bold text-error-800">
+                    Xác nhận xóa cụm sân &ldquo;{name}&rdquo;?
+                  </p>
+                  <p className="text-caption text-error-700">
+                    Hành động này sẽ xóa vĩnh viễn cụm sân, toàn bộ sân con, khung giờ trống và lịch
+                    tự động bên trong. Chỉ thực hiện được khi cụm sân chưa từng có lịch sử đặt sân
+                    hoặc biên bản đối soát doanh thu.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={deleting}
+                      onClick={() => {
+                        void handleDeleteVenue();
+                      }}
+                      className="rounded-lg bg-error-600 px-4 py-2 text-caption-bold text-white transition hover:bg-error-700 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-error-600"
+                    >
+                      {deleting ? "Đang xóa..." : "Xác nhận xóa cụm sân"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deleting}
+                      onClick={() => setConfirmDelete(false)}
+                      className="rounded-lg border border-neutral-300 bg-white px-4 py-2 text-caption-bold text-default-font hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-brand-600"
+                    >
+                      Hủy
+                    </button>
+                  </div>
+                </div>
+              )}
             </form>
           </>
         )}
