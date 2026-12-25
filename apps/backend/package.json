@@ -15,8 +15,8 @@
     "dev:docker": "tsx watch src/server.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "db:seed": "tsx --env-file=.env src/db/seeds/accounts.ts",
-    "db:seed:sports": "tsx --env-file=.env src/db/seeds/sports.ts",
+    "db:seed": "tsx --env-file-if-exists=.env src/db/seeds/accounts.ts",
+    "db:seed:sports": "tsx --env-file-if-exists=.env src/db/seeds/sports.ts",
     "dev:node": "tsx watch --env-file=.env src/server.ts"
   },
   "devDependencies": {
