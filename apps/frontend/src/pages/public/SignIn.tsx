@@ -23,7 +23,8 @@ function SignIn() {
     try {
       const user = await signIn(email.trim(), password);
       const next = new URLSearchParams(location.search).get("next");
-      const playerNext = next?.startsWith("/chi-tiet-san?") && !next.startsWith("//") ? next : null;
+      const playerNext = next?.startsWith("/chi-tiet-san?") && !next.startsWith("//") ? next
+        : next?.startsWith("/tao-doi-") && !next.startsWith("//") ? next : null;
       const ownerNext = next?.startsWith("/doi-tac/") && !next.startsWith("//") ? next : null;
       navigate(user.role === "VENUE_OWNER" ? ownerNext ?? "/doi-tac/tong-quan" :
         user.role === "ADMIN" ? "/quan-tri/tong-quan" : playerNext ?? "/kham-pha-doi", { replace: true });

@@ -6,9 +6,9 @@ const SEED_PASSWORD = "SportSync@123";
 const BCRYPT_COST = 12;
 
 const accounts = [
-  { email: "player@sportsync.dev", role: "PLAYER" },
-  { email: "owner@sportsync.dev", role: "VENUE_OWNER" },
-  { email: "admin@sportsync.dev", role: "ADMIN" },
+  { email: "player@sportsync.dev", role: "PLAYER", displayName: "Người chơi mẫu", phone: "0900000001" },
+  { email: "owner@sportsync.dev", role: "VENUE_OWNER", displayName: "Chủ sân mẫu", phone: "0900000002" },
+  { email: "admin@sportsync.dev", role: "ADMIN", displayName: "Quản trị viên", phone: "0900000003" },
 ] as const;
 
 async function seedAccounts(): Promise<void> {
@@ -22,6 +22,8 @@ async function seedAccounts(): Promise<void> {
           passwordHash,
           role: account.role,
           status: "Active",
+          displayName: account.displayName,
+          phone: account.phone,
         })
         .onConflictDoUpdate({
           target: users.email,
@@ -29,6 +31,8 @@ async function seedAccounts(): Promise<void> {
             passwordHash,
             role: account.role,
             status: "Active",
+            displayName: account.displayName,
+            phone: account.phone,
           },
         })
         .returning({ id: users.id, email: users.email, role: users.role, status: users.status });

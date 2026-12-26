@@ -1,0 +1,5 @@
+# Backend open-match filters by sport and date
+
+Extended `GET /matches` with optional strict query filters `sport` (`BADMINTON`, `PICKLEBALL`, `FOOTBALL`) and `date` (`YYYY-MM-DD`, Vietnam calendar day matched on `startsAt`). Unknown keys, repeated keys, invalid sport or invalid date return 400 `{error:"Invalid query"}` before database access. `openRooms` now joins `sports`, applies the sport code and UTC+7 day range (`vietnamDay`) only when requested, orders by `startsAt, id`, and returns the old fields plus `locationAddress`, `sportCode`, `sportName`, `teamName`, `playType`, `level`, `minPlayers`, `maxPlayers`, `filledPlayers`. Updated `docs/match-payment.md`; added 3 tests in `test/matches.test.mjs`. No migration.
+
+Checks: `npm run lint` pass, `npm run build` pass, `node --test test/matches.test.mjs test/admin-operations.test.mjs` pass (28/28), full `npm test` 136/137 with one pre-existing failure in `test/users-profile-baseline-migration.test.mjs` (migration file list mismatch, unrelated). Branch: `feat/match-management`. Full report: `.reports/features/match-discovery-filter/report.md`.

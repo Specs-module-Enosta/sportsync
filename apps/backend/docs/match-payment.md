@@ -17,8 +17,8 @@ court or slot. The current backend does not store signup name or phone fields.
 | Method | Path | Role | Request | Result |
 | --- | --- | --- | --- | --- |
 | GET | `/court-slots` | signed-in | — | `{slots:[{id,startsAt,endsAt,price,sportCode,venueName}]}` (up to 100 free, future slots) |
-| GET | `/matches` | signed-in | — | `{matches:[{id,status,depositAmount,cutoffAt,startsAt}]}` (up to 100 open matches) |
-| POST | `/matches` | PLAYER | `{courtSlotId,minPlayers,maxPlayers}` | 201 `{match,participant,payment}`; private draft, booking pending venue approval |
+| GET | `/matches` | signed-in | Optional query `sport` (`BADMINTON`\|"PICKLEBALL"\|"FOOTBALL") and `date` (`YYYY-MM-DD`, Vietnam day, matched on `startsAt`); unknown/duplicate/invalid query returns 400 `{error:"Invalid query"}` | `{matches:[{id,status,depositAmount,cutoffAt,startsAt,locationType,locationName,locationAddress,sportCode,sportName,teamName,playType,level,minPlayers,maxPlayers,filledPlayers}]}` (up to 100 open matches, ordered by `startsAt`) |
+| POST | `/matches` | PLAYER | Partner venue: `{courtSlotId,minPlayers,maxPlayers}`. Manual location: `{locationType:"MANUAL",sportCode,locationName,locationAddress,startsAt,endsAt,courtPrice,minPlayers,maxPlayers}`. Both accept optional team details: `{teamName?,description?,playType?:"FIND_PLAYERS"\|"FRIENDLY",level?:"BEGINNER"\|"INTERMEDIATE"\|"ADVANCED"\|"ANY"}` | 201 `{match,participant,payment}`; private draft. Partner venue creates a booking pending venue approval; manual location has no booking (`courtBookingId:null`, `bookingStatus:"APPROVED"`) and skips venue approval |
 | GET | `/matches/:id` | signed-in; draft host only | — | `{match,participant?,payment?,settlementPayment?}` |
 | POST | `/matches/:id/join` | PLAYER | — | 201 `{participant,payment}` (10-minute/configured hold) |
 | POST | `/matches/:id/payment-link` | PLAYER and own active hold | — | `{payment}`; retry provider link |
@@ -44,8 +44,14 @@ court or slot. The current backend does not store signup name or phone fields.
 Invalid JSON/IDs return 400; missing cookie 401, wrong role/ownership 403,
 unknown records 404, deadline/capacity/transition conflicts 409, missing DB
 or PayOS configuration 503, provider unavailable 502. All payment amounts are
-**integer VND** and chosen by the backend. A PayOS return URL or a user click
+**integer VND** and chosen by the backend, except manual `courtPrice`, which the
+host enters and the backend validates. A PayOS return URL or a user click
 never marks payment complete.
+
+Manual matches use the same deposit, hold, cutoff, settlement, cancel and refund
+lifecycle as partner matches. They are not tied to a venue, court slot or
+`court_bookings` row, so they do not enter partner revenue. Deposit amount,
+cutoff, hold and settlement duration come from the sport configuration.
 
 Venue owners can also create a direct guest booking with `POST /bookings/guest`.
 It locks the slot, requires an `ACTIVE` venue/court owned by the actor and a future,

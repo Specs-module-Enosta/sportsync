@@ -9,7 +9,10 @@ import type {
   cancelOwnerBookingSchema,
   collectBookingPaymentSchema,
   createGuestBookingSchema,
+  createMatchSchema,
+  OpenMatchesQuery,
 } from "./matches.schema.js";
+import { vietnamDay } from "../public-venues/public-venues.schema.js";
 import {
   assertRole, availableSlots, cancelOwnerBooking, cancelRoom, collectOwnerBookingPayment, configureSport,
   createGuestBooking as createGuestBookingRecord, createRoom, decideRoomBooking, getOwnerBooking,
@@ -21,6 +24,7 @@ type Bindings = AppEnv["Bindings"];
 type GuestBookingInput = z.infer<typeof createGuestBookingSchema>;
 type CollectPaymentInput = z.infer<typeof collectBookingPaymentSchema>;
 type CancelOwnerBookingInput = z.infer<typeof cancelOwnerBookingSchema>;
+type CreateMatchInput = z.infer<typeof createMatchSchema>;
 function paymentConfig(env: Bindings) {
   return {
     clientId: env.PAYOS_CLIENT_ID, apiKey: env.PAYOS_API_KEY,
@@ -39,7 +43,7 @@ async function attachLink(env: Bindings, payment: {
 }
 
 export async function create(env: Bindings, actor: { id: string; role: string },
-  input: { courtSlotId: string; minPlayers: number; maxPlayers: number }) {
+  input: CreateMatchInput) {
   assertRole(actor.role, ["PLAYER"]);
   const result = await withDb(env.DATABASE_URL, async (db) => {
     const settings = await getAppliedSettings(db);
@@ -109,7 +113,14 @@ export async function configure(env: Bindings, actor: { id: string; role: string
 }
 export const slots = (env: Bindings) =>
   withDb(env.DATABASE_URL, (db) => availableSlots(db));
-export const matches = (env: Bindings) => withDb(env.DATABASE_URL, (db) => openRooms(db));
+export const matches = (env: Bindings, filter: OpenMatchesQuery = {}) =>
+  withDb(env.DATABASE_URL, (db) => {
+    const day = filter.date ? vietnamDay(filter.date)! : null;
+    return openRooms(db, new Date(), {
+      sport: filter.sport,
+      ...(day ? { start: day.start, end: day.end } : {}),
+    });
+  });
 export const bookings = (env: Bindings, actor: { id: string; role: string }) => {
   assertRole(actor.role, ["VENUE_OWNER"]);
   return withDb(env.DATABASE_URL, (db) => ownerBookings(db, actor.id));

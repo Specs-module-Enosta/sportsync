@@ -25,6 +25,7 @@ export interface PublicVenueSlot {
   courtName: string;
   sportCode: string;
   sportName: string;
+  cutoffMinutes: number | null;
   startsAt: string;
   endsAt: string;
   price: number;
@@ -139,6 +140,8 @@ export async function getPublicVenueDetails(
         typeof slot[field] === "string") ||
       !Number.isFinite(Date.parse(slot.startsAt as string)) ||
       !Number.isFinite(Date.parse(slot.endsAt as string)) ||
+      (slot.cutoffMinutes !== null &&
+        (typeof slot.cutoffMinutes !== "number" || !Number.isSafeInteger(slot.cutoffMinutes) || slot.cutoffMinutes <= 0)) ||
       typeof slot.price !== "number" || !Number.isSafeInteger(slot.price) || slot.price <= 0) {
       throw new Error("Dữ liệu khung giờ không hợp lệ.");
     }

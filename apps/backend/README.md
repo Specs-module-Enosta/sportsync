@@ -132,7 +132,7 @@ Admins list statements with venue name, area/city and owner email, disputed firs
 
 ### Dev seed accounts
 
-`npm run db:seed` idempotently inserts or refreshes three dev accounts (upsert by email; existing seed rows get their password hash, role and `Active` status reset):
+`npm run db:seed` runs three idempotent seeds in order: accounts (`db:seed:accounts`), sports (`db:seed:sports`) and demo venues/courts/slots (`db:seed:venues`). The account seed inserts or refreshes three dev accounts (upsert by email; existing seed rows get their password hash, role, display name, phone and `Active` status reset):
 
 | Role | Email |
 |---|---|
@@ -141,6 +141,8 @@ Admins list statements with venue name, area/city and owner email, disputed firs
 | `ADMIN` | `admin@sportsync.dev` |
 
 All use the development password `SportSync@123` (stored as a bcrypt hash with cost 12 in `password_hash`, same mechanism as `POST /users/signUp`, never plain text) and status `Active`, so they can sign in through `POST /users/signIn`. `deploy-backend` runs this seed after `db:migrate` in CI/CD, using the environment `DATABASE_URL` secret and without needing a `.env` file. Change these default passwords before using them on a public server.
+
+The sport seed upserts the 3 supported sports (`FOOTBALL`, `PICKLEBALL`, `BADMINTON`). The venue seed creates 3 `ACTIVE` venues owned by `owner@sportsync.dev` (football, badminton, pickleball), their courts and hourly slots for the next 7 days at 17:00–20:00 (Asia/Ho_Chi_Minh), skipping slots that already exist.
 
 ## Project structure
 
@@ -153,7 +155,7 @@ src/
 ├── db/
 │   ├── client.ts   # withDb(): per-call Pool + Drizzle on drizzle-orm/neon-serverless
 │   ├── schema/     # 23 tables split by domain + relations in index.ts
-│   ├── seeds/      # accounts.ts: idempotent dev seed accounts
+│   ├── seeds/      # accounts.ts, sports.ts, venues.ts: idempotent dev seeds
 │   └── migrations/ # Drizzle-generated SQL + meta, committed to git
 ├── errors.ts       # AppError(status, message): framework-agnostic domain error mapped by the error handler
 ├── middlewares/
@@ -184,7 +186,7 @@ Request flow for both modules: `routes → controller → service → repository
 | `npm start` | Run the compiled server (`node dist/server.js`; build first) |
 | `npm run db:generate` | Create a migration from `src/db/schema/index.ts` |
 | `npm run db:migrate` | Apply migrations to `DATABASE_URL` |
-| `npm run db:seed` | Insert the 3 dev accounts from `src/db/seeds/accounts.ts` (loads `.env`, idempotent) |
+| `npm run db:seed` | Run `db:seed:accounts`, `db:seed:sports`, `db:seed:venues` (loads `.env`, idempotent) |
 
 Tests import compiled `../dist/*.js`, so build first (`npm run build`), then run a single test file with `node --test test/app.test.mjs` (add `--test-name-pattern="<pattern>"` to filter).
 

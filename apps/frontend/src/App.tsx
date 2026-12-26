@@ -5,6 +5,7 @@ import ScreenIndex from "./pages/ScreenIndex";
 import NotFound from "./pages/NotFound";
 import OwnerGuard from "./pages/partner/OwnerGuard";
 import AdminGuard from "./pages/admin/AdminGuard";
+import CreateTeamGuard from "./pages/public/CreateTeamGuard";
 import { APP_NAME } from "./config.js";
 import { getPublicSettings, type PublicSettings } from "./lib/public-settings-api";
 
@@ -90,7 +91,8 @@ export default function App() {
             <Route key={path} path={path} element={
               path.startsWith("/doi-tac/") ? <OwnerGuard><Component /></OwnerGuard>
                 : path.startsWith("/quan-tri/") ? <AdminGuard><Component /></AdminGuard>
-                  : <Component />
+                  : path.startsWith("/tao-doi-") ? <CreateTeamGuard><Component /></CreateTeamGuard>
+                    : <Component />
             } />
           ))}
           <Route path="/screens" element={<ScreenIndex />} />

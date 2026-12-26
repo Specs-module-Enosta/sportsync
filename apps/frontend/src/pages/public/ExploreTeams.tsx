@@ -60,6 +60,36 @@ function formatDeposit(amount: number | null): string {
   return `${new Intl.NumberFormat("vi-VN").format(amount)}đ`;
 }
 
+function teamTitle(match: OpenMatch): string {
+  return match.teamName.trim() || `Đội #${match.id.slice(0, 8)}`;
+}
+
+function playTypeLabel(playType: string): string {
+  switch (playType) {
+    case "FIND_PLAYERS":
+      return "Tìm thêm người";
+    case "FRIENDLY":
+      return "Giao lưu";
+    default:
+      return playType;
+  }
+}
+
+function levelLabel(level: string): string {
+  switch (level) {
+    case "BEGINNER":
+      return "Mới chơi";
+    case "INTERMEDIATE":
+      return "Trung bình";
+    case "ADVANCED":
+      return "Khá tốt";
+    case "ANY":
+      return "Mọi trình độ";
+    default:
+      return level;
+  }
+}
+
 function sportBadge(code: string, name: string) {
   const sport = SPORT_CARDS.find((item) => item.code === code);
   return (
@@ -74,10 +104,12 @@ export default function ExploreTeams() {
   const [searchInput, setSearchInput] = useState("");
   const [submittedSearch, setSubmittedSearch] = useState("");
   const [selectedSport, setSelectedSport] = useState<PublicVenueSport | undefined>();
+  const [matchSport, setMatchSport] = useState<PublicVenueSport | undefined>();
+  const [matchDate, setMatchDate] = useState(today);
 
   const [matches, setMatches] = useState<OpenMatch[]>([]);
   const [matchesRevision, setMatchesRevision] = useState(0);
-  const [matchesLoadedKey, setMatchesLoadedKey] = useState(-1);
+  const [matchesLoadedKey, setMatchesLoadedKey] = useState("");
   const [matchesError, setMatchesError] = useState("");
 
   const [venues, setVenues] = useState<PublicVenue[]>([]);
@@ -85,13 +117,15 @@ export default function ExploreTeams() {
   const [venuesLoadedKey, setVenuesLoadedKey] = useState("");
   const [venuesError, setVenuesError] = useState("");
 
-  const matchesLoading = matchesLoadedKey !== matchesRevision;
+  const matchesRequestKey = `${matchSport ?? ""}|${matchDate}|${matchesRevision}`;
+  const matchesFiltered = Boolean(matchSport) || matchDate !== today;
+  const matchesLoading = matchesLoadedKey !== matchesRequestKey;
   const venuesRequestKey = `${today}|${selectedSport ?? ""}|${submittedSearch}|${venuesRevision}`;
   const venuesLoading = venuesLoadedKey !== venuesRequestKey;
 
   useEffect(() => {
     const controller = new AbortController();
-    getOpenMatches(controller.signal)
+    getOpenMatches({ sport: matchSport, date: matchDate || undefined }, controller.signal)
       .then((list) => {
         if (controller.signal.aborted) return;
         const sorted = [...list].sort(
@@ -108,10 +142,10 @@ export default function ExploreTeams() {
         );
       })
       .finally(() => {
-        if (!controller.signal.aborted) setMatchesLoadedKey(matchesRevision);
+        if (!controller.signal.aborted) setMatchesLoadedKey(matchesRequestKey);
       });
     return () => controller.abort();
-  }, [matchesRevision]);
+  }, [matchSport, matchDate, matchesRequestKey]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -209,7 +243,7 @@ export default function ExploreTeams() {
             data-layer-name="Quick Entry Actions"
           >
             <Link
-              to="/tao-doi-4-xac-nhan"
+              to="/tao-doi-1-thong-tin-doi"
               className="rounded-full border border-white/20 bg-white/10 px-4 py-2 text-[14px] font-[600] leading-[20px] text-[#67e5f5] transition hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white"
             >
               ＋ Tạo đội mới
@@ -358,7 +392,7 @@ export default function ExploreTeams() {
                 Hiện chưa có trận mở đăng ký nào sắp diễn ra. Bạn có thể đăng tin tìm người gấp hoặc tạo đội mới.
               </p>
               <Link
-                to="/tao-doi-4-xac-nhan"
+                to="/tao-doi-1-thong-tin-doi"
                 className="rounded-full bg-error-600 px-4 py-2 text-[13px] font-[600] text-white focus-visible:outline-2 focus-visible:outline-error-600"
               >
                 Tạo đội ngay
@@ -384,8 +418,14 @@ export default function ExploreTeams() {
                       </span>
                     </div>
                     <h3 className="break-all text-[16px] font-[700] leading-[22px] text-neutral-900">
-                      Đội #{match.id.slice(0, 8)}
+                      {teamTitle(match)}
                     </h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {sportBadge(match.sportCode, match.sportName)}
+                      <span className="text-[12px] font-[500] leading-[18px] text-neutral-600">
+                        {match.locationName}
+                      </span>
+                    </div>
                     <p className="text-[13px] font-[500] leading-[18px] text-neutral-800">
                       Giờ chơi: {formatVietnamDateTime(match.startsAt)}
                     </p>
@@ -441,6 +481,86 @@ export default function ExploreTeams() {
             </button>
           </div>
 
+          <div
+            className="flex w-full flex-col gap-3 rounded-3xl border border-[#e4e7ec] bg-white p-5 mobile:p-4"
+            data-layer-name="Open Matches Filter"
+          >
+            <div className="flex w-full flex-wrap items-center justify-between gap-3">
+              <div role="group" aria-label="Lọc đội theo môn thể thao" className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  aria-pressed={!matchSport}
+                  onClick={() => setMatchSport(undefined)}
+                  className={`rounded-full border px-4 py-2 text-sm font-[600] transition focus-visible:outline-2 focus-visible:outline-[#175bd8] ${
+                    !matchSport
+                      ? "border-[#101828] bg-[#101828] text-white"
+                      : "border-[#d0d5dd] bg-white text-[#344054] hover:bg-[#f9fafb]"
+                  }`}
+                >
+                  Tất cả
+                </button>
+                {SPORT_CARDS.map((sport) => (
+                  <button
+                    key={sport.code}
+                    type="button"
+                    aria-pressed={matchSport === sport.code}
+                    onClick={() => setMatchSport(sport.code)}
+                    className={`rounded-full border px-4 py-2 text-sm font-[600] transition focus-visible:outline-2 focus-visible:outline-[#175bd8] ${
+                      matchSport === sport.code
+                        ? "border-[#101828] bg-[#101828] text-white"
+                        : "border-[#d0d5dd] bg-white text-[#344054] hover:bg-[#f9fafb]"
+                    }`}
+                  >
+                    {sport.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label htmlFor="match-date" className="text-sm font-[600] text-[#344054]">
+                  Ngày chơi
+                </label>
+                <input
+                  id="match-date"
+                  type="date"
+                  min={today}
+                  value={matchDate}
+                  onChange={(event) => setMatchDate(event.target.value)}
+                  className="h-10 rounded-xl border border-[#d0d5dd] bg-white px-3 text-sm text-[#101828] focus-visible:outline-2 focus-visible:outline-[#175bd8]"
+                />
+                <button
+                  type="button"
+                  aria-pressed={!matchDate}
+                  onClick={() => setMatchDate("")}
+                  className={`h-10 rounded-xl border px-4 text-sm font-[600] transition focus-visible:outline-2 focus-visible:outline-[#175bd8] ${
+                    !matchDate
+                      ? "border-[#101828] bg-[#101828] text-white"
+                      : "border-[#d0d5dd] bg-white text-[#344054] hover:bg-[#f9fafb]"
+                  }`}
+                >
+                  Tất cả ngày
+                </button>
+              </div>
+            </div>
+            {matchesFiltered && (
+              <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                <p className="text-sm text-[#475467]">
+                  Đang lọc theo môn và ngày đã chọn
+                  {matchDate ? ` · Ngày ${matchDate.split("-").reverse().join("/")}` : ""}.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMatchSport(undefined);
+                    setMatchDate(today);
+                  }}
+                  className="rounded-full border border-[#d0d5dd] bg-white px-4 py-2 text-sm font-[600] text-[#344054] hover:bg-[#f2f4f7] focus-visible:outline-2 focus-visible:outline-[#175bd8]"
+                >
+                  Xóa bộ lọc
+                </button>
+              </div>
+            )}
+          </div>
+
           {matchesLoading ? (
             <p role="status" className="w-full rounded-2xl border border-[#e4e7ec] bg-white p-6 text-sm text-[#475467]">
               Đang tải danh sách đội...
@@ -465,14 +585,29 @@ export default function ExploreTeams() {
               className="flex w-full flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#e4e7ec] bg-white p-6"
             >
               <p className="text-sm text-[#475467]">
-                Hiện chưa có đội nào mở đăng ký. Bạn có thể là người mở trận đầu tiên.
+                {matchesFiltered
+                  ? "Không có đội nào mở đăng ký với môn và ngày đã chọn."
+                  : "Hiện chưa có đội nào mở đăng ký. Bạn có thể là người mở trận đầu tiên."}
               </p>
-              <Link
-                to="/tao-doi-4-xac-nhan"
-                className="rounded-xl bg-[#175bd8] px-4 py-2 text-sm font-[600] text-white focus-visible:outline-2 focus-visible:outline-[#175bd8]"
-              >
-                Tạo đội mới
-              </Link>
+              {matchesFiltered ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMatchSport(undefined);
+                    setMatchDate(today);
+                  }}
+                  className="rounded-xl border border-[#d0d5dd] bg-white px-4 py-2 text-sm font-[600] text-[#344054] hover:bg-[#f2f4f7] focus-visible:outline-2 focus-visible:outline-[#175bd8]"
+                >
+                  Xóa bộ lọc
+                </button>
+              ) : (
+                <Link
+                  to="/tao-doi-1-thong-tin-doi"
+                  className="rounded-xl bg-[#175bd8] px-4 py-2 text-sm font-[600] text-white focus-visible:outline-2 focus-visible:outline-[#175bd8]"
+                >
+                  Tạo đội mới
+                </Link>
+              )}
             </div>
           ) : (
             <ul className="grid w-full grid-cols-2 gap-5 mobile:grid-cols-1">
@@ -481,22 +616,36 @@ export default function ExploreTeams() {
                   key={match.id}
                   className="flex flex-col gap-3 rounded-3xl border border-[#e4e7ec] bg-white p-6 shadow-sm"
                 >
-                  <div className="flex w-full items-center justify-between gap-2">
-                    <span className="rounded-lg bg-[#e9f8f1] px-3 py-1 text-xs font-semibold text-[#087443]">
-                      Đang mở đăng ký
-                    </span>
+                  <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-lg bg-[#e9f8f1] px-3 py-1 text-xs font-semibold text-[#087443]">
+                        Đang mở đăng ký
+                      </span>
+                      {sportBadge(match.sportCode, match.sportName)}
+                    </div>
                     <span className="text-sm font-[700] text-[#101828]">
                       Cọc: {formatDeposit(match.depositAmount)}
                     </span>
                   </div>
                   <h3 className="break-all text-[20px] font-[700] leading-[28px] text-[#101828]">
-                    Đội #{match.id}
+                    {teamTitle(match)}
                   </h3>
+                  <p className="text-sm text-[#475467]">
+                    {match.locationName} · {match.locationAddress}
+                  </p>
                   <dl className="grid grid-cols-2 gap-2 text-sm text-[#475467]">
                     <dt className="font-medium text-[#344054]">Giờ chơi</dt>
                     <dd>{formatVietnamDateTime(match.startsAt)}</dd>
                     <dt className="font-medium text-[#344054]">Hạn tham gia</dt>
                     <dd>{formatVietnamDateTime(match.cutoffAt)}</dd>
+                    <dt className="font-medium text-[#344054]">Số người</dt>
+                    <dd>
+                      {match.filledPlayers}/{match.maxPlayers} (tối thiểu {match.minPlayers})
+                    </dd>
+                    <dt className="font-medium text-[#344054]">Hình thức</dt>
+                    <dd>
+                      {playTypeLabel(match.playType)} · {levelLabel(match.level)}
+                    </dd>
                   </dl>
                   <div className="mt-auto flex w-full items-center justify-between border-t border-[#eaecf0] pt-4">
                     <span className="text-sm text-[#475467]">Xác nhận trực tiếp trên hệ thống</span>
@@ -652,7 +801,7 @@ export default function ExploreTeams() {
             </p>
           </div>
           <Link
-            to="/tao-doi-4-xac-nhan"
+            to="/tao-doi-1-thong-tin-doi"
             className="shrink-0 rounded-xl bg-[#2888f0] px-5 py-3 text-[14px] font-[700] leading-[20px] text-white transition hover:bg-[#175bd8] focus-visible:outline-2 focus-visible:outline-white"
           >
             Tạo đội của bạn
