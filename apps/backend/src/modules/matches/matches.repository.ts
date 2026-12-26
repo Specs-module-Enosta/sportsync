@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import type { Db, Tx } from "../../db/client.js";
 import {
@@ -533,18 +533,33 @@ export async function availableSlots(db: Db, now = new Date()) {
     row.startsAt.getTime() - row.cutoffMinutes * 60_000 > now.getTime())
     .map(({ cutoffMinutes: _cutoff, depositAmount: _deposit, sportActive: _active, ...slot }) => slot) };
 }
-export async function openRooms(db: Db, now = new Date()) {
+export type OpenRoomFilter = {
+  sport?: "BADMINTON" | "PICKLEBALL" | "FOOTBALL";
+  start?: Date;
+  end?: Date;
+};
+export async function openRooms(db: Db, now = new Date(), filter: OpenRoomFilter = {}) {
   const rows = await db.select({
     id: matchRooms.id, status: matchRooms.status, depositAmount: matchRooms.depositAmount,
     cutoffAt: matchRooms.cutoffAt, startsAt: matchRooms.startsAt,
     locationType: matchRooms.locationType, locationName: matchRooms.locationName,
+    locationAddress: matchRooms.locationAddress,
+    sportCode: sports.code, sportName: sports.name,
+    teamName: matchRooms.teamName, playType: matchRooms.playType, level: matchRooms.level,
+    minPlayers: matchRooms.minPlayers, maxPlayers: matchRooms.maxPlayers,
+    filledPlayers: sql<number>`(SELECT COUNT(*)::int FROM match_participants p WHERE p.match_room_id = ${matchRooms.id}
+      AND (p.status = 'PAID' OR (p.status = 'HOLD' AND p.hold_expires_at > ${now})))`,
   }).from(matchRooms)
+    .innerJoin(sports, eq(sports.id, matchRooms.sportId))
     .where(and(eq(matchRooms.status, OPEN), gt(matchRooms.cutoffAt, now), isNull(matchRooms.hiddenAt),
+      ...(filter.sport ? [eq(sports.code, filter.sport)] : []),
+      ...(filter.start ? [gte(matchRooms.startsAt, filter.start)] : []),
+      ...(filter.end ? [lt(matchRooms.startsAt, filter.end)] : []),
       sql`${matchRooms.depositAmount} IS NOT NULL AND ${matchRooms.courtPrice} IS NOT NULL`,
       sql`(SELECT COUNT(*) FROM match_participants p WHERE p.match_room_id = ${matchRooms.id}
         AND (p.status = 'PAID' OR (p.status = 'HOLD' AND p.hold_expires_at > ${now})))
         < ${matchRooms.maxPlayers}`))
-    .orderBy(matchRooms.startsAt).limit(100);
+    .orderBy(matchRooms.startsAt, matchRooms.id).limit(100);
   return { matches: rows };
 }
 const ownerBookingSelection = {

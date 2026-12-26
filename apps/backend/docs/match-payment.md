@@ -17,7 +17,7 @@ court or slot. The current backend does not store signup name or phone fields.
 | Method | Path | Role | Request | Result |
 | --- | --- | --- | --- | --- |
 | GET | `/court-slots` | signed-in | — | `{slots:[{id,startsAt,endsAt,price,sportCode,venueName}]}` (up to 100 free, future slots) |
-| GET | `/matches` | signed-in | — | `{matches:[{id,status,depositAmount,cutoffAt,startsAt,locationType,locationName}]}` (up to 100 open matches) |
+| GET | `/matches` | signed-in | Optional query `sport` (`BADMINTON`\|"PICKLEBALL"\|"FOOTBALL") and `date` (`YYYY-MM-DD`, Vietnam day, matched on `startsAt`); unknown/duplicate/invalid query returns 400 `{error:"Invalid query"}` | `{matches:[{id,status,depositAmount,cutoffAt,startsAt,locationType,locationName,locationAddress,sportCode,sportName,teamName,playType,level,minPlayers,maxPlayers,filledPlayers}]}` (up to 100 open matches, ordered by `startsAt`) |
 | POST | `/matches` | PLAYER | Partner venue: `{courtSlotId,minPlayers,maxPlayers}`. Manual location: `{locationType:"MANUAL",sportCode,locationName,locationAddress,startsAt,endsAt,courtPrice,minPlayers,maxPlayers}`. Both accept optional team details: `{teamName?,description?,playType?:"FIND_PLAYERS"\|"FRIENDLY",level?:"BEGINNER"\|"INTERMEDIATE"\|"ADVANCED"\|"ANY"}` | 201 `{match,participant,payment}`; private draft. Partner venue creates a booking pending venue approval; manual location has no booking (`courtBookingId:null`, `bookingStatus:"APPROVED"`) and skips venue approval |
 | GET | `/matches/:id` | signed-in; draft host only | — | `{match,participant?,payment?,settlementPayment?}` |
 | POST | `/matches/:id/join` | PLAYER | — | 201 `{participant,payment}` (10-minute/configured hold) |

@@ -10,7 +10,9 @@ import type {
   collectBookingPaymentSchema,
   createGuestBookingSchema,
   createMatchSchema,
+  OpenMatchesQuery,
 } from "./matches.schema.js";
+import { vietnamDay } from "../public-venues/public-venues.schema.js";
 import {
   assertRole, availableSlots, cancelOwnerBooking, cancelRoom, collectOwnerBookingPayment, configureSport,
   createGuestBooking as createGuestBookingRecord, createRoom, decideRoomBooking, getOwnerBooking,
@@ -111,7 +113,14 @@ export async function configure(env: Bindings, actor: { id: string; role: string
 }
 export const slots = (env: Bindings) =>
   withDb(env.DATABASE_URL, (db) => availableSlots(db));
-export const matches = (env: Bindings) => withDb(env.DATABASE_URL, (db) => openRooms(db));
+export const matches = (env: Bindings, filter: OpenMatchesQuery = {}) =>
+  withDb(env.DATABASE_URL, (db) => {
+    const day = filter.date ? vietnamDay(filter.date)! : null;
+    return openRooms(db, new Date(), {
+      sport: filter.sport,
+      ...(day ? { start: day.start, end: day.end } : {}),
+    });
+  });
 export const bookings = (env: Bindings, actor: { id: string; role: string }) => {
   assertRole(actor.role, ["VENUE_OWNER"]);
   return withDb(env.DATABASE_URL, (db) => ownerBookings(db, actor.id));

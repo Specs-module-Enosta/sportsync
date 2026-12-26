@@ -1,6 +1,12 @@
 import { z } from "zod";
+import { vietnamDay } from "../public-venues/public-venues.schema.js";
 
 export const matchIdSchema = z.uuid();
+export const openMatchesQuerySchema = z.strictObject({
+  sport: z.enum(["BADMINTON", "PICKLEBALL", "FOOTBALL"]).optional(),
+  date: z.string().refine((value) => vietnamDay(value) !== null, "Invalid calendar date").optional(),
+});
+export type OpenMatchesQuery = z.infer<typeof openMatchesQuerySchema>;
 const playerCounts = {
   minPlayers: z.number().int().min(1).max(100),
   maxPlayers: z.number().int().min(1).max(100),

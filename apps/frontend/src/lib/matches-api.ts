@@ -174,6 +174,22 @@ export interface OpenMatch {
   depositAmount: number | null;
   cutoffAt: string;
   startsAt: string;
+  locationType: string;
+  locationName: string;
+  locationAddress: string;
+  sportCode: MatchSportCode;
+  sportName: string;
+  teamName: string;
+  playType: string;
+  level: string;
+  minPlayers: number;
+  maxPlayers: number;
+  filledPlayers: number;
+}
+
+export interface OpenMatchFilter {
+  sport?: MatchSportCode;
+  date?: string;
 }
 
 export interface JoinResult {
@@ -327,14 +343,29 @@ export async function getCourtSlots(signal?: AbortSignal): Promise<CourtSlot[]> 
   return data.slots;
 }
 
-export async function getOpenMatches(signal?: AbortSignal): Promise<OpenMatch[]> {
-  const data = await request<{ matches: OpenMatch[] }>("/matches", "GET", undefined, signal);
+export async function getOpenMatches(
+  filter: OpenMatchFilter = {},
+  signal?: AbortSignal,
+): Promise<OpenMatch[]> {
+  const params = new URLSearchParams();
+  if (filter.sport) params.set("sport", filter.sport);
+  if (filter.date) params.set("date", filter.date);
+  const query = params.toString();
+  const data = await request<{ matches: OpenMatch[] }>(
+    `/matches${query ? `?${query}` : ""}`, "GET", undefined, signal,
+  );
   if (!Array.isArray(data.matches) || data.matches.some(match =>
     !validUuid(match?.id) || typeof match.status !== "string" ||
     typeof match.cutoffAt !== "string" || !Number.isFinite(Date.parse(match.cutoffAt)) ||
     typeof match.startsAt !== "string" || !Number.isFinite(Date.parse(match.startsAt)) ||
     (match.depositAmount !== null &&
-      (typeof match.depositAmount !== "number" || !Number.isFinite(match.depositAmount) || match.depositAmount < 0))
+      (typeof match.depositAmount !== "number" || !Number.isFinite(match.depositAmount) || match.depositAmount < 0)) ||
+    typeof match.locationName !== "string" || typeof match.locationAddress !== "string" ||
+    typeof match.sportCode !== "string" || typeof match.sportName !== "string" ||
+    typeof match.teamName !== "string" || typeof match.playType !== "string" ||
+    typeof match.level !== "string" ||
+    typeof match.minPlayers !== "number" || typeof match.maxPlayers !== "number" ||
+    typeof match.filledPlayers !== "number"
   )) throw new Error("Danh sách đội từ máy chủ không hợp lệ.");
   return data.matches.filter(match => match.status.toUpperCase() === "OPEN");
 }
