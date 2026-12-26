@@ -12,10 +12,12 @@ import { walletRoutes } from "./modules/wallets/wallets.routes.js";
 import { notificationsRoutes } from "./modules/notifications/notifications.routes.js";
 import { adminRevenueRoutes, revenueRoutes } from "./modules/revenue/revenue.routes.js";
 import { publicVenueRoutes } from "./modules/public-venues/public-venues.routes.js";
+import { publicSosRoutes, publicTeamRoutes } from "./modules/public-discovery/public-discovery.routes.js";
 import { publicSettingsRoutes } from "./modules/settings/public-settings.routes.js";
 import { directBookingRoutes } from "./modules/direct-bookings/direct-bookings.routes.js";
 import { adminRoutes, reputationAppealRoutes, violationReportRoutes } from "./modules/admin/admin.routes.js";
 import { reviewsRoutes } from "./modules/reviews/reviews.routes.js";
+import { playerRoutes } from "./modules/player/player.routes.js";
 import type { AppEnv } from "./types.js";
 
 export const app = new Hono<AppEnv>();
@@ -52,11 +54,14 @@ app.route("/wallets", walletRoutes);
 app.route("/notifications", notificationsRoutes);
 app.route("/court-slots", slotRoutes);
 app.route("/public/venues", publicVenueRoutes);
+app.route("/public/teams", publicTeamRoutes);
+app.route("/public/sos", publicSosRoutes);
 app.route("/public/settings", publicSettingsRoutes);
 app.route("/admin", adminRoutes);
 app.route("/reports", violationReportRoutes);
 app.route("/reputation", reputationAppealRoutes);
 app.route("/reviews", reviewsRoutes);
+app.route("/players", playerRoutes);
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));
 

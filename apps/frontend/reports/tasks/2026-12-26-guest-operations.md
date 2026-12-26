@@ -1,0 +1,5 @@
+# Frontend guest role completion
+
+Connected the guest (not signed in) designs to real public APIs and kept the existing layout. Added `src/lib/public-discovery-api.ts` and `src/lib/guest-format.ts`. Wired `Home` (real featured venues + search/sport query), `GuestExploreTeams` (real teams/SOS, search, sport cards/chips, states), `GuestTeamDetails` (real detail, members, contributions, fund, deadline, share/copy, join -> login), `GuestFindUrgentPlayers` (real SOS list, sport counts, SOS-radius filter, time groups) and `GuestVenueMap` (real today venues with search/sport/area filters and illustrative map). Removed sample data. `GuestVenueDetails`, `PartnerVenues`, `VenueDetails`, `SignIn` and `SignUp` were not changed.
+
+Checks: `npm run typecheck` pass, `npm run lint` pass (0 errors, 0 warnings), `npm run build` pass. Backend live API checks passed through direct calls and the frontend `/api` proxy. Pages were not viewed in a browser. Branch: `feat/guest-complete` (carries earlier uncommitted player work). Full report: `.reports/features/guest-operations/report.md`.

@@ -50,6 +50,24 @@ this flow does not request a PayOS payment or claim that money was received.
 The legacy guest detail and slot-selection routes no longer display fabricated
 availability; neither displays photos, ratings or opening hours without data.
 
+## Public guest discovery (not signed in)
+
+The guest pages keep their existing designs and use public read-only APIs without
+a session. `/kham-pha-doi-khach` loads open teams from `GET /public/teams`
+(optional `search` and `sport`) and the SOS preview from `GET /public/sos`;
+search, sport cards and sport chips update the URL query. `/chi-tiet-doi-khach?id=`
+loads `GET /public/teams/:id` and shows real schedule, venue, host, members,
+successful contributions, fund progress, deadline and remaining places. Join
+actions open `/dang-nhap`; the share popover shows and copies the real public link.
+`/tim-nguoi-gap-sos-khach` lists open SOS requests grouped by start time with
+sport counts and an SOS-radius filter. `/ban-do-san-khach` keeps the illustrative
+map and lists real public partner venues for today from `GET /public/venues` with
+search, sport and area filters. `/` shows up to two real public venues and passes
+its search text or chosen sport to the guest explore page. Invalid or missing
+team links show a safe state; all guest lists have loading, empty and retryable
+error states. Legacy auth-recovery mock screens are not linked to the active
+sign-in/sign-up flow and need an email/OTP provider; they remain out of scope.
+
 ## Guest booking (venue owner)
 
 The partner “Đặt sân hộ khách” page loads the signed-in owner's real venues and slots

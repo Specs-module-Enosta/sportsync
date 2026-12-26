@@ -9,6 +9,7 @@ import {
 } from "./matches.js";
 import { fcmDeviceTokens, notifications } from "./notifications.js";
 import { matchAuditLog, matchPayments, matchPaymentWebhooks, matchRefunds } from "./payments.js";
+import { urgentPlayerRequests } from "./player.js";
 import { reputationEvents } from "./reputation.js";
 import { sports } from "./sports.js";
 import { playerSportProfiles, users } from "./users.js";
@@ -26,6 +27,7 @@ export * from "./revenue.js";
 export * from "./wallets.js";
 export * from "./notifications.js";
 export * from "./admin.js";
+export * from "./player.js";
 
 export const usersRelations = relations(users, ({ many, one }) => ({
   playerSportProfiles: many(playerSportProfiles),
