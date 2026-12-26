@@ -5,6 +5,7 @@ import { app } from "../dist/app.js";
 import worker from "../dist/worker.js";
 import { createPaymentLink, getPaymentRequest, verifyWebhook } from "../dist/modules/matches/payos.js";
 import { cutoffDecision } from "../dist/modules/matches/matches.policy.js";
+import { createMatchSchema } from "../dist/modules/matches/matches.schema.js";
 import { verifyPassword } from "../dist/modules/auth/auth.password.js";
 import { createTopupSchema } from "../dist/modules/wallets/wallets.schema.js";
 import {
@@ -169,6 +170,22 @@ test("cutoff requires venue approval, enough paid players and sufficient funds",
   assert.equal(cutoffDecision(baseline), "PENDING_SETTLEMENT");
   assert.equal(cutoffDecision({ ...baseline, confirmedFunds: 100000 }), "CONFIRMED");
   assert.throws(() => cutoffDecision({ ...baseline, confirmedFunds: 100001 }));
+});
+
+test("match creation schema accepts partner slots and validated manual locations", () => {
+  const partner = { courtSlotId: "11111111-1111-4111-8111-111111111111", minPlayers: 2, maxPlayers: 10 };
+  assert.equal(createMatchSchema.safeParse(partner).success, true);
+  const manual = {
+    locationType: "MANUAL", sportCode: "FOOTBALL", locationName: "Sân Tuyên Sơn",
+    locationAddress: "Khu thể thao Tuyên Sơn", startsAt: "2026-12-26T11:00:00.000Z",
+    endsAt: "2026-12-26T12:00:00.000Z", courtPrice: 200000, minPlayers: 2, maxPlayers: 10,
+  };
+  assert.equal(createMatchSchema.safeParse(manual).success, true);
+  assert.equal(createMatchSchema.safeParse({ ...manual, endsAt: manual.startsAt }).success, false);
+  assert.equal(createMatchSchema.safeParse({ ...manual, sportCode: "TENNIS" }).success, false);
+  assert.equal(createMatchSchema.safeParse({ ...manual, courtPrice: 0 }).success, false);
+  assert.equal(createMatchSchema.safeParse({ ...manual, minPlayers: 11, maxPlayers: 10 }).success, false);
+  assert.equal(createMatchSchema.safeParse({ ...manual, extra: true }).success, false);
 });
 
 test("top-up amount schema enforces integer VND bounds within 10,000 to 10,000,000", () => {

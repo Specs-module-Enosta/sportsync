@@ -1,11 +1,37 @@
 import { z } from "zod";
 
 export const matchIdSchema = z.uuid();
-export const createMatchSchema = z.object({
-  courtSlotId: z.uuid(),
+const playerCounts = {
   minPlayers: z.number().int().min(1).max(100),
   maxPlayers: z.number().int().min(1).max(100),
-}).strict().refine((value) => value.minPlayers <= value.maxPlayers);
+};
+const validPlayerCounts = (value: { minPlayers: number; maxPlayers: number }) =>
+  value.minPlayers <= value.maxPlayers;
+const teamDetails = {
+  teamName: z.string().trim().min(2).max(120).optional(),
+  description: z.string().trim().max(500).optional(),
+  playType: z.enum(["FIND_PLAYERS", "FRIENDLY"]).optional(),
+  level: z.enum(["BEGINNER", "INTERMEDIATE", "ADVANCED", "ANY"]).optional(),
+};
+export const createPartnerMatchSchema = z.strictObject({
+  courtSlotId: z.uuid(),
+  ...teamDetails,
+  ...playerCounts,
+}).refine(validPlayerCounts);
+export const createManualMatchSchema = z.strictObject({
+  locationType: z.literal("MANUAL"),
+  sportCode: z.enum(["FOOTBALL", "PICKLEBALL", "BADMINTON"]),
+  locationName: z.string().trim().min(2).max(120),
+  locationAddress: z.string().trim().min(2).max(300),
+  startsAt: z.iso.datetime({ offset: true }),
+  endsAt: z.iso.datetime({ offset: true }),
+  courtPrice: z.number().int().positive().max(2_147_483_647),
+  ...teamDetails,
+  ...playerCounts,
+}).refine(validPlayerCounts)
+  .refine((value) => Date.parse(value.endsAt) > Date.parse(value.startsAt));
+export const createMatchSchema = z.union([createPartnerMatchSchema, createManualMatchSchema]);
+export type CreateMatchInput = z.infer<typeof createMatchSchema>;
 export const createGuestBookingSchema = z.strictObject({
   courtSlotId: z.uuid(),
   guestName: z.string().trim().min(2).max(120),

@@ -209,7 +209,7 @@ export default function ExploreTeams() {
             data-layer-name="Quick Entry Actions"
           >
             <Link
-              to="/tao-doi-4-xac-nhan"
+              to="/tao-doi-1-thong-tin-doi"
               className="rounded-full border border-white/20 bg-white/10 px-4 py-2 text-[14px] font-[600] leading-[20px] text-[#67e5f5] transition hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white"
             >
               ＋ Tạo đội mới
@@ -358,7 +358,7 @@ export default function ExploreTeams() {
                 Hiện chưa có trận mở đăng ký nào sắp diễn ra. Bạn có thể đăng tin tìm người gấp hoặc tạo đội mới.
               </p>
               <Link
-                to="/tao-doi-4-xac-nhan"
+                to="/tao-doi-1-thong-tin-doi"
                 className="rounded-full bg-error-600 px-4 py-2 text-[13px] font-[600] text-white focus-visible:outline-2 focus-visible:outline-error-600"
               >
                 Tạo đội ngay
@@ -468,7 +468,7 @@ export default function ExploreTeams() {
                 Hiện chưa có đội nào mở đăng ký. Bạn có thể là người mở trận đầu tiên.
               </p>
               <Link
-                to="/tao-doi-4-xac-nhan"
+                to="/tao-doi-1-thong-tin-doi"
                 className="rounded-xl bg-[#175bd8] px-4 py-2 text-sm font-[600] text-white focus-visible:outline-2 focus-visible:outline-[#175bd8]"
               >
                 Tạo đội mới
@@ -652,7 +652,7 @@ export default function ExploreTeams() {
             </p>
           </div>
           <Link
-            to="/tao-doi-4-xac-nhan"
+            to="/tao-doi-1-thong-tin-doi"
             className="shrink-0 rounded-xl bg-[#2888f0] px-5 py-3 text-[14px] font-[700] leading-[20px] text-white transition hover:bg-[#175bd8] focus-visible:outline-2 focus-visible:outline-white"
           >
             Tạo đội của bạn

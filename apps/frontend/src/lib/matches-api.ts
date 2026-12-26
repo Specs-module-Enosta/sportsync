@@ -4,7 +4,15 @@ export interface MatchDetails {
   match: {
     id: string;
     hostUserId: string;
-    courtBookingId: string;
+    courtBookingId: string | null;
+    locationType: string;
+    sportId: number;
+    locationName: string;
+    locationAddress: string;
+    teamName?: string;
+    description?: string;
+    playType?: string;
+    level?: string;
     status: string;
     minPlayers: number;
     maxPlayers: number;
@@ -14,6 +22,7 @@ export interface MatchDetails {
     settlementDeadline?: string | null;
     bookingStatus: string;
     startsAt: string;
+    endsAt: string;
   };
   participant?: { id: string; userId: string; status: string; holdExpiresAt: string | null } | null;
   payment?: Payment | null;
@@ -276,7 +285,31 @@ export async function getMatchRefunds(id: string, signal?: AbortSignal): Promise
   return data.refunds;
 }
 
-export async function createMatch(input: { courtSlotId: string; minPlayers: number; maxPlayers: number }): Promise<MatchDetails> {
+export type MatchSportCode = "FOOTBALL" | "PICKLEBALL" | "BADMINTON";
+export type TeamPlayType = "FIND_PLAYERS" | "FRIENDLY";
+export type TeamLevel = "BEGINNER" | "INTERMEDIATE" | "ADVANCED" | "ANY";
+export interface TeamDetailsInput {
+  teamName?: string;
+  description?: string;
+  playType?: TeamPlayType;
+  level?: TeamLevel;
+}
+
+export type CreateMatchInput = TeamDetailsInput & (
+  | { courtSlotId: string; minPlayers: number; maxPlayers: number }
+  | {
+      locationType: "MANUAL";
+      sportCode: MatchSportCode;
+      locationName: string;
+      locationAddress: string;
+      startsAt: string;
+      endsAt: string;
+      courtPrice: number;
+      minPlayers: number;
+      maxPlayers: number;
+    });
+
+export async function createMatch(input: CreateMatchInput): Promise<MatchDetails> {
   const data = await request<MatchDetails>("/matches", "POST", input);
   if (!validUuid(data.match?.id) || !data.participant?.id || !data.payment?.id) {
     throw new Error("Máy chủ chưa trả về đầy đủ thông tin đội. Hãy kiểm tra lại trước khi tạo tiếp.");

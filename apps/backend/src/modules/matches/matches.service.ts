@@ -9,6 +9,7 @@ import type {
   cancelOwnerBookingSchema,
   collectBookingPaymentSchema,
   createGuestBookingSchema,
+  createMatchSchema,
 } from "./matches.schema.js";
 import {
   assertRole, availableSlots, cancelOwnerBooking, cancelRoom, collectOwnerBookingPayment, configureSport,
@@ -21,6 +22,7 @@ type Bindings = AppEnv["Bindings"];
 type GuestBookingInput = z.infer<typeof createGuestBookingSchema>;
 type CollectPaymentInput = z.infer<typeof collectBookingPaymentSchema>;
 type CancelOwnerBookingInput = z.infer<typeof cancelOwnerBookingSchema>;
+type CreateMatchInput = z.infer<typeof createMatchSchema>;
 function paymentConfig(env: Bindings) {
   return {
     clientId: env.PAYOS_CLIENT_ID, apiKey: env.PAYOS_API_KEY,
@@ -39,7 +41,7 @@ async function attachLink(env: Bindings, payment: {
 }
 
 export async function create(env: Bindings, actor: { id: string; role: string },
-  input: { courtSlotId: string; minPlayers: number; maxPlayers: number }) {
+  input: CreateMatchInput) {
   assertRole(actor.role, ["PLAYER"]);
   const result = await withDb(env.DATABASE_URL, async (db) => {
     const settings = await getAppliedSettings(db);

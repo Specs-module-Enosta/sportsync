@@ -86,7 +86,8 @@ export function publicVenueSlotsStatement(id: string, start: Date, end: Date, no
   return sql`
     SELECT ${courtSlots.id} AS id, ${courts.id} AS "courtId",
       ${courts.name} AS "courtName", ${sports.code} AS "sportCode",
-      ${sports.name} AS "sportName", ${courtSlots.startsAt} AS "startsAt",
+      ${sports.name} AS "sportName", ${sports.cutoffMinutes} AS "cutoffMinutes",
+      ${courtSlots.startsAt} AS "startsAt",
       ${courtSlots.endsAt} AS "endsAt", ${courtSlots.price} AS price
     FROM ${courtSlots}
     JOIN ${courts} ON ${courts.id} = ${courtSlots.courtId}
@@ -109,13 +110,14 @@ export function publicVenueSlotsStatement(id: string, start: Date, end: Date, no
 
 type SlotRow = {
   id: string; courtId: string; courtName: string; sportCode: string; sportName: string;
-  startsAt: Date | string; endsAt: Date | string; price: string;
+  cutoffMinutes: number | string | null; startsAt: Date | string; endsAt: Date | string; price: string;
 };
 
 export async function findPublicVenueSlots(db: Db, id: string, start: Date, end: Date, now: Date) {
   const result = await db.execute(publicVenueSlotsStatement(id, start, end, now));
   return (result.rows as SlotRow[]).map((slot) => ({
-    ...slot, startsAt: new Date(slot.startsAt).toISOString(),
+    ...slot, cutoffMinutes: slot.cutoffMinutes == null ? null : Number(slot.cutoffMinutes),
+    startsAt: new Date(slot.startsAt).toISOString(),
     endsAt: new Date(slot.endsAt).toISOString(), price: Number(slot.price),
   }));
 }

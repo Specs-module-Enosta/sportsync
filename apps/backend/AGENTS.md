@@ -2,6 +2,53 @@
 
 Backend service for Sportsync: TypeScript ESM (Node >=24, CI uses Node 24) in a single package (monorepo at `Specs-module-Enosta/sportsync`; `develop` is the default/production branch, `staging` is the staging branch). Hono + Drizzle ORM + Neon PostgreSQL, deployed as a Cloudflare Worker and runnable as a Node server.
 
+## 1. Scope of Changes
+ 
+- **Change only what was requested.** Do not refactor, reformat, reorder imports, or perform opportunistic cleanup in files unrelated to the task.
+- **Reuse before creating.** Search the codebase for an existing helper, component, service, or pattern before writing a new one.
+- **Do not over-engineer.** Prefer simple, readable solutions. Do not add abstractions, configuration options, or interfaces that a small requirement does not need.
+ 
+## 2. Architecture and Conventions
+ 
+- **Follow the existing stack and conventions** described in [Project Context](#project-context), including directory structure, naming, error handling, and logging.
+- **Do not add dependencies without approval.** Before installing a package, ask and explain why the libraries already in the repository cannot meet the need.
+- **Do not modify protected areas** (see below).
+ 
+### Protected Areas
+ 
+Do not edit the following unless the user explicitly instructs you to:
+ 
+- Database migrations that have already been applied: `<path>`
+- CI/CD configuration: `<path>`
+- Production environment configuration: `<path>`
+- Auto-generated code: `<path>` (change the source or generator instead, then regenerate)
+ 
+## 3. Verification and Quality
+ 
+- **Never fabricate results.** Report a check as passing only after you have run the command and read its output. If a check could not be run, say so and explain why.
+- **Fix root causes; do not hide failures.** Do not use empty `try/catch` blocks, `@ts-ignore`, `eslint-disable`, hardcoded fake data, or similar workarounds to silence errors or warnings or to make tests pass.
+- **Surface uncertainty.** If a requirement is ambiguous or an assumption is unverified, do not guess silently. Stop and ask, or state the assumption clearly in your report.
+ 
+## 4. Security and Data
+ 
+- **Never access or expose secrets.** Do not open, copy, log, or hardcode the contents of `.env` files, credentials, API keys, or private keys.
+- **Validate all external input.** Every endpoint, query, and operation that handles external input must use the project's existing validation and authorization mechanisms.
+ 
+## 5. Workflow
+ 
+### Plan Before Large Changes
+ 
+If a change affects **three or more files**, or touches a **database schema or an API**, present a brief plan and wait for confirmation before editing any code.
+ 
+### Report on Completion
+ 
+End each task with a concise summary covering:
+ 
+1. **Files changed**
+2. **Reason** for each change
+3. **Verification:** commands run and their actual results
+4. **Review notes:** edge cases, assumptions, and open questions that need a reviewer's attention
+
 ## Entrypoints & architecture
 
 - `src/app.ts` is the single Hono app shared by both runtimes: strict single-origin CORS middleware, `GET /health`, `GET /health/ready` (Neon `SELECT 1`; 503 when `DATABASE_URL` missing/unreachable), `GET /users/:id`, JSON 404, and `onError` (HTTPException → `{ error: message }` with its status; unexpected errors logged and returned as 500).
