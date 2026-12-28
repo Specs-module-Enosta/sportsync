@@ -1,0 +1,1 @@
+ALTER TABLE "courts" ADD COLUMN "match_formats" jsonb DEFAULT '[]'::jsonb NOT NULL;

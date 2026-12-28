@@ -49,6 +49,7 @@ export interface OwnerCourt {
   name: string;
   status: string;
   surfaceType: string | null;
+  matchFormats: string[];
   venue: OwnerVenue;
   sport: ActiveSport;
   slots: OwnerCourtSlot[];
@@ -155,6 +156,7 @@ export function createCourt(payload: {
   sportId: number;
   name: string;
   surfaceType?: string;
+  matchFormats?: string[];
 }): Promise<OwnerCourt> {
   return request<OwnerCourt>("/courts", "POST", payload);
 }
@@ -207,6 +209,7 @@ export function updateCourt(
     name?: string;
     sportId?: number;
     surfaceType?: string | null;
+    matchFormats?: string[];
     status?: "ACTIVE" | "MAINTENANCE" | "INACTIVE";
   },
 ) {

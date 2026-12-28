@@ -1,6 +1,8 @@
 import { z } from "zod";
 
 const uuidSchema = z.uuid();
+const matchFormatsSchema = z.array(z.enum(["1v1", "2v2", "5v5", "7v7", "11v11"])).min(1).max(3)
+  .refine((formats) => new Set(formats).size === formats.length, "Duplicate match format");
 
 export const createVenueSchema = z.strictObject({
   name: z.string().trim().min(1).max(120),
@@ -28,6 +30,7 @@ export const createCourtSchema = z.object({
   sportId: z.coerce.number().int().min(1).max(32767),
   name: z.string().trim().min(1).max(80),
   surfaceType: z.string().trim().max(50).optional(),
+  matchFormats: matchFormatsSchema.optional(),
   status: z.enum(["ACTIVE", "MAINTENANCE", "INACTIVE"]).default("ACTIVE"),
 });
 
@@ -35,12 +38,14 @@ export const updateCourtSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
   sportId: z.coerce.number().int().min(1).max(32767).optional(),
   surfaceType: z.string().trim().max(50).nullable().optional(),
+  matchFormats: matchFormatsSchema.optional(),
   status: z.enum(["ACTIVE", "MAINTENANCE", "INACTIVE"]).optional(),
 }).refine(
   (v) =>
     v.name !== undefined ||
     v.sportId !== undefined ||
     v.surfaceType !== undefined ||
+    v.matchFormats !== undefined ||
     v.status !== undefined,
   { message: "At least one court field is required" },
 );

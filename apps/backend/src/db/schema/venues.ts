@@ -31,6 +31,7 @@ export const courts = pgTable("courts", {
     .references(() => sports.id),
   name: varchar("name", { length: 80 }).notNull(),
   surfaceType: varchar("surface_type", { length: 50 }),
+  matchFormats: jsonb("match_formats").$type<string[]>().notNull().default([]),
   status: varchar("status", { length: 20 }).notNull(),
 });
 

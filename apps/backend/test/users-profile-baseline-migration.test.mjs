@@ -11,8 +11,9 @@ const metadata = fileURLToPath(new URL("../src/db/migrations/meta/", import.meta
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 
 test("baseline migration creates the profile and manual match location columns", () => {
-  const files = readdirSync(migrations).filter((name) => name.endsWith(".sql"));
-  assert.deepEqual(files, ["0000_baseline.sql", "0001_team_details.sql"]);
+  const journal = readJson(`${metadata}_journal.json`);
+  const files = readdirSync(migrations).filter((name) => name.endsWith(".sql")).sort();
+  assert.deepEqual(files, journal.entries.map((entry) => `${entry.tag}.sql`).sort());
   for (const file of files) {
     assert.doesNotMatch(readFileSync(`${migrations}${file}`, "utf8"),
       /DROP\s+(TABLE|SCHEMA|COLUMN)|TRUNCATE|DELETE\s+FROM/i);
@@ -26,15 +27,14 @@ test("baseline migration creates the profile and manual match location columns",
   ]) {
     assert.match(sql, new RegExp(`"${column}"`));
   }
-  assert.match(sql, /"court_booking_id" uuid,\n/);
+  assert.match(sql, /"court_booking_id" uuid,\r?\n/);
 
   const teamSql = readFileSync(`${migrations}0001_team_details.sql`, "utf8");
   for (const column of ["team_name", "description", "play_type", "level"]) {
     assert.match(teamSql, new RegExp(`ADD COLUMN "${column}"`));
   }
 
-  const journal = readJson(`${metadata}_journal.json`);
-  assert.equal(journal.entries.length, 2);
+  assert.ok(journal.entries.length >= 2);
   assert.equal(journal.entries[0].tag, "0000_baseline");
   assert.equal(journal.entries[1].tag, "0001_team_details");
 
