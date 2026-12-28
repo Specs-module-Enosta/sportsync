@@ -13,6 +13,8 @@ import {
   getCourtSchedule as getCourtScheduleService,
   getOwnerProfile as getOwnerProfileService,
   listActiveSports,
+  lockCourtSlot as lockCourtSlotService,
+  unlockCourtSlot as unlockCourtSlotService,
   listOwnerCourts,
   listOwnerVenues,
   removeCourtSlot as removeCourtSlotService,
@@ -29,6 +31,7 @@ import {
   createVenueSchema,
   createCourtSlotsSchema,
   courtScheduleSchema,
+  courtSlotLockSchema,
   updateCourtSchema,
   updateCourtSlotSchema,
   updateOwnerProfileSchema,
@@ -166,6 +169,33 @@ export async function postRemoveCourtSlot(c: Context<AppEnv>) {
     removeCourtSlotService(db, owner.id, parsedCourtId.data, parsedSlotId.data),
   );
   return c.json({ data: deleted });
+}
+
+export async function postLockCourtSlot(c: Context<AppEnv>) {
+  const parsedCourtId = z.uuid().safeParse(c.req.param("courtId"));
+  const parsedSlotId = z.uuid().safeParse(c.req.param("slotId"));
+  if (!parsedCourtId.success || !parsedSlotId.success) {
+    return c.json({ error: "Invalid court or slot id" }, 400);
+  }
+  const body = await c.req.json().catch(() => ({}));
+  const parsed = courtSlotLockSchema.safeParse(body ?? {});
+  if (!parsed.success) return c.json({ error: "Invalid request body", details: parsed.error.issues }, 400);
+  const data = await withDb(c.env.DATABASE_URL, (db) =>
+    lockCourtSlotService(db, c.get("authUser").id, parsedCourtId.data, parsedSlotId.data, parsed.data),
+  );
+  return c.json({ data });
+}
+
+export async function postUnlockCourtSlot(c: Context<AppEnv>) {
+  const parsedCourtId = z.uuid().safeParse(c.req.param("courtId"));
+  const parsedSlotId = z.uuid().safeParse(c.req.param("slotId"));
+  if (!parsedCourtId.success || !parsedSlotId.success) {
+    return c.json({ error: "Invalid court or slot id" }, 400);
+  }
+  const data = await withDb(c.env.DATABASE_URL, (db) =>
+    unlockCourtSlotService(db, c.get("authUser").id, parsedCourtId.data, parsedSlotId.data),
+  );
+  return c.json({ data });
 }
 
 export async function patchCourtPricing(c: Context<AppEnv>) {

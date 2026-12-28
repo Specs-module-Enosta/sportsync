@@ -38,12 +38,14 @@ export interface OwnerCourtSlot {
   startsAt: string;
   endsAt: string;
   price: string;
+  lockedAt?: string | null;
+  lockReason?: string | null;
   booking: {
     id: string;
     status: string;
     matchRoom: { id: string; status: string } | null;
   } | null;
-  availability: "BOOKED" | "AVAILABLE";
+  availability: "BOOKED" | "AVAILABLE" | "LOCKED";
 }
 
 export interface OwnerCourt {
@@ -248,6 +250,21 @@ export function updateCourtSlot(
 export function removeCourtSlot(courtId: string, slotId: string) {
   return request(
     `/courts/${encodeURIComponent(courtId)}/slots/${encodeURIComponent(slotId)}/remove`,
+    "POST",
+  );
+}
+
+export function lockCourtSlot(courtId: string, slotId: string, payload: { reason?: string } = {}) {
+  return request(
+    `/courts/${encodeURIComponent(courtId)}/slots/${encodeURIComponent(slotId)}/lock`,
+    "POST",
+    payload,
+  );
+}
+
+export function unlockCourtSlot(courtId: string, slotId: string) {
+  return request(
+    `/courts/${encodeURIComponent(courtId)}/slots/${encodeURIComponent(slotId)}/unlock`,
     "POST",
   );
 }

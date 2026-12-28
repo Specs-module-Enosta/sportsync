@@ -19,7 +19,9 @@ import {
   postAutoGenerateWeekSlots,
   postCourt,
   postCourtSlots,
+  postLockCourtSlot,
   postRemoveCourtSlot,
+  postUnlockCourtSlot,
   putCourtSchedule,
 } from "./courts.controller.js";
 
@@ -48,3 +50,5 @@ courtsRoutes.post("/:courtId/slots", postCourtSlots);
 courtsRoutes.post("/:courtId/slots/auto-week", postAutoGenerateWeekSlots);
 courtsRoutes.patch("/:courtId/slots/:slotId", patchCourtSlot);
 courtsRoutes.post("/:courtId/slots/:slotId/remove", postRemoveCourtSlot);
+courtsRoutes.post("/:courtId/slots/:slotId/lock", postLockCourtSlot);
+courtsRoutes.post("/:courtId/slots/:slotId/unlock", postUnlockCourtSlot);

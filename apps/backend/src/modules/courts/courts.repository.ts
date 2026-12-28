@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, gte, ilike, inArray, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, ilike, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../../db/client.js";
 import {
   adminAuditLog,
@@ -179,6 +179,8 @@ export async function findOwnerCourts(db: Db, ownerUserId: string) {
     startsAt: courtSlots.startsAt,
     endsAt: courtSlots.endsAt,
     price: courtSlots.price,
+    lockedAt: courtSlots.lockedAt,
+    lockReason: courtSlots.lockReason,
     bookingId: courtBookings.id,
     bookingStatus: courtBookings.status,
     matchRoomId: matchRooms.id,
@@ -231,12 +233,14 @@ export async function findOwnerCourts(db: Db, ownerUserId: string) {
         startsAt: row.startsAt,
         endsAt: row.endsAt,
         price: row.price,
+        lockedAt: row.lockedAt,
+        lockReason: row.lockReason,
         booking: row.bookingId ? {
           id: row.bookingId,
           status: row.bookingStatus,
           matchRoom: row.matchRoomId ? { id: row.matchRoomId, status: row.matchRoomStatus } : null,
         } : null,
-        availability: row.bookingId ? "BOOKED" : "AVAILABLE",
+        availability: row.bookingId ? "BOOKED" : row.lockedAt ? "LOCKED" : "AVAILABLE",
       });
     }
   }
@@ -388,6 +392,8 @@ export async function findOwnedSlot(db: Db, courtId: string, slotId: string, own
       startsAt: courtSlots.startsAt,
       endsAt: courtSlots.endsAt,
       price: courtSlots.price,
+      lockedAt: courtSlots.lockedAt,
+      lockReason: courtSlots.lockReason,
     })
     .from(courtSlots)
     .innerJoin(courts, eq(courtSlots.courtId, courts.id))
@@ -449,7 +455,7 @@ export async function findUnbookedSlotsForPricing(
   fromStart?: Date,
   toEnd?: Date,
 ) {
-  const conditions = [eq(courtSlots.courtId, courtId)];
+  const conditions = [eq(courtSlots.courtId, courtId), isNull(courtSlots.lockedAt)];
   if (fromStart) conditions.push(gte(courtSlots.startsAt, fromStart));
   if (toEnd) conditions.push(lt(courtSlots.startsAt, toEnd));
 

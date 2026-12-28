@@ -4,9 +4,10 @@ import { AppHeader } from "@/ui/components/AppHeader";
 import { PaymentQr } from "@/ui/components/PaymentQr/PaymentQr";
 import {
   cancelMatch, formatVietnamDateTime, getMatch, getMatchRefunds, issuePaymentLink, issueSettlement,
-  joinMatch, matchIdFromSearch, trustedHttpsUrl, withdrawMatch,
+  joinMatch, matchIdFromSearch, payWithWallet, trustedHttpsUrl, withdrawMatch,
   type MatchDetails, type Payment, type Refund,
 } from "@/lib/matches-api";
+import { formatVnd, getWallet } from "@/lib/wallet-api";
 import { hasRenderableQr } from "@/lib/qr-payload";
 
 const money = (amount: number) => new Intl.NumberFormat("vi-VN").format(amount) + "đ";
@@ -30,6 +31,7 @@ export function MatchFlow({ mode }: { mode: Mode }) {
   const [revision, setRevision] = useState(0);
   const [settlement, setSettlement] = useState<{ matchId: string; payment: Payment } | null>(null);
   const [cancelReason, setCancelReason] = useState("");
+  const [balance, setBalance] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -68,6 +70,14 @@ export function MatchFlow({ mode }: { mode: Mode }) {
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [matchId, revision]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getWallet(controller.signal)
+      .then(summary => { if (!controller.signal.aborted) setBalance(summary.wallet.balance); })
+      .catch(() => { /* Keep paying by wallet unavailable while the balance cannot be loaded. */ });
+    return () => controller.abort();
+  }, [revision]);
 
   const refresh = useCallback(() => {
     setLoading(true);
@@ -133,6 +143,25 @@ export function MatchFlow({ mode }: { mode: Mode }) {
       setNotice("Đã lấy liên kết từ máy chủ. Thanh toán vẫn chờ xác nhận từ PayOS.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Không thể lấy liên kết thanh toán.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function payByWallet(kind: "deposit" | "settlement") {
+    if (!matchId || busy) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const next = await payWithWallet(matchId, kind === "deposit" ? "DEPOSIT" : "SETTLEMENT");
+      if (kind === "deposit") setDetails(current => current && { ...current, payment: next });
+      else setSettlement({ matchId, payment: next });
+      setNotice("Đã thanh toán bằng ví. Số dư ví đã được cập nhật.");
+      window.dispatchEvent(new Event("wallet:updated"));
+      refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Không thể thanh toán bằng ví.");
     } finally {
       setBusy(false);
     }
@@ -233,7 +262,13 @@ export function MatchFlow({ mode }: { mode: Mode }) {
                   {payment ? (
                     <>
                       <p>Số tiền: <strong>{money(payment.amount)}</strong></p>
-                      <p role="status">Trạng thái thanh toán: <strong>{payment.status}</strong>{paid ? " (máy chủ đã ghi nhận)" : " — chờ xác nhận từ PayOS/máy chủ"}</p>
+                      <p role="status">Trạng thái thanh toán: <strong>{payment.status}</strong>{paid ? " (máy chủ đã ghi nhận)" : " — chờ xác nhận từ PayOS/máy chủ"}{payment.method === "WALLET" ? " · ví" : ""}</p>
+                      {paymentDue && <div className="flex flex-col gap-2 rounded-xl border border-neutral-200 p-4">
+                        <h3 className="font-semibold">Trả bằng số dư ví</h3>
+                        <p className="text-sm">Số dư ví: <strong>{balance === null ? "Đang tải…" : formatVnd(balance)}</strong></p>
+                        <button type="button" disabled={busy || loading || balance === null || balance < payment.amount} onClick={() => payByWallet("deposit")} className="rounded-xl bg-brand-600 px-5 py-3 font-semibold text-white disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-brand-600">{busy ? "Đang xử lý…" : "Thanh toán bằng ví"}</button>
+                        {balance !== null && balance < payment.amount && <p role="status" className="text-sm text-error-700">Số dư ví không đủ. Hãy <Link className="underline" to="/nguoi-choi/giao-dich-cua-toi">nạp thêm tiền vào ví</Link>.</p>}
+                      </div>}
                       {paymentDue && checkoutUrl && <a href={checkoutUrl} className="rounded-xl bg-brand-600 px-5 py-3 text-center font-semibold text-white focus-visible:outline-2 focus-visible:outline-brand-600">Mở trang thanh toán an toàn</a>}
                       {paymentDue && hasQr && <PaymentQr value={payment.qrCode} alt="Mã QR thanh toán do máy chủ cung cấp" className="h-48 w-48 max-w-full object-contain" />}
                       {paymentDue && !checkoutUrl && !hasQr && <p>Chưa có liên kết hoặc mã QR thanh toán. Vui lòng cập nhật trạng thái.</p>}
@@ -246,6 +281,12 @@ export function MatchFlow({ mode }: { mode: Mode }) {
                   {settlementPayment && <>
                     <h3 className="font-semibold">Quyết toán của đội trưởng</h3>
                     <p>{money(settlementPayment.amount)} · {settlementPayment.status} (chỉ máy chủ xác nhận đã trả)</p>
+                    {canSettle && settlementPayment.status.toUpperCase() === "PENDING" && <div className="flex flex-col gap-2 rounded-xl border border-neutral-200 p-4">
+                      <h3 className="font-semibold">Trả bằng số dư ví</h3>
+                      <p className="text-sm">Số dư ví: <strong>{balance === null ? "Đang tải…" : formatVnd(balance)}</strong></p>
+                      <button type="button" disabled={busy || loading || balance === null || balance < settlementPayment.amount} onClick={() => payByWallet("settlement")} className="rounded-xl bg-brand-600 px-5 py-3 font-semibold text-white disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-brand-600">{busy ? "Đang xử lý…" : "Thanh toán bằng ví"}</button>
+                      {balance !== null && balance < settlementPayment.amount && <p role="status" className="text-sm text-error-700">Số dư ví không đủ. Hãy <Link className="underline" to="/nguoi-choi/giao-dich-cua-toi">nạp thêm tiền vào ví</Link>.</p>}
+                    </div>}
                     {canSettle && settlementPayment.status.toUpperCase() === "PENDING" && trustedHttpsUrl(settlementPayment.checkoutUrl) &&
                       <a href={trustedHttpsUrl(settlementPayment.checkoutUrl)!} className="rounded-lg bg-brand-600 px-4 py-2 text-center text-white">Mở trang thanh toán quyết toán</a>}
                     {canSettle && settlementPayment.status.toUpperCase() === "PENDING" && hasRenderableQr(settlementPayment.qrCode) &&
