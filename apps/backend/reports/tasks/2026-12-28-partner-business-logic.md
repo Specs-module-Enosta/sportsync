@@ -67,4 +67,5 @@
 
 ## Known Limitations & Follow-Up
 
-- Changes remain uncommitted on branch `fix/partner-business-logic` awaiting explicit user confirmation to commit, push, or merge into `staging`.
+- Synced `drizzle.__drizzle_migrations` (`0000_baseline`, `0001_wallet_payment`, `0002_venue_coordinates_and_match_formats`) on Neon DB so `npm run db:migrate` succeeds cleanly in staging CI/CD.
+- Merged `fix/partner-business-logic` into `staging` and pushed to `origin/staging`.
