@@ -49,6 +49,7 @@ export interface OwnerCourt {
   name: string;
   status: string;
   surfaceType: string | null;
+  matchFormats: string[];
   venue: OwnerVenue;
   sport: ActiveSport;
   slots: OwnerCourtSlot[];
@@ -146,11 +147,16 @@ export function updateVenue(
   return request<OwnerVenue>(`/courts/venues/${encodeURIComponent(venueId)}`, "PATCH", payload);
 }
 
+export function deleteVenue(venueId: string): Promise<{ id: string; name: string }> {
+  return request<{ id: string; name: string }>(`/courts/venues/${encodeURIComponent(venueId)}`, "DELETE");
+}
+
 export function createCourt(payload: {
   venueId: string;
   sportId: number;
   name: string;
   surfaceType?: string;
+  matchFormats?: string[];
 }): Promise<OwnerCourt> {
   return request<OwnerCourt>("/courts", "POST", payload);
 }
@@ -203,10 +209,15 @@ export function updateCourt(
     name?: string;
     sportId?: number;
     surfaceType?: string | null;
+    matchFormats?: string[];
     status?: "ACTIVE" | "MAINTENANCE" | "INACTIVE";
   },
 ) {
   return request(`/courts/${encodeURIComponent(courtId)}`, "PATCH", payload);
+}
+
+export function deleteCourt(courtId: string): Promise<{ id: string; name: string }> {
+  return request<{ id: string; name: string }>(`/courts/${encodeURIComponent(courtId)}`, "DELETE");
 }
 
 export function createCourtSlots(

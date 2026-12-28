@@ -13,6 +13,12 @@ export const venues = pgTable("venues", {
   city: varchar("city", { length: 120 }).notNull().default("Da Nang"),
   status: varchar("status", { length: 20 }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  suspendedAt: timestamp("suspended_at", { withTimezone: true }),
+  suspendedByUserId: uuid("suspended_by_user_id").references(() => users.id),
+  suspensionReason: varchar("suspension_reason", { length: 500 }),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  reviewedByUserId: uuid("reviewed_by_user_id").references(() => users.id),
+  reviewNote: varchar("review_note", { length: 500 }),
 });
 
 export const courts = pgTable("courts", {
@@ -25,6 +31,7 @@ export const courts = pgTable("courts", {
     .references(() => sports.id),
   name: varchar("name", { length: 80 }).notNull(),
   surfaceType: varchar("surface_type", { length: 50 }),
+  matchFormats: jsonb("match_formats").$type<string[]>().notNull().default([]),
   status: varchar("status", { length: 20 }).notNull(),
 });
 

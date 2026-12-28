@@ -5,7 +5,7 @@ import type { AppEnv } from "../../types.js";
 import {
   cancelMatch, cancelOwnerBooking, collectBookingPayment, createGuestBooking, createMatch, decideBooking,
   getBooking, getMatch, getRefunds, issuePaymentLink, issueSettlement, joinMatch, listBookings, listMatches,
-  listSlots, receiveWebhook, updateSportConfig, withdrawMatch,
+  listSlots, listSportConfigs, receiveWebhook, updateSportConfig, withdrawMatch,
 } from "./matches.controller.js";
 
 export const matchesRoutes = new Hono<AppEnv>();
@@ -29,7 +29,11 @@ bookingDecisionRoutes.post("/:id/decision", decideBooking);
 bookingDecisionRoutes.post("/:id/payment", collectBookingPayment);
 bookingDecisionRoutes.post("/:id/cancel", cancelOwnerBooking);
 export const adminSportRoutes = new Hono<AppEnv>();
-adminSportRoutes.use("*", requireAuth, requireTrustedOrigin);
+adminSportRoutes.use("*", requireAuth, async (c, next) => {
+  if (c.get("authUser").role !== "ADMIN") return c.json({ error: "Forbidden" }, 403);
+  await next();
+}, requireTrustedOrigin);
+adminSportRoutes.get("/", listSportConfigs);
 adminSportRoutes.patch("/:code", updateSportConfig);
 export const paymentWebhookRoutes = new Hono<AppEnv>();
 paymentWebhookRoutes.post("/payos/webhook", receiveWebhook);

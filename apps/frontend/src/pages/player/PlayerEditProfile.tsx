@@ -62,7 +62,7 @@ function PlayerEditProfile() {
         {loading ? <p role="status">Đang tải hồ sơ…</p> : !profile ? (
           <div className="rounded-2xl border border-neutral-200 bg-white p-6">
             <p role="alert">{error || "Không thể tải hồ sơ."}</p>
-            <div className="mt-4 flex gap-3">
+            <div className="mt-4 flex items-center gap-3">
               <Button onClick={() => { setError(""); setLoading(true); setRetry((value) => value + 1); }}>Thử lại</Button>
               <Link className="text-blue-700 underline" to="/dang-nhap">Đăng nhập</Link>
             </div>
@@ -89,10 +89,10 @@ function PlayerEditProfile() {
               <p className="rounded-xl bg-neutral-50 p-3 text-sm text-neutral-700">
                 Trình độ thể thao được xác định từ dữ liệu đánh giá, không chỉnh sửa tại đây.
               </p>
-              <label className="flex items-center gap-3 rounded-xl bg-blue-50 p-4 text-sm">
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-blue-50 p-4 text-sm">
                 <input type="checkbox" checked={profile.readyToPlay}
                   onChange={(event) => setProfile({ ...profile, readyToPlay: event.target.checked })}
-                  className="h-5 w-5 accent-blue-700" />
+                  className="mt-0.5 h-5 w-5 shrink-0 accent-blue-700" />
                 <span><strong>Sẵn sàng tham gia đội</strong><br />Cho người khác biết bạn đang muốn ra sân.</span>
               </label>
               {error && <p role="alert" className="text-sm text-red-700">{error}</p>}

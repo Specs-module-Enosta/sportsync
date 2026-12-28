@@ -1,616 +1,251 @@
-"use client";
+import { useEffect, useState } from "react";
+import {
+  activateAdminMaintenance,
+  getAdminSettings,
+  updateAdminSettings,
+  type AdminSettings,
+  type PlatformSettingsValues,
+} from "@/lib/admin-api";
+import { formatVietnamDateTime } from "@/lib/matches-api";
+import AdminLayout from "./AdminLayout";
+import { AdminFeedback, AdminLoading, cardClass, inputClass, smallInputClass } from "./AdminUi";
 
-import React from "react";
-import { useNavigate } from "react-router-dom";
-import { BrandLogo } from "@/ui/components/BrandLogo";
-import { AdminNotificationMenu } from "@/ui/components/AdminNotificationMenu";
-import { Button } from "@/ui/components/Button";
-import * as SubframeCore from "@subframe/core";
-
-function AdminSystemSettings() {
-  const navigate = useNavigate();
-  return (
-    <div
-      className="flex h-full w-full gap-2 bg-page-background items-stretch mobile:flex-col"
-    >
-      <aside
-        className="flex w-64 flex-none flex-col items-start gap-6 border-r border-solid border-neutral-border bg-default-background px-4 py-5 mobile:w-full mobile:flex-none mobile:flex-row mobile:items-center mobile:gap-3 mobile:py-3 mobile:overflow-x-auto mobile:border-r-0 mobile:border-b"
-      >
-        <div className="flex w-full items-center px-2 mobile:hidden">
-          <BrandLogo badge="Quản trị" onClick={() => navigate("/quan-tri/tong-quan")} />
-        </div>
-        <div
-          className="flex w-full flex-col items-start gap-1 flex-1 mobile:flex-row mobile:items-center mobile:flex-none mobile:overflow-x-auto mobile:whitespace-nowrap"
-        >
-          <span
-            className="w-full text-caption-bold font-caption-bold text-subtext-color px-3 pb-2 mobile:hidden"
-          >
-            Vận hành
-          </span>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/tong-quan"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Tổng quan
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/nguoi-choi"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Người chơi
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/doi"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Đội
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/giao-dich-hoan-tien"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Giao dịch &amp; hoàn tiền
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/san-doi-tac"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Sân đối tác
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/doi-soat-doanh-thu"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Đối soát doanh thu
-            </span>
-          </div>
-          <span
-            className="w-full text-caption-bold font-caption-bold text-subtext-color px-3 pt-5 pb-2 mobile:hidden"
-          >
-            An toàn &amp; kiểm duyệt
-          </span>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/trust-score"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Trust Score
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/danh-gia"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Đánh giá
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 hover:bg-neutral-50 cursor-pointer mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/bao-cao-vi-pham"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Báo cáo vi phạm
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 hover:bg-neutral-50 cursor-pointer mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/duyet-doi-tac"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Duyệt hồ sơ đối tác
-            </span>
-          </div>
-          <span
-            className="w-full text-caption-bold font-caption-bold text-subtext-color px-3 pt-5 pb-2 mobile:hidden"
-          >
-            Hệ thống
-          </span>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 hover:bg-neutral-50 cursor-pointer mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/thong-bao"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Thông báo
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md bg-brand-50 px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none"
-          >
-            <span
-              className="self-stretch text-body-bold font-body-bold text-brand-700"
-            >
-              Cài đặt hệ thống
-            </span>
-          </div>
-          <div
-            className="flex min-h-[40px] w-full items-center gap-3 border-t border-solid border-neutral-border px-3 py-3 mt-auto cursor-pointer hover:bg-error-50 mobile:w-auto mobile:flex-none mobile:mt-0 mobile:border-t-0 mobile:border-l" onClick={(e) => { e.stopPropagation(); navigate("/"); }}
-          >
-            <svg
-              className="text-body font-body text-error-700 flex-none"
-              width="1em"
-              height="1em"
-              viewBox="0 0 24 24"
-            >
-              <path
-                d="M10 17v3H3V4h7v3m-2 5h13m-5-5 5 5-5 5"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeOpacity="1"
-              />
-            </svg>
-            <span
-              className="whitespace-nowrap text-body font-body text-error-700"
-            >
-              Đăng xuất
-            </span>
-          </div>
-        </div>
-      </aside>
-      <main
-        className="flex flex-col items-start gap-5 px-8 py-7 min-w-0 grow mobile:w-full mobile:flex-none mobile:px-4"
-      >
-        <nav
-          className="flex w-full flex-wrap gap-2 items-stretch"
-        >
-          <AdminNotificationMenu className="ml-auto">
-            <div
-              className="flex w-full flex-col items-start gap-2"
-            >
-              <div
-                className="flex w-full flex-col items-start gap-1 rounded-md bg-brand-50 px-3 py-3 cursor-pointer hover:bg-brand-100"
-                data-layer-name="Partner alert" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/duyet-doi-tac"); }}
-              >
-                <span
-                  className="w-full text-caption-bold font-caption-bold text-brand-700"
-                >
-                  Hồ sơ đối tác chờ duyệt
-                </span>
-                <span
-                  className="w-full text-caption font-caption text-default-font"
-                >
-                  DT-018 · CLB Pickleball Sơn Trà
-                </span>
-              </div>
-              <div
-                className="flex w-full flex-col items-start gap-1 rounded-md border border-solid border-neutral-border px-3 py-3 cursor-pointer hover:bg-neutral-50"
-                data-layer-name="Report alert" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/bao-cao-vi-pham"); }}
-              >
-                <span
-                  className="w-full text-caption-bold font-caption-bold text-default-font"
-                >
-                  Báo cáo cần xác minh
-                </span>
-                <span
-                  className="w-full text-caption font-caption text-subtext-color"
-                >
-                  BC-026 · Cần đối chiếu nhật ký điểm danh
-                </span>
-              </div>
-              <div
-                className="flex w-full flex-col items-start gap-1 rounded-md border border-solid border-neutral-border px-3 py-3 cursor-pointer hover:bg-neutral-50"
-                data-layer-name="Refund alert" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/chi-tiet-hoan-tien"); }}
-              >
-                <span
-                  className="w-full text-caption-bold font-caption-bold text-error-700"
-                >
-                  Hoàn tiền cần đối soát
-                </span>
-                <span
-                  className="w-full text-caption font-caption text-subtext-color"
-                >
-                  HT-010 · 10.000đ · Chưa hoàn thành
-                </span>
-              </div>
-            </div>
-          </AdminNotificationMenu>
-        </nav>
-        <h1
-          className="w-full text-heading-2 font-heading-2 text-default-font"
-        >
-          Cài đặt hệ thống
-        </h1>
-        <p
-          className="w-full text-body font-body text-subtext-color"
-        >
-          Thông tin chung, bảo trì và chính sách vận hành SportSync. Thay đổi
-          chỉ áp dụng sau khi được xác nhận.
-        </p>
-        <section
-          className="flex w-full max-w-[960px] flex-col items-start gap-5"
-          data-layer-name="Settings sections"
-        >
-          <section
-            className="flex w-full flex-col items-start gap-4 rounded-lg border border-solid border-neutral-border bg-white px-5 py-5"
-          >
-            <h2
-              className="w-full text-heading-3 font-heading-3 text-default-font"
-            >
-              Thông tin chung
-            </h2>
-            <p
-              className="w-full text-caption font-caption text-subtext-color"
-            >
-              Thông tin hiển thị trên website và kênh hỗ trợ người dùng.
-            </p>
-            <div
-              className="w-full items-center gap-4 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] mobile:gap-2 mobile:grid-cols-1"
-            >
-              <span
-                className="text-body-bold font-body-bold text-default-font"
-              >
-                Tên hệ thống
-              </span>
-              <input
-                className="min-w-[0px] grow shrink-0 basis-0 rounded-md border border-solid border-neutral-border px-3 py-3 text-body font-body text-default-font outline-none placeholder:text-neutral-500"
-                placeholder="Tên hiển thị"
-                defaultValue="SportSync"
-                type="text"
-              />
-            </div>
-            <div
-              className="w-full items-center gap-4 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] mobile:gap-2 mobile:grid-cols-1"
-            >
-              <span
-                className="text-body-bold font-body-bold text-default-font"
-              >
-                Email hỗ trợ
-              </span>
-              <input
-                className="min-w-[0px] grow shrink-0 basis-0 rounded-md border border-solid border-neutral-border px-3 py-3 text-body font-body text-default-font outline-none placeholder:text-neutral-500"
-                placeholder="Nhập email hỗ trợ đã xác nhận"
-                defaultValue=""
-                type="email"
-              />
-            </div>
-            <div
-              className="w-full items-center gap-4 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] mobile:gap-2 mobile:grid-cols-1"
-            >
-              <span
-                className="text-body-bold font-body-bold text-default-font"
-              >
-                Số điện thoại hỗ trợ
-              </span>
-              <input
-                className="min-w-[0px] grow shrink-0 basis-0 rounded-md border border-solid border-neutral-border px-3 py-3 text-body font-body text-default-font outline-none placeholder:text-neutral-500"
-                placeholder="Nhập số điện thoại hỗ trợ"
-                defaultValue=""
-                type="tel"
-              />
-            </div>
-            <p
-              className="text-caption font-caption text-subtext-color"
-            >
-              Phạm vi: Đà Nẵng · Múi giờ: Asia/Ho_Chi_Minh · Bóng đá, Cầu lông,
-              Pickleball.
-            </p>
-          </section>
-          <section
-            className="flex w-full flex-col items-start gap-4 rounded-lg border border-solid border-neutral-border bg-white px-5 py-5"
-          >
-            <h2
-              className="w-full text-heading-3 font-heading-3 text-default-font"
-            >
-              Bảo trì hệ thống
-            </h2>
-            <p
-              className="w-full text-caption font-caption text-subtext-color"
-            >
-              Lập nội dung và thời gian thông báo trước khi bảo trì. Không tự
-              hủy đội hoặc lượt đặt đã xác nhận.
-            </p>
-            <div
-              className="w-full items-center gap-4 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] mobile:gap-2 mobile:grid-cols-1"
-            >
-              <span
-                className="text-body-bold font-body-bold text-default-font"
-              >
-                Thời gian bắt đầu dự kiến
-              </span>
-              <input
-                className="min-w-[0px] grow shrink-0 basis-0 rounded-md border border-solid border-neutral-border px-3 py-3 text-body font-body text-default-font outline-none placeholder:text-neutral-500"
-                placeholder="Ngày, giờ · Asia/Ho_Chi_Minh"
-                defaultValue=""
-                type="text"
-              />
-            </div>
-            <div
-              className="w-full items-center gap-4 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] mobile:gap-2 mobile:grid-cols-1"
-            >
-              <span
-                className="text-body-bold font-body-bold text-default-font"
-              >
-                Thời gian kết thúc dự kiến
-              </span>
-              <input
-                className="min-w-[0px] grow shrink-0 basis-0 rounded-md border border-solid border-neutral-border px-3 py-3 text-body font-body text-default-font outline-none placeholder:text-neutral-500"
-                placeholder="Ngày, giờ · Asia/Ho_Chi_Minh"
-                defaultValue=""
-                type="text"
-              />
-            </div>
-            <div
-              className="flex w-full flex-col items-start gap-2"
-            >
-              <span
-                className="w-full text-caption-bold font-caption-bold text-default-font"
-              >
-                Chưa lên lịch bảo trì
-              </span>
-              <span
-                className="w-full text-body-bold font-body-bold text-default-font"
-              >
-                Thông báo hiển thị cho người dùng
-              </span>
-              <textarea
-                className="min-h-[100px] w-full rounded-md border border-solid border-neutral-border px-3 py-3 text-body font-body text-default-font outline-none placeholder:text-neutral-500"
-                placeholder="Nhập lý do bảo trì và hướng dẫn liên hệ"
-                defaultValue=""
-              />
-              <p
-                className="w-full text-caption font-caption text-subtext-color"
-              >
-                Cần xác nhận riêng trước khi kích hoạt. Các lịch đã xác nhận và
-                giao dịch đang xử lý phải được bảo toàn.
-              </p>
-              <SubframeCore.Popover.Root>
-                <SubframeCore.Popover.Trigger asChild={true}>
-                  <Button
-                    variant="secondary"
-                    onClick={() => {}}
-                  >
-                    Xác nhận kích hoạt lịch bảo trì
-                  </Button>
-                </SubframeCore.Popover.Trigger>
-                <SubframeCore.Popover.Portal>
-                  <SubframeCore.Popover.Content
-                    side="top"
-                    align="start"
-                    sideOffset={8}
-                    asChild={true}
-                  >
-                    <div
-                      className="flex flex-col items-start gap-3 rounded-lg border border-solid border-neutral-border bg-white px-4 py-4 shadow-lg w-[320px] flex-none shrink"
-                    >
-                      <h3
-                        className="w-full text-heading-3 font-heading-3 text-default-font"
-                      >
-                        Xác nhận kích hoạt bảo trì
-                      </h3>
-                      <p
-                        className="w-full text-caption font-caption text-neutral-700"
-                      >
-                        Thông báo bảo trì sẽ hiển thị theo khung giờ đã nhập.
-                        Không tự hủy đội hoặc lượt đặt đã xác nhận.
-                      </p>
-                      <input
-                        className="w-full rounded-md border border-solid border-neutral-300 px-2 py-2 text-body font-body text-default-font outline-none placeholder:text-[#a3a3a3]"
-                        placeholder="Ghi chú xác nhận bảo trì"
-                        defaultValue="Đã kiểm tra khung giờ và nội dung thông báo"
-                        type="text"
-                      />
-                      <Button
-                        className="h-10 w-full flex-none"
-                        onClick={() => {}}
-                      >
-                        Kích hoạt lịch bảo trì
-                      </Button>
-                    </div>
-                  </SubframeCore.Popover.Content>
-                </SubframeCore.Popover.Portal>
-              </SubframeCore.Popover.Root>
-            </div>
-          </section>
-          <section
-            className="flex w-full flex-col items-start gap-4 rounded-lg border border-solid border-neutral-border bg-white px-5 py-5"
-          >
-            <h2
-              className="w-full text-heading-3 font-heading-3 text-default-font"
-            >
-              Quy tắc đặt sân &amp; đội
-            </h2>
-            <p
-              className="w-full text-caption font-caption text-subtext-color"
-            >
-              Các thời hạn dưới đây chưa được chốt. Để trống nghĩa là chưa cấu
-              hình, không phải giá trị bằng 0.
-            </p>
-            <div
-              className="w-full items-center gap-4 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] mobile:gap-2 mobile:grid-cols-1"
-            >
-              <span
-                className="text-body-bold font-body-bold text-default-font"
-              >
-                Thời hạn thanh toán (phút)
-              </span>
-              <input
-                className="min-w-[0px] grow shrink-0 basis-0 rounded-md border border-solid border-neutral-border px-3 py-3 text-body font-body text-default-font outline-none placeholder:text-neutral-500"
-                placeholder="Chưa cấu hình"
-                defaultValue=""
-                type="number"
-              />
-            </div>
-            <div
-              className="w-full items-center gap-4 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] mobile:gap-2 mobile:grid-cols-1"
-            >
-              <span
-                className="text-body-bold font-body-bold text-default-font"
-              >
-                Hạn rút lui trước giờ đội (giờ)
-              </span>
-              <input
-                className="min-w-[0px] grow shrink-0 basis-0 rounded-md border border-solid border-neutral-border px-3 py-3 text-body font-body text-default-font outline-none placeholder:text-neutral-500"
-                placeholder="Chưa cấu hình"
-                defaultValue=""
-                type="number"
-              />
-            </div>
-            <div
-              className="w-full items-center gap-4 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] mobile:gap-2 mobile:grid-cols-1"
-            >
-              <span
-                className="text-body-bold font-body-bold text-default-font"
-              >
-                Hạn hủy đặt sân trước giờ bắt đầu (giờ)
-              </span>
-              <input
-                className="min-w-[0px] grow shrink-0 basis-0 rounded-md border border-solid border-neutral-border px-3 py-3 text-body font-body text-default-font outline-none placeholder:text-neutral-500"
-                placeholder="Chưa cấu hình"
-                defaultValue=""
-                type="number"
-              />
-            </div>
-            <div
-              className="flex w-full flex-col items-start gap-2"
-            >
-              <span
-                className="w-full text-body-bold font-body-bold text-default-font"
-              >
-                Chính sách hủy đội &amp; hoàn tiền
-              </span>
-              <textarea
-                className="min-h-[100px] w-full rounded-md border border-solid border-neutral-border px-3 py-3 text-body font-body text-default-font outline-none placeholder:text-neutral-500"
-                placeholder="Nhập điều kiện, thời hạn, cách tính và các ngoại lệ đã được phê duyệt"
-                defaultValue=""
-              />
-              <p
-                className="w-full text-caption font-caption text-subtext-color"
-              >
-                Hoàn tiền theo từng khoản thực đóng. Không ghi nhận thành công
-                trước xác nhận của đối tác thanh toán; không áp dụng ngược chính
-                sách mới cho giao dịch cũ.
-              </p>
-            </div>
-          </section>
-          <div
-            className="flex w-full flex-col items-start gap-3 rounded-lg border border-solid border-neutral-border bg-white px-5 py-5"
-          >
-            <h2
-              className="text-heading-3 font-heading-3 text-default-font"
-            >
-              Lưu thay đổi
-            </h2>
-            <p
-              className="text-caption font-caption text-subtext-color"
-            >
-              Lưu bản nháp không thay đổi hoạt động hệ thống. Bảo trì và chính
-              sách mới cần kiểm tra hợp lệ, ngày hiệu lực và xác nhận trước khi
-              áp dụng.
-            </p>
-            <div
-              className="flex w-full flex-wrap items-center gap-3"
-            >
-              <SubframeCore.Popover.Root>
-                <SubframeCore.Popover.Trigger asChild={true}>
-                  <Button
-                    variant="secondary"
-                    onClick={() => {}}
-                  >
-                    Lưu bản nháp
-                  </Button>
-                </SubframeCore.Popover.Trigger>
-                <SubframeCore.Popover.Portal>
-                  <SubframeCore.Popover.Content
-                    side="top"
-                    align="start"
-                    sideOffset={8}
-                    asChild={true}
-                  >
-                    <div
-                      className="flex w-72 flex-none flex-col items-start gap-2 rounded-lg border border-solid border-neutral-border bg-white px-4 py-4 shadow-lg"
-                    >
-                      <span
-                        className="w-full text-body-bold font-body-bold text-default-font"
-                      >
-                        Bản nháp đã ghi nhận · Minh họa
-                      </span>
-                      <p
-                        className="w-full text-caption font-caption text-subtext-color"
-                      >
-                        Đây là phản hồi trong prototype. Chưa lưu dữ liệu hoặc
-                        áp dụng cấu hình thật.
-                      </p>
-                    </div>
-                  </SubframeCore.Popover.Content>
-                </SubframeCore.Popover.Portal>
-              </SubframeCore.Popover.Root>
-              <SubframeCore.Popover.Root>
-                <SubframeCore.Popover.Trigger asChild={true}>
-                  <Button
-                    onClick={() => {}}
-                  >
-                    Xác nhận &amp; áp dụng cấu hình
-                  </Button>
-                </SubframeCore.Popover.Trigger>
-                <SubframeCore.Popover.Portal>
-                  <SubframeCore.Popover.Content
-                    side="top"
-                    align="start"
-                    sideOffset={8}
-                    asChild={true}
-                  >
-                    <div
-                      className="flex flex-col items-start gap-3 rounded-lg border border-solid border-neutral-border bg-white px-4 py-4 shadow-lg w-[320px] flex-none shrink"
-                    >
-                      <h3
-                        className="w-full text-heading-3 font-heading-3 text-default-font"
-                      >
-                        Xác nhận áp dụng cấu hình
-                      </h3>
-                      <p
-                        className="w-full text-caption font-caption text-neutral-700"
-                      >
-                        Kiểm tra thời hạn thanh toán, hạn rút lui và chính sách
-                        hoàn tiền trước khi áp dụng. Không áp dụng ngược cho
-                        giao dịch cũ.
-                      </p>
-                      <input
-                        className="w-full rounded-md border border-solid border-neutral-300 px-2 py-2 text-body font-body text-default-font outline-none placeholder:text-[#a3a3a3]"
-                        placeholder="Ghi chú xác nhận áp dụng"
-                        defaultValue="Đã kiểm tra thông số và ngày hiệu lực"
-                        type="text"
-                      />
-                      <Button
-                        className="h-10 w-full flex-none"
-                        onClick={() => {}}
-                      >
-                        Xác nhận áp dụng
-                      </Button>
-                    </div>
-                  </SubframeCore.Popover.Content>
-                </SubframeCore.Popover.Portal>
-              </SubframeCore.Popover.Root>
-            </div>
-          </div>
-        </section>
-      </main>
-    </div>
-  );
+function toVietnamLocal(iso: string | null): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Date(date.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 16);
 }
 
-export default AdminSystemSettings;
+function fromVietnamLocal(value: string): string | null {
+  if (!value) return null;
+  const date = new Date(`${value}:00+07:00`);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function toNumberOrNull(value: string): number | null {
+  if (value.trim() === "") return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function set<K extends keyof PlatformSettingsValues>(
+  form: PlatformSettingsValues,
+  key: K,
+  value: PlatformSettingsValues[K],
+): PlatformSettingsValues {
+  return { ...form, [key]: value };
+}
+
+export default function AdminSystemSettings() {
+  const [settings, setSettings] = useState<AdminSettings | null>(null);
+  const [form, setForm] = useState<PlatformSettingsValues | null>(null);
+  const [applyNote, setApplyNote] = useState("");
+  const [maintenanceNote, setMaintenanceNote] = useState("");
+  const [busy, setBusy] = useState<"" | "draft" | "apply" | "maintenance">("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
+  const [loadedKey, setLoadedKey] = useState(-1);
+  const loading = loadedKey !== reloadKey;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getAdminSettings(controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setSettings(result);
+        setForm(result.draft ?? result.values);
+        setError("");
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        setError(cause instanceof Error ? cause.message : "Không thể tải cài đặt hệ thống.");
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoadedKey(reloadKey); });
+    return () => controller.abort();
+  }, [reloadKey]);
+
+  async function saveDraft() {
+    if (!form || busy) return;
+    setBusy("draft");
+    setError("");
+    setNotice("");
+    try {
+      const result = await updateAdminSettings("SAVE_DRAFT", form);
+      setSettings(result);
+      setForm(result.draft ?? result.values);
+      setNotice("Đã lưu bản nháp. Cấu hình đang áp dụng chưa thay đổi.");
+    } catch (cause: unknown) {
+      setError(cause instanceof Error ? cause.message : "Không thể lưu bản nháp.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function applySettings() {
+    if (!form || busy) return;
+    const note = applyNote.trim();
+    if (!note) {
+      setError("Vui lòng nhập ghi chú xác nhận trước khi áp dụng cấu hình.");
+      return;
+    }
+    setBusy("apply");
+    setError("");
+    setNotice("");
+    try {
+      const result = await updateAdminSettings("APPLY", form, note);
+      setSettings(result);
+      setForm(result.values);
+      setApplyNote("");
+      setNotice("Đã xác nhận và áp dụng cấu hình. Chính sách mới không áp dụng ngược cho giao dịch cũ.");
+    } catch (cause: unknown) {
+      setError(cause instanceof Error ? cause.message : "Không thể áp dụng cấu hình.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function activateMaintenance() {
+    if (!form || busy) return;
+    const note = maintenanceNote.trim();
+    if (!form.maintenanceStartAt || !form.maintenanceEndAt) {
+      setError("Vui lòng nhập thời gian bắt đầu và kết thúc bảo trì.");
+      return;
+    }
+    if (!form.maintenanceMessage.trim()) {
+      setError("Vui lòng nhập thông báo bảo trì.");
+      return;
+    }
+    if (!note) {
+      setError("Vui lòng nhập ghi chú xác nhận bảo trì.");
+      return;
+    }
+    setBusy("maintenance");
+    setError("");
+    setNotice("");
+    try {
+      const result = await activateAdminMaintenance({
+        startAt: form.maintenanceStartAt,
+        endAt: form.maintenanceEndAt,
+        message: form.maintenanceMessage.trim(),
+        note,
+      });
+      setSettings(result);
+      setForm(result.values);
+      setMaintenanceNote("");
+      setNotice("Đã kích hoạt lịch bảo trì. Hệ thống không tự hủy đội hoặc lượt đặt đã xác nhận.");
+    } catch (cause: unknown) {
+      setError(cause instanceof Error ? cause.message : "Không thể kích hoạt bảo trì.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  return (
+    <AdminLayout title="Cài đặt hệ thống" description="Thông tin chung, bảo trì và chính sách vận hành SportSync. Thay đổi chỉ áp dụng sau khi được xác nhận.">
+      <AdminFeedback error={error} notice={notice} onRetry={() => { setError(""); setReloadKey((key) => key + 1); }} />
+      {loading ? (
+        <AdminLoading>Đang tải cài đặt hệ thống...</AdminLoading>
+      ) : !form || !settings ? (
+        error ? null : <AdminLoading>Chưa có cấu hình hệ thống.</AdminLoading>
+      ) : (
+        <>
+          {settings.draft && (
+            <p className="w-full rounded-xl border border-warning-100 bg-warning-50 px-4 py-3 text-xs font-medium leading-relaxed text-warning-800">
+              Đang hiển thị bản nháp chưa áp dụng. Lưu bản nháp hoặc xác nhận áp dụng để thay đổi cấu hình đang chạy.
+            </p>
+          )}
+          <section className="flex w-full max-w-[960px] flex-col gap-5">
+            <div className={cardClass}>
+              <h2 className="text-heading-3 font-heading-3 text-default-font">Thông tin chung</h2>
+              <p className="text-caption text-subtext-color">Thông tin hiển thị trên website và kênh hỗ trợ người dùng.</p>
+              <label className="grid w-full grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-4 mobile:grid-cols-1">
+                <span className="text-body-bold text-default-font">Tên hệ thống</span>
+                <input className={inputClass} type="text" maxLength={120} value={form.systemName} onChange={(event) => setForm(set(form, "systemName", event.target.value))} placeholder="Tên hiển thị" />
+              </label>
+              <label className="grid w-full grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-4 mobile:grid-cols-1">
+                <span className="text-body-bold text-default-font">Email hỗ trợ</span>
+                <input className={inputClass} type="email" maxLength={255} value={form.supportEmail} onChange={(event) => setForm(set(form, "supportEmail", event.target.value))} placeholder="Nhập email hỗ trợ" />
+              </label>
+              <label className="grid w-full grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-4 mobile:grid-cols-1">
+                <span className="text-body-bold text-default-font">Số điện thoại hỗ trợ</span>
+                <input className={inputClass} type="tel" maxLength={30} value={form.supportPhone} onChange={(event) => setForm(set(form, "supportPhone", event.target.value))} placeholder="Nhập số điện thoại hỗ trợ" />
+              </label>
+              <p className="text-caption text-subtext-color">Phạm vi: Đà Nẵng · Múi giờ: Asia/Ho_Chi_Minh · Bóng đá, Cầu lông, Pickleball.</p>
+            </div>
+
+            <div className={cardClass}>
+              <h2 className="text-heading-3 font-heading-3 text-default-font">Bảo trì hệ thống</h2>
+              <p className="text-caption text-subtext-color">Lập nội dung và thời gian thông báo trước khi bảo trì. Không tự hủy đội hoặc lượt đặt đã xác nhận.</p>
+              <label className="grid w-full grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-4 mobile:grid-cols-1">
+                <span className="text-body-bold text-default-font">Thời gian bắt đầu dự kiến</span>
+                <input className={inputClass} type="datetime-local" value={toVietnamLocal(form.maintenanceStartAt)} onChange={(event) => setForm(set(form, "maintenanceStartAt", fromVietnamLocal(event.target.value)))} />
+              </label>
+              <label className="grid w-full grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-4 mobile:grid-cols-1">
+                <span className="text-body-bold text-default-font">Thời gian kết thúc dự kiến</span>
+                <input className={inputClass} type="datetime-local" value={toVietnamLocal(form.maintenanceEndAt)} onChange={(event) => setForm(set(form, "maintenanceEndAt", fromVietnamLocal(event.target.value)))} />
+              </label>
+              <span className={`text-caption-bold ${settings.maintenanceActive ? "text-warning-800" : "text-default-font"}`}>
+                {settings.maintenanceActive ? "Đã lên lịch bảo trì" : "Chưa lên lịch bảo trì"}
+                {form.maintenanceStartAt && form.maintenanceEndAt ? ` · ${formatVietnamDateTime(form.maintenanceStartAt)} – ${formatVietnamDateTime(form.maintenanceEndAt)}` : ""}
+              </span>
+              <label className="flex w-full flex-col gap-2">
+                <span className="text-body-bold text-default-font">Thông báo hiển thị cho người dùng</span>
+                <textarea className={`${inputClass} min-h-[100px]`} maxLength={2000} value={form.maintenanceMessage} onChange={(event) => setForm(set(form, "maintenanceMessage", event.target.value))} placeholder="Nhập lý do bảo trì và hướng dẫn liên hệ" />
+              </label>
+              <p className="text-caption text-subtext-color">Cần xác nhận riêng trước khi kích hoạt. Các lịch đã xác nhận và giao dịch đang xử lý phải được bảo toàn.</p>
+              <input className={smallInputClass} maxLength={500} value={maintenanceNote} onChange={(event) => setMaintenanceNote(event.target.value)} placeholder="Ghi chú xác nhận bảo trì" />
+              <div>
+                <button type="button" disabled={!!busy} className="rounded-lg border border-neutral-200 bg-white px-4 py-2.5 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-50 disabled:opacity-50" onClick={() => void activateMaintenance()}>
+                  {busy === "maintenance" ? "Đang xử lý..." : "Xác nhận kích hoạt lịch bảo trì"}
+                </button>
+              </div>
+            </div>
+
+            <div className={cardClass}>
+              <h2 className="text-heading-3 font-heading-3 text-default-font">Quy tắc đặt sân &amp; đội</h2>
+              <p className="text-caption text-subtext-color">Để trống nghĩa là chưa cấu hình, không phải giá trị bằng 0.</p>
+              <label className="grid w-full grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-4 mobile:grid-cols-1">
+                <span className="text-body-bold text-default-font">Thời hạn thanh toán (phút)</span>
+                <input className={inputClass} type="number" min={1} max={1440} value={form.paymentTimeoutMinutes ?? ""} onChange={(event) => setForm(set(form, "paymentTimeoutMinutes", toNumberOrNull(event.target.value)))} placeholder="Chưa cấu hình" />
+              </label>
+              <label className="grid w-full grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-4 mobile:grid-cols-1">
+                <span className="text-body-bold text-default-font">Hạn rút lui trước giờ đội (giờ)</span>
+                <input className={inputClass} type="number" min={0} max={720} value={form.withdrawalCutoffHours ?? ""} onChange={(event) => setForm(set(form, "withdrawalCutoffHours", toNumberOrNull(event.target.value)))} placeholder="Chưa cấu hình" />
+              </label>
+              <label className="grid w-full grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-4 mobile:grid-cols-1">
+                <span className="text-body-bold text-default-font">Hạn hủy đặt sân trước giờ bắt đầu (giờ)</span>
+                <input className={inputClass} type="number" min={0} max={720} value={form.bookingCancelCutoffHours ?? ""} onChange={(event) => setForm(set(form, "bookingCancelCutoffHours", toNumberOrNull(event.target.value)))} placeholder="Chưa cấu hình" />
+              </label>
+              <label className="flex w-full flex-col gap-2">
+                <span className="text-body-bold text-default-font">Chính sách hủy đội &amp; hoàn tiền</span>
+                <textarea className={`${inputClass} min-h-[100px]`} maxLength={5000} value={form.cancellationPolicy} onChange={(event) => setForm(set(form, "cancellationPolicy", event.target.value))} placeholder="Nhập điều kiện, thời hạn, cách tính và các ngoại lệ đã được phê duyệt" />
+              </label>
+              <p className="text-caption text-subtext-color">Hoàn tiền theo từng khoản thực đóng. Không ghi nhận thành công trước xác nhận của đối tác thanh toán; không áp dụng ngược chính sách mới cho giao dịch cũ.</p>
+            </div>
+
+            <div className={cardClass}>
+              <h2 className="text-heading-3 font-heading-3 text-default-font">Lưu thay đổi</h2>
+              <p className="text-caption text-subtext-color">Lưu bản nháp không thay đổi hoạt động hệ thống. Bảo trì và chính sách mới cần kiểm tra hợp lệ, ngày hiệu lực và xác nhận trước khi áp dụng.</p>
+              {settings.lastAppliedAt && (
+                <p className="text-caption text-neutral-600">
+                  Áp dụng gần nhất: {formatVietnamDateTime(settings.lastAppliedAt)}{settings.lastApplyNote ? ` · ${settings.lastApplyNote}` : ""}
+                </p>
+              )}
+              <input className={smallInputClass} maxLength={500} value={applyNote} onChange={(event) => setApplyNote(event.target.value)} placeholder="Ghi chú xác nhận áp dụng" />
+              <div className="flex flex-wrap gap-3">
+                <button type="button" disabled={!!busy} className="rounded-lg border border-neutral-200 bg-white px-4 py-2.5 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-50 disabled:opacity-50" onClick={() => void saveDraft()}>
+                  {busy === "draft" ? "Đang lưu..." : "Lưu bản nháp"}
+                </button>
+                <button type="button" disabled={!!busy} className="rounded-lg bg-brand-600 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-50" onClick={() => void applySettings()}>
+                  {busy === "apply" ? "Đang xử lý..." : "Xác nhận & áp dụng cấu hình"}
+                </button>
+              </div>
+            </div>
+          </section>
+        </>
+      )}
+    </AdminLayout>
+  );
+}

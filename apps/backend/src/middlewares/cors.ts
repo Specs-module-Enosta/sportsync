@@ -16,7 +16,7 @@ export const corsMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
   c.res.headers.append("Vary", "Origin");
   if (allowed && origin) {
     c.res.headers.set("Access-Control-Allow-Origin", origin);
-    c.res.headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, OPTIONS");
+    c.res.headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
     c.res.headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
     c.res.headers.set("Access-Control-Max-Age", "86400");
     c.res.headers.set("Access-Control-Allow-Credentials", "true");

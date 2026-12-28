@@ -14,6 +14,7 @@ import {
   updateOwnerProfileSchema,
   updateVenueSchema,
 } from "../dist/modules/courts/courts.schema.js";
+import { areMatchFormatsValid } from "../dist/modules/courts/match-formats.js";
 
 const ENV = { AUTH_SECRET: "a".repeat(32) };
 const SAMPLE_UUID = "00000000-0000-4000-8000-000000000001";
@@ -39,9 +40,11 @@ const protectedEndpoints = [
   ["GET", "/courts/sports"],
   ["GET", "/courts/venues"],
   ["PATCH", `/courts/venues/${SAMPLE_UUID}`],
+  ["DELETE", `/courts/venues/${SAMPLE_UUID}`],
   ["GET", "/courts/owner"],
   ["POST", "/courts"],
   ["PATCH", `/courts/${SAMPLE_UUID}`],
+  ["DELETE", `/courts/${SAMPLE_UUID}`],
   ["GET", `/courts/${SAMPLE_UUID}/schedule`],
   ["PUT", `/courts/${SAMPLE_UUID}/schedule`],
   ["PATCH", `/courts/${SAMPLE_UUID}/pricing`],
@@ -86,9 +89,25 @@ test("Courts & venues Zod schemas validate payloads accurately", () => {
       sportId: 1,
       name: "Cầu lông 1",
       surfaceType: "Thảm PVC",
+      matchFormats: ["1v1", "2v2"],
     }).success,
     true,
   );
+  assert.equal(createCourtSchema.safeParse({
+    venueId: SAMPLE_UUID, sportId: 1, name: "Cầu lông 1", matchFormats: ["1v1", "1v1"],
+  }).success, false);
+  assert.equal(createCourtSchema.safeParse({
+    venueId: SAMPLE_UUID, sportId: 1, name: "Cầu lông 1", matchFormats: ["3v3"],
+  }).success, false);
+  assert.equal(createCourtSchema.safeParse({
+    venueId: SAMPLE_UUID, sportId: 1, name: "Cầu lông 1", matchFormats: [],
+  }).success, false);
+  assert.equal(areMatchFormatsValid("BADMINTON", ["1v1", "2v2"]), true);
+  assert.equal(areMatchFormatsValid("PICKLEBALL", ["5v5"]), false);
+  assert.equal(areMatchFormatsValid("FOOTBALL", ["5v5", "7v7", "11v11"]), true);
+  assert.equal(areMatchFormatsValid("FOOTBALL", ["2v2"]), false);
+  assert.equal(areMatchFormatsValid("UNKNOWN", ["1v1"]), false);
+  assert.equal(updateCourtSchema.safeParse({ matchFormats: ["5v5"] }).success, true);
   assert.equal(updateCourtSchema.safeParse({}).success, false);
   assert.equal(updateCourtSchema.safeParse({ status: "MAINTENANCE" }).success, true);
   assert.equal(updateCourtSchema.safeParse({ status: "UNKNOWN" }).success, false);

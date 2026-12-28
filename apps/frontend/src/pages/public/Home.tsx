@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Badge } from "@/ui/components/Badge";
 import { BrandLogo } from "@/ui/components/BrandLogo";
@@ -8,14 +8,55 @@ import { Button } from "@/ui/components/Button";
 import { AppHeader } from "@/ui/components/AppHeader";
 import { SportCard } from "@/ui/components/SportCard";
 import { VenueCard } from "@/ui/components/VenueCard";
+import { formatVnd } from "@/lib/courts-api";
+import {
+  getPublicVenues,
+  todayVietnamVenueDate,
+  type PublicVenue,
+} from "@/lib/public-venues-api";
+import { sportVariant } from "@/lib/guest-format";
+
+function explorePath(filters: { search?: string; sport?: string }): string {
+  const params = new URLSearchParams();
+  if (filters.search) params.set("search", filters.search);
+  if (filters.sport) params.set("sport", filters.sport);
+  const query = params.toString();
+  return `/kham-pha-doi-khach${query ? `?${query}` : ""}`;
+}
 
 function HomePage() {
   const navigate = useNavigate();
-  const [searchQuery, setSearchQuery] = React.useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [today] = useState(todayVietnamVenueDate);
+  const [venues, setVenues] = useState<PublicVenue[]>([]);
+  const [loadedKey, setLoadedKey] = useState("");
+  const [reload, setReload] = useState(0);
+  const [error, setError] = useState("");
+  const requestKey = `${today}|${reload}`;
+  const loading = loadedKey !== requestKey;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getPublicVenues({ date: today }, controller.signal)
+      .then((items) => {
+        if (controller.signal.aborted) return;
+        setVenues(items);
+        setError("");
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        setVenues([]);
+        setError(cause instanceof Error ? cause.message : "Không thể tải sân đối tác.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadedKey(requestKey);
+      });
+    return () => controller.abort();
+  }, [today, reload, requestKey]);
 
   const handleSearch = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    navigate("/kham-pha-doi-khach");
+    navigate(explorePath({ search: searchQuery.trim() }));
   };
 
   return (
@@ -110,21 +151,21 @@ function HomePage() {
                 image="https://images.unsplash.com/photo-1626224583764-f87db24ac4ea?w=1200&q=80&auto=format&fit=crop"
                 name="Cầu lông"
                 stats="Đánh đơn, đánh đôi · Sân trong nhà"
-                onClick={() => navigate("/kham-pha-doi-khach")}
+                onClick={() => navigate(explorePath({ sport: "BADMINTON" }))}
               />
               <SportCard
                 className="h-52"
                 image="https://images.unsplash.com/photo-1693142518820-78d7a05f1546?w=1200&q=80&auto=format&fit=crop"
                 name="Pickleball"
                 stats="Giao lưu cuối tuần · Mọi trình độ"
-                onClick={() => navigate("/kham-pha-doi-khach")}
+                onClick={() => navigate(explorePath({ sport: "PICKLEBALL" }))}
               />
               <SportCard
                 className="h-52"
                 image="https://images.unsplash.com/photo-1529900748604-07564a03e7a6?w=1200&q=80&auto=format&fit=crop"
                 name="Bóng đá"
                 stats="Sân 5, sân 7, sân 11 · Cỏ nhân tạo"
-                onClick={() => navigate("/kham-pha-doi-khach")}
+                onClick={() => navigate(explorePath({ sport: "FOOTBALL" }))}
               />
             </div>
           </section>
@@ -144,40 +185,45 @@ function HomePage() {
                 Xem sân đối tác
               </Button>
             </div>
-            <div className="grid w-full grid-cols-2 items-stretch gap-6 mobile:grid-cols-1">
-              <VenueCard
-                image="https://images.unsplash.com/photo-1626224583764-f87db24ac4ea?w=1200&q=80&auto=format&fit=crop"
-                name="Sân Cầu lông Tiên Sơn"
-                location="Hòa Cường Nam, Hải Châu, Đà Nẵng"
-                rating="4,8"
-                reviews="6 sân con"
-                price="120.000đ"
-                distance=""
-                availability="Xem lịch trống"
-                status="open"
-                sports={<Badge variant="badminton">Cầu lông</Badge>}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  navigate("/chi-tiet-san-khach");
-                }}
-              />
-              <VenueCard
-                image="https://images.unsplash.com/photo-1529900748604-07564a03e7a6?w=1200&q=80&auto=format&fit=crop"
-                name="Sân bóng đá Tuyên Sơn"
-                location="Hòa Cường Nam, Hải Châu, Đà Nẵng"
-                rating="4,7"
-                reviews="1 sân 11 · 3 sân 7"
-                price="450.000đ"
-                distance=""
-                availability="Xem lịch trống"
-                status="open"
-                sports={<Badge variant="football">Bóng đá</Badge>}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  navigate("/chi-tiet-san-khach");
-                }}
-              />
-            </div>
+            {loading ? (
+              <p role="status" className="w-full rounded-xl border border-neutral-border bg-white p-6 text-body text-neutral-600">
+                Đang tải sân đối tác đang mở hôm nay...
+              </p>
+            ) : error ? (
+              <div role="alert" className="flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-error-200 bg-white p-6 text-body text-error-700">
+                <span>{error}</span>
+                <button type="button" className="underline focus-visible:outline-2" onClick={() => setReload((value) => value + 1)}>
+                  Thử lại
+                </button>
+              </div>
+            ) : venues.length === 0 ? (
+              <p role="status" className="w-full rounded-xl border border-neutral-border bg-white p-6 text-body text-neutral-600">
+                Hôm nay chưa có sân đối tác nào có khung giờ trống. Hãy xem tất cả sân đối tác.
+              </p>
+            ) : (
+              <div className="grid w-full grid-cols-2 items-stretch gap-6 mobile:grid-cols-1">
+                {venues.slice(0, 2).map((venue) => (
+                  <VenueCard
+                    key={venue.id}
+                    name={venue.name}
+                    location={`${venue.address}, ${venue.areaName}, ${venue.city}`}
+                    reviews={`${venue.courtCount} sân`}
+                    price={formatVnd(venue.minPrice)}
+                    priceUnit="/ khung giờ"
+                    distance=""
+                    availability={`${venue.availableSlotCount} khung giờ trống`}
+                    status={venue.availableSlotCount <= 2 ? "limited" : "open"}
+                    sports={venue.sports.map((sport) => (
+                      <Badge key={sport.code} variant={sportVariant(sport.code)}>{sport.name}</Badge>
+                    ))}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      navigate(`/chi-tiet-san-khach?id=${encodeURIComponent(venue.id)}&date=${today}`);
+                    }}
+                  />
+                ))}
+              </div>
+            )}
           </section>
 
           <section className="grid w-full grid-cols-2 items-stretch gap-6 mobile:grid-cols-1">

@@ -1,32 +1,14 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { AdminNotificationMenu } from "@/ui/components/AdminNotificationMenu";
-import { BrandLogo } from "@/ui/components/BrandLogo";
-import { Button } from "@/ui/components/Button";
 import { decideAdminVenue, getPendingAdminVenues, type AdminVenue } from "@/lib/courts-api";
+import AdminLayout from "./AdminLayout";
+import { AdminEmpty, AdminFeedback, AdminLoading, inputClass } from "./AdminUi";
 
-const NAV_ITEMS = [
-  { label: "Tổng quan", path: "/quan-tri/tong-quan" },
-  { label: "Người chơi", path: "/quan-tri/nguoi-choi" },
-  { label: "Đội", path: "/quan-tri/doi" },
-  { label: "Giao dịch & hoàn tiền", path: "/quan-tri/giao-dich-hoan-tien" },
-  { label: "Sân đối tác", path: "/quan-tri/san-doi-tac" },
-  { label: "Đối soát doanh thu", path: "/quan-tri/doi-soat-doanh-thu" },
-];
-
-const SAFETY_ITEMS = [
-  { label: "Trust Score", path: "/quan-tri/trust-score" },
-  { label: "Đánh giá", path: "/quan-tri/danh-gia" },
-  { label: "Báo cáo vi phạm", path: "/quan-tri/bao-cao-vi-pham" },
-];
-
-const SYSTEM_ITEMS = [
-  { label: "Thông báo", path: "/quan-tri/thong-bao" },
-  { label: "Cài đặt hệ thống", path: "/quan-tri/cai-dat-he-thong" },
-];
+function formatDate(value?: string | null) {
+  if (!value) return "";
+  return new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium" }).format(new Date(value));
+}
 
 export default function AdminPartnerApproval() {
-  const navigate = useNavigate();
   const [venues, setVenues] = useState<AdminVenue[]>([]);
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
@@ -66,80 +48,72 @@ export default function AdminPartnerApproval() {
     }
   }
 
-  const navClass = "flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 text-left text-body font-body text-default-font hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-brand-600 mobile:w-auto mobile:flex-none";
-
   return (
-    <div className="flex h-full min-h-screen w-full items-stretch gap-2 bg-page-background mobile:flex-col">
-      <aside className="flex w-64 flex-none flex-col items-start gap-6 border-r border-solid border-neutral-border bg-default-background px-4 py-5 mobile:w-full mobile:flex-none mobile:flex-row mobile:items-center mobile:gap-3 mobile:overflow-x-auto mobile:border-r-0 mobile:border-b mobile:py-3">
-        <div className="flex w-full items-center px-2 mobile:hidden">
-          <BrandLogo badge="Quản trị" onClick={() => navigate("/quan-tri/tong-quan")} />
-        </div>
-        <nav aria-label="Điều hướng quản trị" className="flex w-full flex-1 flex-col items-start gap-1 mobile:flex-none mobile:flex-row mobile:items-center mobile:overflow-x-auto mobile:whitespace-nowrap">
-          <span className="w-full px-3 pb-2 text-caption-bold font-caption-bold text-subtext-color mobile:hidden">Vận hành</span>
-          {NAV_ITEMS.map((item) => (
-            <button key={item.path} type="button" className={navClass} onClick={() => navigate(item.path)}>{item.label}</button>
-          ))}
-          <span className="w-full px-3 pb-2 pt-5 text-caption-bold font-caption-bold text-subtext-color mobile:hidden">An toàn &amp; kiểm duyệt</span>
-          {SAFETY_ITEMS.map((item) => (
-            <button key={item.path} type="button" className={navClass} onClick={() => navigate(item.path)}>{item.label}</button>
-          ))}
-          <span aria-current="page" className="flex min-h-[36px] w-full items-center rounded-md bg-brand-50 px-3 py-1.5 text-left text-body-bold font-body-bold text-brand-700 mobile:w-auto mobile:flex-none">Duyệt hồ sơ đối tác</span>
-          <span className="w-full px-3 pb-2 pt-5 text-caption-bold font-caption-bold text-subtext-color mobile:hidden">Hệ thống</span>
-          {SYSTEM_ITEMS.map((item) => (
-            <button key={item.path} type="button" className={navClass} onClick={() => navigate(item.path)}>{item.label}</button>
-          ))}
-          <button type="button" className="mt-auto flex min-h-[40px] w-full items-center border-t border-neutral-border px-3 py-3 text-left text-body font-body text-error-700 hover:bg-error-50 focus-visible:outline-2 focus-visible:outline-error-700 mobile:mt-0 mobile:w-auto mobile:flex-none mobile:border-l mobile:border-t-0" onClick={() => navigate("/")}>Đăng xuất</button>
-        </nav>
-      </aside>
+    <AdminLayout
+      title="Duyệt hồ sơ đối tác"
+      description="Kiểm tra cụm sân đăng ký trước khi cho phép hoạt động. Lý do từ chối và người duyệt được lưu trong nhật ký."
+    >
+      <AdminFeedback error={error} notice={notice} onRetry={() => { setError(""); setLoading(true); setReloadKey((key) => key + 1); }} />
 
-      <main className="flex min-w-0 grow flex-col items-start gap-5 px-8 py-7 mobile:w-full mobile:flex-none mobile:px-4">
-        <div className="flex w-full justify-end">
-          <AdminNotificationMenu />
+      {loading ? (
+        <AdminLoading>Đang tải hồ sơ...</AdminLoading>
+      ) : venues.length === 0 ? (
+        <AdminEmpty>Không có cụm sân nào chờ duyệt.</AdminEmpty>
+      ) : (
+        <div className="flex w-full flex-col gap-4">
+          {venues.map((venue) => (
+            <article key={venue.id} className="flex w-full flex-col gap-5 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <span className="inline-flex rounded-full bg-warning-50 px-2.5 py-1 text-[11px] font-semibold text-warning-800">
+                    Chờ duyệt{venue.createdAt ? ` · ${formatDate(venue.createdAt)}` : ""}
+                  </span>
+                  <h2 className="mt-2 text-lg font-bold text-neutral-900">{venue.name}</h2>
+                  <p className="mt-1 text-sm text-neutral-600">{venue.address} · {venue.areaName}, {venue.city}</p>
+                </div>
+                <div className="rounded-xl bg-neutral-50 px-3.5 py-2.5 text-right">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-neutral-500">Tài khoản đăng ký</p>
+                  <p className="mt-0.5 text-sm font-medium text-neutral-800">{venue.ownerEmail}</p>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-warning-100 bg-warning-50 px-4 py-3 text-xs leading-relaxed text-warning-800">
+                Chỉ xác nhận sau khi đã kiểm tra thực tế địa điểm và quyền khai thác. Hệ thống lưu lý do từ chối và người duyệt; giấy tờ xác minh vẫn chưa được lưu.
+              </div>
+
+              <label className="flex w-full flex-col gap-1.5 text-xs font-semibold text-neutral-700">
+                Ghi chú duyệt / lý do từ chối <span className="font-normal text-neutral-400">(bắt buộc khi từ chối)</span>
+                <input
+                  className={inputClass}
+                  value={reasons[venue.id] ?? ""}
+                  maxLength={500}
+                  placeholder="Nhập ghi chú kiểm tra hoặc lý do từ chối"
+                  onChange={(event) => setReasons((current) => ({ ...current, [venue.id]: event.target.value }))}
+                />
+              </label>
+
+              <div className="flex flex-wrap justify-end gap-2 border-t border-neutral-100 pt-4">
+                <button
+                  type="button"
+                  disabled={!!savingId}
+                  className="rounded-lg border border-error-200 bg-white px-4 py-2.5 text-xs font-semibold text-error-700 transition-colors hover:bg-error-50 disabled:opacity-50"
+                  onClick={() => void decide(venue, "REJECTED")}
+                >
+                  Từ chối hồ sơ
+                </button>
+                <button
+                  type="button"
+                  disabled={!!savingId}
+                  className="rounded-lg bg-brand-600 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-50"
+                  onClick={() => void decide(venue, "APPROVED")}
+                >
+                  {savingId === venue.id ? "Đang xử lý..." : "Phê duyệt cụm sân"}
+                </button>
+              </div>
+            </article>
+          ))}
         </div>
-        <div>
-          <h1 className="w-full text-heading-2 font-heading-2 text-default-font">Duyệt đối tác</h1>
-          <p className="w-full text-body font-body text-neutral-600">Chỉ duyệt cụm sân đăng ký. Chủ sân tự khai báo sân con, giá và lịch trống.</p>
-        </div>
-        {error && (
-          <div role="alert" className="flex w-full flex-wrap items-center justify-between gap-3 rounded-lg border border-error-300 bg-error-50 p-4 text-body-bold text-error-800">
-            <span>{error}</span>
-            <Button variant="secondary" onClick={() => { setError(""); setLoading(true); setReloadKey((key) => key + 1); }}>Thử lại</Button>
-          </div>
-        )}
-        {notice && <p role="status" className="w-full rounded-lg border border-success-300 bg-success-50 p-4 text-body-bold text-success-800">{notice}</p>}
-        {loading ? (
-          <p role="status" className="w-full rounded-lg border border-neutral-border bg-white p-6 text-body text-neutral-600">Đang tải hồ sơ...</p>
-        ) : venues.length === 0 ? (
-          <p role="status" className="w-full rounded-lg border border-neutral-border bg-white p-6 text-body text-neutral-600">Không có cụm sân nào chờ duyệt.</p>
-        ) : venues.map((venue) => (
-          <article key={venue.id} className="flex w-full flex-col gap-4 rounded-lg border border-neutral-border bg-white p-5">
-            <span className="text-caption-bold font-caption-bold text-warning-800">
-              Chờ duyệt{venue.createdAt ? ` · ${new Date(venue.createdAt).toLocaleDateString("vi-VN")}` : ""}
-            </span>
-            <h2 className="text-heading-3 font-heading-3 text-default-font">{venue.name}</h2>
-            <p className="text-body font-body text-default-font">{venue.address} · {venue.areaName}, {venue.city}</p>
-            <p className="text-body font-body text-neutral-600">Tài khoản đăng ký: {venue.ownerEmail}</p>
-            <p className="text-caption font-caption text-neutral-600">
-              Chỉ xác nhận sau khi đã kiểm tra thực tế địa điểm và quyền khai thác. Hệ thống chưa lưu giấy tờ xác minh hoặc lịch sử lý do từ chối.
-            </p>
-            <label className="flex w-full flex-col gap-2 text-body-bold font-body-bold text-default-font">
-              Ghi chú / lý do từ chối (bắt buộc khi từ chối)
-              <input
-                className="rounded-md border border-neutral-300 px-3 py-3 text-body font-body"
-                value={reasons[venue.id] ?? ""}
-                maxLength={500}
-                onChange={(event) => setReasons((current) => ({ ...current, [venue.id]: event.target.value }))}
-              />
-            </label>
-            <div className="flex flex-wrap gap-3">
-              <Button disabled={!!savingId} onClick={() => void decide(venue, "APPROVED")}>
-                {savingId === venue.id ? "Đang xử lý..." : "Phê duyệt cụm sân"}
-              </Button>
-              <Button disabled={!!savingId} variant="secondary" onClick={() => void decide(venue, "REJECTED")}>Từ chối hồ sơ</Button>
-            </div>
-          </article>
-        ))}
-      </main>
-    </div>
+      )}
+    </AdminLayout>
   );
 }

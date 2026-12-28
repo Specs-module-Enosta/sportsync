@@ -1,7 +1,12 @@
 import { z } from "zod";
 
 export const adminVenueQuerySchema = z.strictObject({
-  status: z.enum(["PENDING_REVIEW", "ACTIVE", "INACTIVE"]).default("PENDING_REVIEW"),
+  status: z.enum(["ALL", "PENDING_REVIEW", "ACTIVE", "INACTIVE"]).default("PENDING_REVIEW"),
+  search: z.string().trim().max(100).optional().default(""),
+});
+
+export const venueModerationSchema = z.strictObject({
+  note: z.string().trim().min(1).max(500),
 });
 
 export const venueDecisionSchema = z.strictObject({

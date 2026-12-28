@@ -1,519 +1,189 @@
-"use client";
+import { useEffect, useState, type FormEvent } from "react";
+import {
+  adminReportCategoryLabel,
+  adminStatusLabel,
+  getAdminViolationReports,
+  updateAdminViolationReport,
+  type AdminReport,
+  type AdminReportCounts,
+} from "@/lib/admin-api";
+import { formatVietnamDateTime } from "@/lib/matches-api";
+import AdminLayout from "./AdminLayout";
+import { AdminEmpty, AdminFeedback, AdminLoading, FilterButton, cardClass, inputClass } from "./AdminUi";
 
-import React from "react";
-import { useNavigate } from "react-router-dom";
-import { BrandLogo } from "@/ui/components/BrandLogo";
-import { AdminNotificationMenu } from "@/ui/components/AdminNotificationMenu";
-import { Button } from "@/ui/components/Button";
-import * as SubframeCore from "@subframe/core";
+type StatusFilter = "ALL" | "PENDING" | "UNDER_VERIFICATION" | "CLOSED";
 
-function AdminViolationReports() {
-  const navigate = useNavigate();
+export default function AdminViolationReports() {
+  const [status, setStatus] = useState<StatusFilter>("ALL");
+  const [searchText, setSearchText] = useState("");
+  const [search, setSearch] = useState("");
+  const [reports, setReports] = useState<AdminReport[]>([]);
+  const [counts, setCounts] = useState<AdminReportCounts | null>(null);
+  const [selectedId, setSelectedId] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
+  const [loadedKey, setLoadedKey] = useState("");
+  const requestKey = `${status}:${search}:${reloadKey}`;
+  const loading = loadedKey !== requestKey;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getAdminViolationReports({ status, search }, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setReports(result.reports);
+        setCounts(result.counts);
+        setError("");
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        setReports([]);
+        setError(cause instanceof Error ? cause.message : "Không thể tải báo cáo vi phạm.");
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoadedKey(requestKey); });
+    return () => controller.abort();
+  }, [status, search, reloadKey, requestKey]);
+
+  function submitSearch(event: FormEvent) {
+    event.preventDefault();
+    setNotice("");
+    setError("");
+    setSearch(searchText.trim());
+  }
+
+  function changeFilter(next: StatusFilter) {
+    setStatus(next);
+    setSelectedId("");
+    setNote("");
+    setNotice("");
+    setError("");
+  }
+
+  const active = reports.find((item) => item.id === selectedId) ?? reports[0] ?? null;
+
+  async function updateStatus(report: AdminReport, next: "UNDER_VERIFICATION" | "CLOSED") {
+    const trimmed = note.trim();
+    if (!trimmed) {
+      setError("Vui lòng nhập ghi chú xử lý.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await updateAdminViolationReport(report.id, next, trimmed);
+      setNote("");
+      setNotice(next === "UNDER_VERIFICATION" ? "Đã chuyển báo cáo sang trạng thái xác minh." : "Đã đóng báo cáo và lưu kết luận xử lý.");
+      setReloadKey((key) => key + 1);
+    } catch (cause: unknown) {
+      setError(cause instanceof Error ? cause.message : "Không thể xử lý báo cáo.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <div
-      className="flex h-full w-full gap-2 bg-page-background items-stretch mobile:flex-col"
-    >
-      <aside
-        className="flex w-64 flex-none flex-col items-start gap-6 border-r border-solid border-neutral-border bg-default-background px-4 py-5 mobile:w-full mobile:flex-none mobile:flex-row mobile:items-center mobile:gap-3 mobile:py-3 mobile:overflow-x-auto mobile:border-r-0 mobile:border-b"
-      >
-        <div className="flex w-full items-center px-2 mobile:hidden">
-          <BrandLogo badge="Quản trị" onClick={() => navigate("/quan-tri/tong-quan")} />
-        </div>
-        <div
-          className="flex w-full flex-col items-start gap-1 flex-1 mobile:flex-row mobile:items-center mobile:flex-none mobile:overflow-x-auto mobile:whitespace-nowrap"
-        >
-          <span
-            className="w-full text-caption-bold font-caption-bold text-subtext-color px-3 pb-2 mobile:hidden"
-          >
-            Vận hành
-          </span>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/tong-quan"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Tổng quan
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/nguoi-choi"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Người chơi
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/doi"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Đội
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/giao-dich-hoan-tien"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Giao dịch &amp; hoàn tiền
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/san-doi-tac"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Sân đối tác
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/doi-soat-doanh-thu"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Đối soát doanh thu
-            </span>
-          </div>
-          <span
-            className="w-full text-caption-bold font-caption-bold text-subtext-color px-3 pt-5 pb-2 mobile:hidden"
-          >
-            An toàn &amp; kiểm duyệt
-          </span>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/trust-score"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Trust Score
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/danh-gia"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Đánh giá
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md bg-brand-50 px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none"
-          >
-            <span
-              className="self-stretch text-body-bold font-body-bold text-brand-700"
-            >
-              Báo cáo vi phạm
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 hover:bg-neutral-50 cursor-pointer mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/duyet-doi-tac"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Duyệt hồ sơ đối tác
-            </span>
-          </div>
-          <span
-            className="w-full text-caption-bold font-caption-bold text-subtext-color px-3 pt-5 pb-2 mobile:hidden"
-          >
-            Hệ thống
-          </span>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 hover:bg-neutral-50 cursor-pointer mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/thong-bao"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Thông báo
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 hover:bg-neutral-50 cursor-pointer mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/cai-dat-he-thong"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Cài đặt hệ thống
-            </span>
-          </div>
-          <div
-            className="flex min-h-[40px] w-full items-center gap-3 border-t border-solid border-neutral-border px-3 py-3 mt-auto cursor-pointer hover:bg-error-50 mobile:w-auto mobile:flex-none mobile:mt-0 mobile:border-t-0 mobile:border-l" onClick={(e) => { e.stopPropagation(); navigate("/"); }}
-          >
-            <svg
-              className="text-body font-body text-error-700 flex-none"
-              width="1em"
-              height="1em"
-              viewBox="0 0 24 24"
-            >
-              <path
-                d="M10 17v3H3V4h7v3m-2 5h13m-5-5 5 5-5 5"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeOpacity="1"
-              />
-            </svg>
-            <span
-              className="whitespace-nowrap text-body font-body text-error-700"
-            >
-              Đăng xuất
-            </span>
-          </div>
-        </div>
-      </aside>
-      <main
-        className="flex flex-col items-start gap-5 px-8 py-7 min-w-0 grow mobile:w-full mobile:flex-none mobile:px-4"
-      >
-        <nav
-          className="flex w-full flex-wrap gap-2 items-stretch"
-        >
-          <AdminNotificationMenu className="ml-auto">
-            <div
-              className="flex w-full flex-col items-start gap-2"
-            >
-              <div
-                className="flex w-full flex-col items-start gap-1 rounded-md bg-brand-50 px-3 py-3 cursor-pointer hover:bg-brand-100"
-                data-layer-name="Partner alert" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/duyet-doi-tac"); }}
+    <AdminLayout title="Báo cáo vi phạm" description="Tiếp nhận, xác minh và đóng báo cáo vi phạm. Mọi thay đổi trạng thái tài khoản phải có lý do và được ghi lịch sử.">
+      <form className="flex w-full flex-wrap gap-3" onSubmit={submitSearch}>
+        <input
+          className={`${inputClass} min-w-[240px] grow`}
+          type="search"
+          placeholder="Tìm theo nội dung, người báo cáo, người bị báo cáo hoặc mã"
+          value={searchText}
+          maxLength={100}
+          onChange={(event) => setSearchText(event.target.value)}
+        />
+        <button type="submit" className="rounded-lg bg-brand-600 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700">Tìm</button>
+      </form>
+      <div className="flex w-full flex-wrap gap-2" role="group" aria-label="Lọc trạng thái báo cáo">
+        <FilterButton active={status === "ALL"} onClick={() => changeFilter("ALL")}>Tất cả · {counts?.all ?? 0}</FilterButton>
+        <FilterButton active={status === "PENDING"} onClick={() => changeFilter("PENDING")}>Chờ xử lý · {counts?.pending ?? 0}</FilterButton>
+        <FilterButton active={status === "UNDER_VERIFICATION"} onClick={() => changeFilter("UNDER_VERIFICATION")}>Đang xác minh · {counts?.underVerification ?? 0}</FilterButton>
+        <FilterButton active={status === "CLOSED"} onClick={() => changeFilter("CLOSED")}>Đã giải quyết · {counts?.closed ?? 0}</FilterButton>
+      </div>
+      <AdminFeedback error={error} notice={notice} onRetry={() => { setError(""); setReloadKey((key) => key + 1); }} />
+      {loading ? (
+        <AdminLoading>Đang tải báo cáo vi phạm...</AdminLoading>
+      ) : reports.length === 0 ? (
+        error ? null : <AdminEmpty>Không có báo cáo vi phạm phù hợp.</AdminEmpty>
+      ) : (
+        <div className="grid w-full grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-5 mobile:grid-cols-1">
+          <section className="flex min-w-0 flex-col gap-3">
+            {reports.map((report) => (
+              <button
+                key={report.id}
+                type="button"
+                className={`flex w-full flex-col gap-1 rounded-2xl border bg-white px-4 py-4 text-left shadow-sm transition-colors hover:bg-neutral-50 ${active?.id === report.id ? "border-brand-600 ring-2 ring-brand-100" : "border-neutral-border"}`}
+                onClick={() => { setSelectedId(report.id); setNote(""); setError(""); }}
               >
-                <span
-                  className="w-full text-caption-bold font-caption-bold text-brand-700"
-                >
-                  Hồ sơ đối tác chờ duyệt
-                </span>
-                <span
-                  className="w-full text-caption font-caption text-default-font"
-                >
-                  DT-018 · CLB Pickleball Sơn Trà
-                </span>
-              </div>
-              <div
-                className="flex w-full flex-col items-start gap-1 rounded-md border border-solid border-neutral-border bg-neutral-50 px-3 py-3"
-                data-layer-name="Report alert"
-              >
-                <span
-                  className="w-full text-caption-bold font-caption-bold text-default-font"
-                >
-                  Báo cáo cần xác minh
-                </span>
-                <span
-                  className="w-full text-caption font-caption text-subtext-color"
-                >
-                  BC-026 · Cần đối chiếu nhật ký điểm danh
-                </span>
-              </div>
-              <div
-                className="flex w-full flex-col items-start gap-1 rounded-md border border-solid border-neutral-border px-3 py-3 cursor-pointer hover:bg-neutral-50"
-                data-layer-name="Refund alert" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/chi-tiet-hoan-tien"); }}
-              >
-                <span
-                  className="w-full text-caption-bold font-caption-bold text-error-700"
-                >
-                  Hoàn tiền cần đối soát
-                </span>
-                <span
-                  className="w-full text-caption font-caption text-subtext-color"
-                >
-                  HT-010 · 10.000đ · Chưa hoàn thành
-                </span>
-              </div>
-            </div>
-          </AdminNotificationMenu>
-        </nav>
-        <h1
-          className="w-full text-heading-2 font-heading-2 text-default-font"
-        >
-          Báo cáo vi phạm
-        </h1>
-        <p
-          className="w-full text-body font-body text-neutral-600"
-        >
-          Đà Nẵng · 17/12/2026
-        </p>
-        <section
-          className="flex w-full flex-col items-start gap-4"
-          data-layer-name="Workspace"
-        >
-          <section
-            className="flex w-full flex-col items-start gap-3 rounded-lg border border-solid border-neutral-border bg-white px-5 py-5"
-          >
-            <div
-              className="flex w-full flex-wrap gap-2 items-stretch"
-            >
-              <SubframeCore.Popover.Root>
-                <SubframeCore.Popover.Trigger asChild={true}>
-                  <Button
-                    onClick={() => {}}
-                  >
-                    Chờ xử lý · 3
-                  </Button>
-                </SubframeCore.Popover.Trigger>
-                <SubframeCore.Popover.Portal>
-                  <SubframeCore.Popover.Content
-                    side="bottom"
-                    align="start"
-                    sideOffset={4}
-                    asChild={true}
-                  >
-                    <div
-                      className="flex flex-col items-start gap-2 rounded-lg border border-solid border-neutral-border bg-white px-4 py-3 shadow-lg w-[280px] flex-none shrink"
-                    >
-                      <span
-                        className="w-full text-caption-bold font-caption-bold text-brand-700"
-                      >
-                        Bộ lọc đang chọn: Chờ xử lý · 3
-                      </span>
-                      <p
-                        className="w-full text-caption font-caption text-subtext-color"
-                      >
-                        Đang hiển thị hồ sơ BC-026 (Trần Hoàng · Đội cầu lông
-                        Hải Châu).
-                      </p>
-                    </div>
-                  </SubframeCore.Popover.Content>
-                </SubframeCore.Popover.Portal>
-              </SubframeCore.Popover.Root>
-              <SubframeCore.Popover.Root>
-                <SubframeCore.Popover.Trigger asChild={true}>
-                  <Button
-                    variant="secondary"
-                    onClick={() => {}}
-                  >
-                    Đang xác minh · 2
-                  </Button>
-                </SubframeCore.Popover.Trigger>
-                <SubframeCore.Popover.Portal>
-                  <SubframeCore.Popover.Content
-                    side="bottom"
-                    align="start"
-                    sideOffset={4}
-                    asChild={true}
-                  >
-                    <div
-                      className="flex flex-col items-start gap-2 rounded-lg border border-solid border-neutral-border bg-white px-4 py-3 shadow-lg w-[280px] flex-none shrink"
-                    >
-                      <span
-                        className="w-full text-caption-bold font-caption-bold text-default-font"
-                      >
-                        Lọc: Đang xác minh · 2 hồ sơ
-                      </span>
-                      <p
-                        className="w-full text-caption font-caption text-subtext-color"
-                      >
-                        BC-024 (Lê Anh) và BC-025 (Quốc Bảo) đang đối chiếu nhật
-                        ký điểm danh.
-                      </p>
-                    </div>
-                  </SubframeCore.Popover.Content>
-                </SubframeCore.Popover.Portal>
-              </SubframeCore.Popover.Root>
-              <SubframeCore.Popover.Root>
-                <SubframeCore.Popover.Trigger asChild={true}>
-                  <Button
-                    variant="secondary"
-                    onClick={() => {}}
-                  >
-                    Đã giải quyết · 18
-                  </Button>
-                </SubframeCore.Popover.Trigger>
-                <SubframeCore.Popover.Portal>
-                  <SubframeCore.Popover.Content
-                    side="bottom"
-                    align="start"
-                    sideOffset={4}
-                    asChild={true}
-                  >
-                    <div
-                      className="flex flex-col items-start gap-2 rounded-lg border border-solid border-neutral-border bg-white px-4 py-3 shadow-lg w-[280px] flex-none shrink"
-                    >
-                      <span
-                        className="w-full text-caption-bold font-caption-bold text-default-font"
-                      >
-                        Lọc: Đã giải quyết · 18 hồ sơ
-                      </span>
-                      <p
-                        className="w-full text-caption font-caption text-subtext-color"
-                      >
-                        18 báo cáo đã đóng và lưu kết luận xử lý trong tháng
-                        12/2026.
-                      </p>
-                    </div>
-                  </SubframeCore.Popover.Content>
-                </SubframeCore.Popover.Portal>
-              </SubframeCore.Popover.Root>
-            </div>
-            <h2
-              className="w-full text-heading-3 font-heading-3 text-default-font"
-            >
-              BC-026 · Báo cáo người chơi
-            </h2>
-            <p
-              className="w-full text-body font-body text-default-font"
-            >
-              Người bị báo cáo: Trần Hoàng · Đội cầu lông Hải Châu
-            </p>
-            <p
-              className="w-full text-body font-body text-default-font"
-            >
-              Nội dung: Không có mặt nhưng yêu cầu điểm danh hộ.
-            </p>
-            <p
-              className="w-full text-caption font-caption text-neutral-600"
-            >
-              Gửi lúc 17/12/2026 · 10:30. Danh tính người báo cáo chỉ hiển thị
-              với bộ phận xử lý.
-            </p>
+                <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                  <span className="text-body-bold text-default-font">{adminReportCategoryLabel(report.category)} · {report.reportedName || report.reportedEmail}</span>
+                  <span className={`rounded-md px-2 py-0.5 text-caption-bold ${report.status === "CLOSED" ? "bg-success-50 text-success-800" : report.status === "UNDER_VERIFICATION" ? "bg-warning-50 text-warning-800" : "bg-error-50 text-error-700"}`}>
+                    {adminStatusLabel(report.status)}
+                  </span>
+                </div>
+                <span className="text-caption text-neutral-600">Mã báo cáo: {report.id} · Gửi {formatVietnamDateTime(report.createdAt)}</span>
+                <span className="line-clamp-2 text-caption text-neutral-700">{report.description}</span>
+              </button>
+            ))}
           </section>
-          <section
-            className="flex w-full flex-col items-start gap-3 rounded-lg border border-solid border-neutral-border bg-white px-5 py-5"
-          >
-            <h2
-              className="w-full text-heading-3 font-heading-3 text-default-font"
-            >
-              Xác minh và xử lý
-            </h2>
-            <p
-              className="w-full text-body font-body text-default-font"
-            >
-              Bằng chứng: ghi chú của đội trưởng và nhật ký điểm danh.
-            </p>
-            <p
-              className="w-full text-caption font-caption text-neutral-600"
-            >
-              Chưa đủ cơ sở kết luận chỉ từ một báo cáo. Mọi thay đổi trạng thái
-              tài khoản phải có lý do và được ghi vào lịch sử.
-            </p>
-            <div
-              className="flex w-full flex-col items-start gap-2"
-            >
-              <span
-                className="w-full text-body-bold font-body-bold text-default-font"
-              >
-                Ghi chú xử lý
-              </span>
-              <input
-                className="w-full rounded-md border border-solid border-neutral-300 px-3 py-3 text-body font-body text-default-font outline-none placeholder:text-[#a3a3a3]"
-                placeholder=""
-                defaultValue="Cần đối chiếu nhật ký điểm danh"
-                type="text"
-              />
-            </div>
-            <div
-              className="flex w-full flex-wrap gap-3 items-stretch"
-            >
-              <SubframeCore.Popover.Root>
-                <SubframeCore.Popover.Trigger asChild={true}>
-                  <Button
-                    onClick={() => {}}
-                  >
-                    Chuyển sang xác minh
-                  </Button>
-                </SubframeCore.Popover.Trigger>
-                <SubframeCore.Popover.Portal>
-                  <SubframeCore.Popover.Content
-                    side="bottom"
-                    align="start"
-                    sideOffset={4}
-                    asChild={true}
-                  >
-                    <div
-                      className="flex w-[300px] flex-none flex-col items-start gap-3 rounded-lg border border-solid border-neutral-border bg-white px-4 py-4 shadow-lg shrink"
-                    >
-                      <h3
-                        className="w-full text-heading-3 font-heading-3 text-default-font"
-                      >
-                        Tiếp nhận BC-026
-                      </h3>
-                      <p
-                        className="w-full text-caption font-caption text-neutral-700"
-                      >
-                        Phân công bộ phận vận hành đối chiếu nhật ký điểm danh.
-                        Chưa kết luận vi phạm và chưa khóa tài khoản.
-                      </p>
-                      <input
-                        className="w-full rounded-md border border-solid border-neutral-300 px-2 py-2 text-body font-body text-default-font outline-none placeholder:text-[#a3a3a3]"
-                        placeholder="Ghi chú / lý do xử lý"
-                        defaultValue="Đã kiểm tra thông tin"
-                        type="text"
-                      />
-                      <Button
-                        className="h-10 w-full flex-none"
-                        onClick={(e) => { e.stopPropagation(); navigate("/trang-thai/quan-tri-bao-cao-dang-xac-minh"); }}
-                      >
-                        Xác nhận xử lý
-                      </Button>
-                    </div>
-                  </SubframeCore.Popover.Content>
-                </SubframeCore.Popover.Portal>
-              </SubframeCore.Popover.Root>
-              <SubframeCore.Popover.Root>
-                <SubframeCore.Popover.Trigger asChild={true}>
-                  <Button
-                    variant="secondary"
-                    onClick={() => {}}
-                  >
-                    Đóng báo cáo
-                  </Button>
-                </SubframeCore.Popover.Trigger>
-                <SubframeCore.Popover.Portal>
-                  <SubframeCore.Popover.Content
-                    side="bottom"
-                    align="start"
-                    sideOffset={4}
-                    asChild={true}
-                  >
-                    <div
-                      className="flex w-[300px] flex-none flex-col items-start gap-3 rounded-lg border border-solid border-neutral-border bg-white px-4 py-4 shadow-lg shrink"
-                    >
-                      <h3
-                        className="w-full text-heading-3 font-heading-3 text-default-font"
-                      >
-                        Đóng BC-026
-                      </h3>
-                      <p
-                        className="w-full text-caption font-caption text-neutral-700"
-                      >
-                        Chỉ đóng sau khi đã xác minh, ghi rõ kết luận. Không tự
-                        khóa tài khoản.
-                      </p>
-                      <input
-                        className="w-full rounded-md border border-solid border-neutral-300 px-2 py-2 text-body font-body text-default-font outline-none placeholder:text-[#a3a3a3]"
-                        placeholder="Lý do xử lý"
-                        defaultValue="Đã đối chiếu hồ sơ và căn cứ xử lý"
-                        type="text"
-                      />
-                      <Button
-                        className="h-10 w-full flex-none"
-                        onClick={(e) => { e.stopPropagation(); navigate("/trang-thai/quan-tri-bao-cao-da-duoc-dong"); }}
-                      >
-                        Xác nhận
-                      </Button>
-                    </div>
-                  </SubframeCore.Popover.Content>
-                </SubframeCore.Popover.Portal>
-              </SubframeCore.Popover.Root>
-              <Button
-                variant="secondary"
-                onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/nguoi-choi"); }}
-              >
-                Xem tài khoản bị báo cáo
-              </Button>
-            </div>
+
+          <section className="flex min-w-0 flex-col gap-4">
+            {active && (
+              <>
+                <div className={cardClass}>
+                  <h2 className="text-heading-3 font-heading-3 text-default-font">{adminReportCategoryLabel(active.category)} · Báo cáo người chơi</h2>
+                  <p className="text-body text-default-font">Người bị báo cáo: {active.reportedName || active.reportedEmail} ({active.reportedEmail})</p>
+                  <p className="text-body text-default-font">Người báo cáo: {active.reporterName || active.reporterEmail} ({active.reporterEmail})</p>
+                  {active.venueName && <p className="text-body text-neutral-700">Đội / sân liên quan: {active.venueName}{active.matchRoomId ? ` · Mã đội: ${active.matchRoomId}` : ""}</p>}
+                  <p className="text-body text-default-font">Nội dung: {active.description}</p>
+                  <p className="text-caption text-neutral-600">Gửi lúc {formatVietnamDateTime(active.createdAt)}. Danh tính người báo cáo chỉ hiển thị với bộ phận xử lý.</p>
+                  {active.resolutionNote && (
+                    <p className="rounded-md bg-neutral-50 px-3 py-2 text-caption text-neutral-700">
+                      Kết luận xử lý: {active.resolutionNote}{active.closedAt ? ` · Đóng lúc ${formatVietnamDateTime(active.closedAt)}` : ""}
+                    </p>
+                  )}
+                </div>
+                <div className={cardClass}>
+                  <h2 className="text-heading-3 font-heading-3 text-default-font">Xác minh và xử lý</h2>
+                  <p className="text-caption text-neutral-600">Chưa đủ cơ sở kết luận chỉ từ một báo cáo. Không tự khóa tài khoản khi xử lý báo cáo.</p>
+                  {active.status !== "CLOSED" ? (
+                    <>
+                      <label className="flex w-full flex-col gap-2 text-body-bold text-default-font">
+                        Ghi chú xử lý
+                        <textarea
+                          className="min-h-[80px] w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-900 outline-none focus-visible:border-brand-500 focus-visible:outline-2 focus-visible:outline-brand-100"
+                          placeholder="Nhập căn cứ và kết luận xử lý"
+                          maxLength={500}
+                          value={note}
+                          disabled={busy}
+                          onChange={(event) => setNote(event.target.value)}
+                        />
+                      </label>
+                      <div className="flex flex-wrap gap-2">
+                        {active.status === "PENDING" && (
+                          <button type="button" disabled={busy} className="rounded-lg bg-brand-600 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-50" onClick={() => void updateStatus(active, "UNDER_VERIFICATION")}>
+                            {busy ? "Đang xử lý..." : "Chuyển sang xác minh"}
+                          </button>
+                        )}
+                        <button type="button" disabled={busy} className="rounded-lg border border-neutral-200 bg-white px-4 py-2.5 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-50 disabled:opacity-50" onClick={() => void updateStatus(active, "CLOSED")}>
+                          {busy ? "Đang xử lý..." : "Đóng báo cáo"}
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-caption text-neutral-600">Báo cáo đã đóng. Không thể thay đổi trạng thái.</p>
+                  )}
+                  <p className="text-caption text-neutral-600">Cần khóa hoặc mở lại tài khoản? Thực hiện tại trang Người chơi và ghi rõ lý do.</p>
+                </div>
+              </>
+            )}
           </section>
-        </section>
-      </main>
-    </div>
+        </div>
+      )}
+    </AdminLayout>
   );
 }
-
-export default AdminViolationReports;

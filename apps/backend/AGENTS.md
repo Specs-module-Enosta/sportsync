@@ -2,6 +2,53 @@
 
 Backend service for Sportsync: TypeScript ESM (Node >=24, CI uses Node 24) in a single package (monorepo at `Specs-module-Enosta/sportsync`; `develop` is the default/production branch, `staging` is the staging branch). Hono + Drizzle ORM + Neon PostgreSQL, deployed as a Cloudflare Worker and runnable as a Node server.
 
+## 1. Scope of Changes
+ 
+- **Change only what was requested.** Do not refactor, reformat, reorder imports, or perform opportunistic cleanup in files unrelated to the task.
+- **Reuse before creating.** Search the codebase for an existing helper, component, service, or pattern before writing a new one.
+- **Do not over-engineer.** Prefer simple, readable solutions. Do not add abstractions, configuration options, or interfaces that a small requirement does not need.
+ 
+## 2. Architecture and Conventions
+ 
+- **Follow the existing stack and conventions** described in [Project Context](#project-context), including directory structure, naming, error handling, and logging.
+- **Do not add dependencies without approval.** Before installing a package, ask and explain why the libraries already in the repository cannot meet the need.
+- **Do not modify protected areas** (see below).
+ 
+### Protected Areas
+ 
+Do not edit the following unless the user explicitly instructs you to:
+ 
+- Database migrations that have already been applied: `<path>`
+- CI/CD configuration: `<path>`
+- Production environment configuration: `<path>`
+- Auto-generated code: `<path>` (change the source or generator instead, then regenerate)
+ 
+## 3. Verification and Quality
+ 
+- **Never fabricate results.** Report a check as passing only after you have run the command and read its output. If a check could not be run, say so and explain why.
+- **Fix root causes; do not hide failures.** Do not use empty `try/catch` blocks, `@ts-ignore`, `eslint-disable`, hardcoded fake data, or similar workarounds to silence errors or warnings or to make tests pass.
+- **Surface uncertainty.** If a requirement is ambiguous or an assumption is unverified, do not guess silently. Stop and ask, or state the assumption clearly in your report.
+ 
+## 4. Security and Data
+ 
+- **Never access or expose secrets.** Do not open, copy, log, or hardcode the contents of `.env` files, credentials, API keys, or private keys.
+- **Validate all external input.** Every endpoint, query, and operation that handles external input must use the project's existing validation and authorization mechanisms.
+ 
+## 5. Workflow
+ 
+### Plan Before Large Changes
+ 
+If a change affects **three or more files**, or touches a **database schema or an API**, present a brief plan and wait for confirmation before editing any code.
+ 
+### Report on Completion
+ 
+End each task with a concise summary covering:
+ 
+1. **Files changed**
+2. **Reason** for each change
+3. **Verification:** commands run and their actual results
+4. **Review notes:** edge cases, assumptions, and open questions that need a reviewer's attention
+
 ## Entrypoints & architecture
 
 - `src/app.ts` is the single Hono app shared by both runtimes: strict single-origin CORS middleware, `GET /health`, `GET /health/ready` (Neon `SELECT 1`; 503 when `DATABASE_URL` missing/unreachable), `GET /users/:id`, JSON 404, and `onError` (HTTPException → `{ error: message }` with its status; unexpected errors logged and returned as 500).
@@ -41,6 +88,6 @@ Backend service for Sportsync: TypeScript ESM (Node >=24, CI uses Node 24) in a 
 
 - `.github/workflows/ci.yml` is the single CI/CD workflow and maps `staging` → staging and `develop` → production (`develop` is the default/production branch; feature branches merge into `develop`). It runs on PRs and pushes to `develop`/`staging` plus `workflow_dispatch` with backend `npm ci` → lint → test → build → reject destructive migration SQL → migrate a disposable PostgreSQL service → `npx wrangler deploy --dry-run --env staging|production` (chosen from the branch/target), and frontend `npm ci` → typecheck → lint → optional tests → build. After successful checks on pushes (or manual dispatch with `publish_images` true), it publishes `ghcr.io/specs-module-enosta/sportsync-monorepo-backend` and `ghcr.io/specs-module-enosta/sportsync-monorepo-frontend`: `staging` pushes get `staging`, `sha-<short>` tags; `develop` pushes get `develop`, `latest`, `sha-<short>` tags. PRs never publish images.
 - On backend pushes to `develop`/`staging`, after `backend-ci` passes, `deploy-backend` runs in GitHub Environment `production`/`staging`: `npm ci` → `npm run build` → `npm run db:migrate` (with `secrets.DATABASE_URL`) → `npx wrangler deploy --env <env>` (with `secrets.CLOUDFLARE_API_TOKEN` and `secrets.CLOUDFLARE_ACCOUNT_ID`) → retry smoke test of `/health/ready` (base URL from `vars.WORKER_URL` or the default `workers.dev` URL for that env). Required environment secrets: `DATABASE_URL`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`. Enable required reviewers on the `production` environment to gate production deploys.
-- Runtime Worker secrets (`AUTH_SECRET`, PayOS/Firebase keys, and `DATABASE_URL`) are configured once per environment with `npx wrangler secret put <NAME> --env staging|production`; they are not managed by CI. `CORS_ALLOWED_ORIGIN` lives in `wrangler.jsonc` `env.<env>.vars` so CI deploys preserve it (plain `--var` values from older manual deploys are dropped by `wrangler deploy`). Do not seed staging or production.
+- CI/CD runs `npm run db:seed` after migrations during backend deploys to staging and production. The seed uses the environment `DATABASE_URL` secret and updates the three seed accounts.
 - `wrangler.jsonc` defines the Wrangler envs: the `staging` branch deploys `staging` (`sportsync-backend-staging`) and the `develop` branch deploys `production` (`sportsync-backend`).
 - Cloudflare deploy, environment secrets and post-deploy smoke tests now live in this repository's `.github/workflows/ci.yml` (`deploy-backend` job, GitHub Environments `staging` and `production`); `CORS_ALLOWED_ORIGIN` is set per environment in `wrangler.jsonc` (`vars`) and `WORKER_URL` must be a bare origin in the GitHub environment variable. Other runtime secrets stay in Cloudflare via `wrangler secret put`.

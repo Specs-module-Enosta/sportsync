@@ -1,409 +1,158 @@
-"use client";
+import { useEffect, useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router-dom";
+import { adminStatusLabel, getAdminTeams, setAdminTeamVisibility, type AdminTeam } from "@/lib/admin-api";
+import { formatVietnamDateTime } from "@/lib/matches-api";
+import AdminLayout from "./AdminLayout";
+import { AdminEmpty, AdminFeedback, AdminLoading, FilterButton, inputClass, smallInputClass } from "./AdminUi";
 
-import React from "react";
-import { useNavigate } from "react-router-dom";
-import { BrandLogo } from "@/ui/components/BrandLogo";
-import { AdminNotificationMenu } from "@/ui/components/AdminNotificationMenu";
-import { Button } from "@/ui/components/Button";
-import * as SubframeCore from "@subframe/core";
+type StatusFilter = "ALL" | "DRAFT" | "OPEN" | "PENDING_SETTLEMENT" | "CONFIRMED" | "CANCELLED";
 
-function AdminTeams() {
-  const navigate = useNavigate();
+const FILTERS: Array<{ value: StatusFilter; label: string }> = [
+  { value: "ALL", label: "Tất cả" },
+  { value: "OPEN", label: "Đang mở" },
+  { value: "PENDING_SETTLEMENT", label: "Chờ thanh toán" },
+  { value: "CONFIRMED", label: "Đã xác nhận" },
+  { value: "CANCELLED", label: "Đã hủy" },
+  { value: "DRAFT", label: "Bản nháp" },
+];
+
+export default function AdminTeams() {
+  const [searchParams] = useSearchParams();
+  const focusedId = searchParams.get("matchId");
+  const [status, setStatus] = useState<StatusFilter>("ALL");
+  const [searchText, setSearchText] = useState("");
+  const [search, setSearch] = useState("");
+  const [teams, setTeams] = useState<AdminTeam[]>([]);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [busyId, setBusyId] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
+  const [loadedKey, setLoadedKey] = useState("");
+  const requestKey = `${status}:${search}:${reloadKey}`;
+  const loading = loadedKey !== requestKey;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getAdminTeams({ status, search }, controller.signal)
+      .then((list) => {
+        if (controller.signal.aborted) return;
+        setTeams(list);
+        setError("");
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        setTeams([]);
+        setError(cause instanceof Error ? cause.message : "Không thể tải danh sách đội.");
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoadedKey(requestKey); });
+    return () => controller.abort();
+  }, [status, search, reloadKey, requestKey]);
+
+  function submitSearch(event: FormEvent) {
+    event.preventDefault();
+    setNotice("");
+    setError("");
+    setSearch(searchText.trim());
+  }
+
+  async function changeVisibility(team: AdminTeam, action: "HIDE" | "RESTORE") {
+    const note = notes[team.id]?.trim() ?? "";
+    if (!note) {
+      setError("Vui lòng nhập lý do xử lý.");
+      return;
+    }
+    setBusyId(team.id);
+    setError("");
+    setNotice("");
+    try {
+      await setAdminTeamVisibility(team.id, action, note);
+      setNotes((current) => ({ ...current, [team.id]: "" }));
+      setNotice(`Đã ${action === "HIDE" ? "ẩn đội khỏi công khai" : "mở lại hiển thị đội"}.`);
+      setReloadKey((key) => key + 1);
+    } catch (cause: unknown) {
+      setError(cause instanceof Error ? cause.message : "Không thể xử lý đội.");
+    } finally {
+      setBusyId("");
+    }
+  }
+
   return (
-    <div
-      className="flex h-full w-full gap-2 bg-page-background items-stretch mobile:flex-col"
-    >
-      <aside
-        className="flex w-64 flex-none flex-col items-start gap-6 border-r border-solid border-neutral-border bg-default-background px-4 py-5 mobile:w-full mobile:flex-none mobile:flex-row mobile:items-center mobile:gap-3 mobile:py-3 mobile:overflow-x-auto mobile:border-r-0 mobile:border-b"
-      >
-        <div className="flex w-full items-center px-2 mobile:hidden">
-          <BrandLogo badge="Quản trị" onClick={() => navigate("/quan-tri/tong-quan")} />
-        </div>
-        <div
-          className="flex w-full flex-col items-start gap-1 flex-1 mobile:flex-row mobile:items-center mobile:flex-none mobile:overflow-x-auto mobile:whitespace-nowrap"
-        >
-          <span
-            className="w-full text-caption-bold font-caption-bold text-subtext-color px-3 pb-2 mobile:hidden"
-          >
-            Vận hành
-          </span>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/tong-quan"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Tổng quan
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/nguoi-choi"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Người chơi
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md bg-brand-50 px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none"
-          >
-            <span
-              className="self-stretch text-body-bold font-body-bold text-brand-700"
-            >
-              Đội
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/giao-dich-hoan-tien"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Giao dịch &amp; hoàn tiền
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/san-doi-tac"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Sân đối tác
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/doi-soat-doanh-thu"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Đối soát doanh thu
-            </span>
-          </div>
-          <span
-            className="w-full text-caption-bold font-caption-bold text-subtext-color px-3 pt-5 pb-2 mobile:hidden"
-          >
-            An toàn &amp; kiểm duyệt
-          </span>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/trust-score"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Trust Score
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 cursor-pointer hover:bg-neutral-50 mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/danh-gia"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Đánh giá
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 hover:bg-neutral-50 cursor-pointer mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/bao-cao-vi-pham"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Báo cáo vi phạm
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 hover:bg-neutral-50 cursor-pointer mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/duyet-doi-tac"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Duyệt hồ sơ đối tác
-            </span>
-          </div>
-          <span
-            className="w-full text-caption-bold font-caption-bold text-subtext-color px-3 pt-5 pb-2 mobile:hidden"
-          >
-            Hệ thống
-          </span>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 hover:bg-neutral-50 cursor-pointer mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/thong-bao"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Thông báo
-            </span>
-          </div>
-          <div
-            className="flex min-h-[36px] w-full items-center rounded-md px-3 py-1.5 hover:bg-neutral-50 cursor-pointer mobile:w-auto mobile:flex-none" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/cai-dat-he-thong"); }}
-          >
-            <span
-              className="self-stretch text-body font-body text-default-font"
-            >
-              Cài đặt hệ thống
-            </span>
-          </div>
-          <div
-            className="flex min-h-[40px] w-full items-center gap-3 border-t border-solid border-neutral-border px-3 py-3 mt-auto cursor-pointer hover:bg-error-50 mobile:w-auto mobile:flex-none mobile:mt-0 mobile:border-t-0 mobile:border-l" onClick={(e) => { e.stopPropagation(); navigate("/"); }}
-          >
-            <svg
-              className="text-body font-body text-error-700 flex-none"
-              width="1em"
-              height="1em"
-              viewBox="0 0 24 24"
-            >
-              <path
-                d="M10 17v3H3V4h7v3m-2 5h13m-5-5 5 5-5 5"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeOpacity="1"
-              />
-            </svg>
-            <span
-              className="whitespace-nowrap text-body font-body text-error-700"
-            >
-              Đăng xuất
-            </span>
-          </div>
-        </div>
-      </aside>
-      <main
-        className="flex flex-col items-start gap-5 px-8 py-7 min-w-0 grow mobile:w-full mobile:flex-none mobile:px-4"
-      >
-        <nav
-          className="flex w-full flex-wrap gap-2 items-stretch"
-        >
-          <AdminNotificationMenu className="ml-auto">
-            <div
-              className="flex w-full flex-col items-start gap-2"
-            >
-              <div
-                className="flex w-full flex-col items-start gap-1 rounded-md bg-brand-50 px-3 py-3 cursor-pointer hover:bg-brand-100"
-                data-layer-name="Partner alert" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/duyet-doi-tac"); }}
-              >
-                <span
-                  className="w-full text-caption-bold font-caption-bold text-brand-700"
-                >
-                  Hồ sơ đối tác chờ duyệt
-                </span>
-                <span
-                  className="w-full text-caption font-caption text-default-font"
-                >
-                  DT-018 · CLB Pickleball Sơn Trà
-                </span>
-              </div>
-              <div
-                className="flex w-full flex-col items-start gap-1 rounded-md border border-solid border-neutral-border px-3 py-3 cursor-pointer hover:bg-neutral-50"
-                data-layer-name="Report alert" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/bao-cao-vi-pham"); }}
-              >
-                <span
-                  className="w-full text-caption-bold font-caption-bold text-default-font"
-                >
-                  Báo cáo cần xác minh
-                </span>
-                <span
-                  className="w-full text-caption font-caption text-subtext-color"
-                >
-                  BC-026 · Cần đối chiếu nhật ký điểm danh
-                </span>
-              </div>
-              <div
-                className="flex w-full flex-col items-start gap-1 rounded-md border border-solid border-neutral-border px-3 py-3 cursor-pointer hover:bg-neutral-50"
-                data-layer-name="Refund alert" onClick={(e) => { e.stopPropagation(); navigate("/quan-tri/chi-tiet-hoan-tien"); }}
-              >
-                <span
-                  className="w-full text-caption-bold font-caption-bold text-error-700"
-                >
-                  Hoàn tiền cần đối soát
-                </span>
-                <span
-                  className="w-full text-caption font-caption text-subtext-color"
-                >
-                  HT-010 · 10.000đ · Chưa hoàn thành
-                </span>
-              </div>
-            </div>
-          </AdminNotificationMenu>
-        </nav>
-        <h1
-          className="w-full text-heading-2 font-heading-2 text-default-font"
-        >
-          Quản lý đội
-        </h1>
-        <p
-          className="w-full text-body font-body text-neutral-600"
-        >
-          Phạm vi vận hành: Đà Nẵng
-        </p>
+    <AdminLayout title="Quản lý đội" description="Theo dõi đội đang mở và ẩn hoặc mở lại hiển thị công khai. Ẩn đội không hủy lượt đặt hay hoàn tiền.">
+      <form className="flex w-full flex-wrap gap-3" onSubmit={submitSearch}>
         <input
-          className="w-full rounded-md border border-solid border-neutral-300 bg-white px-3 py-3 text-body font-body text-default-font outline-none placeholder:text-[#a3a3a3]"
-          placeholder="Tìm theo tên hoặc mã hồ sơ"
-          defaultValue=""
+          className={`${inputClass} min-w-[240px] grow`}
           type="search"
+          placeholder="Tìm theo tên đội, sân, đội trưởng hoặc mã"
+          value={searchText}
+          maxLength={100}
+          onChange={(event) => setSearchText(event.target.value)}
         />
-        <section
-          className="flex w-full flex-col items-start gap-4"
-          data-layer-name="Workspace"
-        >
-          <section
-            className="flex w-full flex-col items-start gap-3 rounded-lg border border-solid border-neutral-border bg-white px-5 py-5"
-          >
-            <h2
-              className="w-full text-heading-3 font-heading-3 text-default-font"
-            >
-              Đội cần theo dõi
-            </h2>
-            <p
-              className="w-full text-body font-body text-default-font"
-            >
-              DOI-2012-HC · Bóng đá giao lưu Hải Châu · Chờ bổ sung quỹ
-            </p>
-            <p
-              className="w-full text-body font-body text-default-font"
-            >
-              DOI-1812-ST · Pickleball Sơn Trà · Bị báo cáo nội dung
-            </p>
-            <p
-              className="w-full text-body font-body text-default-font"
-            >
-              DOI-1912-TK · Cầu lông Thanh Khê · Đã xác nhận sân
-            </p>
-          </section>
-          <section
-            className="flex w-full flex-col items-start gap-3 rounded-lg border border-solid border-neutral-border bg-white px-5 py-5"
-          >
-            <h2
-              className="w-full text-heading-3 font-heading-3 text-default-font"
-            >
-              Rà soát DOI-1812-ST
-            </h2>
-            <p
-              className="w-full text-body font-body text-default-font"
-            >
-              Sân tại Sơn Trà, Đà Nẵng · Đội trưởng: Quốc Huy
-            </p>
-            <p
-              className="w-full text-body font-body text-default-font"
-            >
-              Báo cáo: mô tả chứa nội dung không phù hợp.
-            </p>
-            <input
-              className="w-full rounded-md border border-solid border-neutral-300 px-3 py-3 text-body font-body text-default-font outline-none placeholder:text-[#a3a3a3]"
-              placeholder=""
-              defaultValue="Ẩn khỏi danh sách khám phá để xác minh"
-              type="text"
-            />
-            <p
-              className="w-full text-caption font-caption text-neutral-600"
-            >
-              Ẩn khỏi công khai không hủy đội và không tự hoàn tiền. Thành viên
-              vẫn được truy cập thông tin đội đã tham gia.
-            </p>
-            <div
-              className="flex w-full flex-wrap gap-3 items-stretch"
-            >
-              <SubframeCore.Popover.Root>
-                <SubframeCore.Popover.Trigger asChild={true}>
-                  <Button
-                    onClick={() => {}}
-                  >
-                    Ẩn đội khỏi công khai
-                  </Button>
-                </SubframeCore.Popover.Trigger>
-                <SubframeCore.Popover.Portal>
-                  <SubframeCore.Popover.Content
-                    side="bottom"
-                    align="start"
-                    sideOffset={4}
-                    asChild={true}
-                  >
-                    <div
-                      className="flex flex-col items-start gap-3 rounded-lg border border-solid border-neutral-border bg-white px-4 py-4 shadow-lg w-[300px] flex-none shrink"
-                    >
-                      <h3
-                        className="w-full text-heading-3 font-heading-3 text-default-font"
-                      >
-                        Ẩn DOI-1812-ST
-                      </h3>
-                      <p
-                        className="w-full text-caption font-caption text-neutral-700"
-                      >
-                        Đội không xuất hiện trong Khám phá. Không hủy đội và
-                        không tự hoàn tiền.
-                      </p>
-                      <input
-                        className="w-full rounded-md border border-solid border-neutral-300 px-2 py-2 text-body font-body text-default-font outline-none placeholder:text-[#a3a3a3]"
-                        placeholder="Ghi chú / lý do xử lý"
-                        defaultValue="Đã kiểm tra thông tin"
-                        type="text"
-                      />
-                      <Button
-                        className="h-10 w-full flex-none"
-                        onClick={(e) => { e.stopPropagation(); navigate("/trang-thai/quan-tri-da-an-khoi-cong-khai"); }}
-                      >
-                        Xác nhận xử lý
-                      </Button>
-                    </div>
-                  </SubframeCore.Popover.Content>
-                </SubframeCore.Popover.Portal>
-              </SubframeCore.Popover.Root>
-              <SubframeCore.Popover.Root>
-                <SubframeCore.Popover.Trigger asChild={true}>
-                  <Button
-                    variant="secondary"
-                    onClick={() => {}}
-                  >
-                    Mở lại hiển thị
-                  </Button>
-                </SubframeCore.Popover.Trigger>
-                <SubframeCore.Popover.Portal>
-                  <SubframeCore.Popover.Content
-                    side="bottom"
-                    align="start"
-                    sideOffset={4}
-                    asChild={true}
-                  >
-                    <div
-                      className="flex flex-col items-start gap-3 rounded-lg border border-solid border-neutral-border bg-white px-4 py-4 shadow-lg w-[300px] flex-none shrink"
-                    >
-                      <h3
-                        className="w-full text-heading-3 font-heading-3 text-default-font"
-                      >
-                        Mở lại hiển thị đội
-                      </h3>
-                      <p
-                        className="w-full text-caption font-caption text-neutral-700"
-                      >
-                        DOI-1812-ST · Đã kiểm tra nội dung và xác nhận đủ điều
-                        kiện công khai.
-                      </p>
-                      <input
-                        className="w-full rounded-md border border-solid border-neutral-300 px-2 py-2 text-body font-body text-default-font outline-none placeholder:text-[#a3a3a3]"
-                        placeholder="Lý do xử lý"
-                        defaultValue="Đã đối chiếu hồ sơ và căn cứ xử lý"
-                        type="text"
-                      />
-                      <Button
-                        className="h-10 w-full flex-none"
-                        onClick={(e) => { e.stopPropagation(); navigate("/trang-thai/quan-tri-da-mo-lai-hien-thi-keo"); }}
-                      >
-                        Xác nhận
-                      </Button>
-                    </div>
-                  </SubframeCore.Popover.Content>
-                </SubframeCore.Popover.Portal>
-              </SubframeCore.Popover.Root>
-            </div>
-          </section>
-        </section>
-      </main>
-    </div>
+        <button type="submit" className="rounded-lg bg-brand-600 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700">Tìm</button>
+      </form>
+      <div className="flex w-full flex-wrap gap-2" role="group" aria-label="Lọc trạng thái đội">
+        {FILTERS.map((filter) => (
+          <FilterButton key={filter.value} active={status === filter.value} onClick={() => { setStatus(filter.value); setNotice(""); setError(""); }}>
+            {filter.label}
+          </FilterButton>
+        ))}
+      </div>
+      <AdminFeedback error={error} notice={notice} onRetry={() => { setError(""); setReloadKey((key) => key + 1); }} />
+      {loading ? (
+        <AdminLoading>Đang tải danh sách đội...</AdminLoading>
+      ) : teams.length === 0 ? (
+        error ? null : <AdminEmpty>Không tìm thấy đội phù hợp.</AdminEmpty>
+      ) : (
+        <div className="flex w-full flex-col gap-4">
+          {teams.map((team) => {
+            const hidden = Boolean(team.hiddenAt);
+            const focused = focusedId === team.id;
+            return (
+              <article key={team.id} className={`flex w-full flex-col gap-4 rounded-2xl border bg-white p-5 shadow-sm ${focused ? "border-brand-600 ring-2 ring-brand-100" : "border-neutral-border"}`}>
+                <div className="flex w-full flex-wrap items-start justify-between gap-2">
+                  <div className="flex flex-col gap-1">
+                    <h2 className="text-heading-3 font-heading-3 text-default-font">{team.venueName} · {team.courtName}</h2>
+                    <p className="text-body text-neutral-700">Đội trưởng: {team.hostName || team.hostEmail} · {team.participantCount}/{team.maxPlayers} người</p>
+                    <p className="text-caption text-neutral-600">Mã đội: {team.id} · Bắt đầu {formatVietnamDateTime(team.startsAt)} · Tạo {formatVietnamDateTime(team.createdAt)}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-md bg-brand-50 px-2 py-1 text-caption-bold text-brand-700">{adminStatusLabel(team.status)}</span>
+                    <span className={`rounded-md px-2 py-1 text-caption-bold ${hidden ? "bg-error-50 text-error-700" : "bg-success-50 text-success-800"}`}>
+                      {hidden ? "Đã ẩn khỏi công khai" : "Đang hiển thị công khai"}
+                    </span>
+                  </div>
+                </div>
+                {hidden && team.hiddenReason && (
+                  <p className="rounded-md border border-error-300 bg-error-50 px-3 py-2 text-caption text-error-800">Lý do ẩn: {team.hiddenReason}</p>
+                )}
+                <p className="text-caption text-neutral-600">Ẩn khỏi công khai không hủy đội và không tự hoàn tiền. Thành viên vẫn được truy cập thông tin đội đã tham gia.</p>
+                <div className="flex w-full flex-col gap-2 border-t border-neutral-100 pt-3">
+                  <input
+                    className={smallInputClass}
+                    placeholder={hidden ? "Lý do mở lại hiển thị" : "Lý do ẩn đội khỏi công khai"}
+                    maxLength={500}
+                    value={notes[team.id] ?? ""}
+                    disabled={busyId === team.id}
+                    onChange={(event) => setNotes((current) => ({ ...current, [team.id]: event.target.value }))}
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    {!hidden && (
+                      <button type="button" disabled={!!busyId} className="rounded-lg bg-brand-600 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-50" onClick={() => void changeVisibility(team, "HIDE")}>
+                        {busyId === team.id ? "Đang xử lý..." : "Ẩn đội khỏi công khai"}
+                      </button>
+                    )}
+                    {hidden && (
+                      <button type="button" disabled={!!busyId} className="rounded-lg border border-neutral-200 bg-white px-4 py-2.5 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-50 disabled:opacity-50" onClick={() => void changeVisibility(team, "RESTORE")}>
+                        {busyId === team.id ? "Đang xử lý..." : "Mở lại hiển thị"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </AdminLayout>
   );
 }
-
-export default AdminTeams;
