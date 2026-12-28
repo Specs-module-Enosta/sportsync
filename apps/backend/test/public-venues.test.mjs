@@ -7,6 +7,7 @@ import worker from "../dist/worker.js";
 import { publicVenueQuerySchema, vietnamDay } from "../dist/modules/public-venues/public-venues.schema.js";
 import { vietnamToday, listPublicVenues } from "../dist/modules/public-venues/public-venues.service.js";
 import { publicVenueStatement } from "../dist/modules/public-venues/public-venues.repository.js";
+import { geocodeAddress } from "../dist/geocoding.js";
 
 const query = (input) => new PgDialect().sqlToQuery(publicVenueStatement(
   input, new Date("2026-12-23T17:00:00.000Z"), new Date("2026-12-24T17:00:00.000Z"),
@@ -46,13 +47,14 @@ test("Vietnam UTC+7 day boundaries and today's default cross UTC midnight", () =
   });
 });
 
-test("SQL filters eligible slots before venue aggregation and limits only grouped venues", () => {
+test("SQL lists approved venues even without slots and aggregates only free slots", () => {
   const { sql, params } = query({
     search: "100%_\\ hall", area: "district", sport: "FOOTBALL",
     from: "08:30", to: "10:00",
   });
   assert.match(sql, /WITH eligible AS/);
   assert.match(sql, /"venues"\."status" = 'ACTIVE'/);
+  assert.match(sql, /LEFT JOIN "court_slots"/);
   assert.match(sql, /"courts"\."status" = 'ACTIVE'/);
   assert.match(sql, /"sports"\."is_active" = true/);
   assert.match(sql, /"court_slots"\."starts_at" >=/);
@@ -65,7 +67,7 @@ test("SQL filters eligible slots before venue aggregation and limits only groupe
   assert.match(sql, /position\(lower\(\$\d+\) in lower\("venues"\."address"\)\)/);
   assert.match(sql, /count\(DISTINCT court_id\)::int/);
   assert.match(sql, /count\(DISTINCT slot_id\)::int/);
-  assert.match(sql, /min\(price\)/);
+  assert.match(sql, /coalesce\(min\(price\), 0\)/);
   assert.match(sql, /jsonb_agg\(DISTINCT jsonb_build_object/);
   assert.match(sql, /GROUP BY[\s\S]+ORDER BY venue_name, venue_id[\s\S]+LIMIT 100/);
   assert.equal((sql.match(/LIMIT 100/g) ?? []).length, 1);
@@ -81,15 +83,81 @@ test("SQL filters eligible slots before venue aggregation and limits only groupe
 test("repository returns only public projection, numeric prices and stable sports ordering", async () => {
   const db = { execute: async () => ({ rows: [{
     id: "id-1", name: "Court A", address: "Street", areaName: "Ward", city: "Da Nang",
+    latitude: "16.05", longitude: 108.2,
     courtCount: 2, availableSlotCount: 3, minPrice: "120000.00",
     sports: [{ code: "PICKLEBALL", name: "Pickleball" }, { code: "BADMINTON", name: "Badminton" }],
   }] }) };
   const { venues } = await listPublicVenues(db, { date: "2026-12-24" }, new Date("2026-12-23T16:00:00Z"));
   assert.deepEqual(venues, [{
     id: "id-1", name: "Court A", address: "Street", areaName: "Ward", city: "Da Nang",
+    latitude: 16.05, longitude: 108.2,
     courtCount: 2, availableSlotCount: 3, minPrice: 120000,
     sports: [{ code: "BADMINTON", name: "Badminton" }, { code: "PICKLEBALL", name: "Pickleball" }],
   }]);
+});
+
+test("approved venue without free slots stays visible with zero minimum price", async () => {
+  const db = { execute: async () => ({ rows: [{
+    id: "id-2", name: "Court B", address: "Street", areaName: "Ward", city: "Da Nang",
+    latitude: 16.06, longitude: 108.21, courtCount: 1, availableSlotCount: 0,
+    minPrice: "0", sports: [{ code: "FOOTBALL", name: "Football" }],
+  }] }) };
+  const { venues } = await listPublicVenues(db, { date: "2026-12-24" });
+  assert.equal(venues[0].availableSlotCount, 0);
+  assert.equal(venues[0].minPrice, 0);
+  assert.equal(venues[0].latitude, 16.06);
+});
+
+test("SQL projects venue coordinates alongside the public venue list", () => {
+  const { sql } = query({ sport: "BADMINTON" });
+  assert.match(sql, /"venues"\."latitude" AS latitude/);
+  assert.match(sql, /"venues"\."longitude" AS longitude/);
+  assert.match(sql, /GROUP BY[\s\S]+latitude, longitude/);
+});
+
+test("Nominatim geocoding resolves addresses and ignores missing or invalid results", async () => {
+  let requested;
+  const okFetch = async (input) => {
+    requested = new URL(String(input));
+    return Response.json([{ lat: "16.05", lon: "108.2" }]);
+  };
+  assert.deepEqual(await geocodeAddress("1 Main St, Da Nang, Vietnam", okFetch),
+    { latitude: 16.05, longitude: 108.2 });
+  assert.equal(requested.origin + requested.pathname, "https://nominatim.openstreetmap.org/search");
+  assert.equal(requested.searchParams.get("q"), "1 Main St, Da Nang, Vietnam");
+  assert.equal(requested.searchParams.get("countrycodes"), "vn");
+
+  const zeroResultFetch = async () => Response.json([]);
+  assert.equal(await geocodeAddress("Nowhere", zeroResultFetch), null);
+  const outOfRangeFetch = async () => Response.json([{ lat: "200", lon: "108" }]);
+  assert.equal(await geocodeAddress("Bad coords", outOfRangeFetch), null);
+  const failingFetch = async () => new Response("error", { status: 500 });
+  assert.equal(await geocodeAddress("1 Main St", failingFetch), null);
+  assert.equal(await geocodeAddress("   "), null);
+});
+
+test("public venue list geocodes venues without coordinates lazily and caches the pin", async () => {
+  const saved = [];
+  const db = {
+    execute: async () => ({ rows: [{
+      id: "11111111-1111-4111-8111-111111111111", name: "Court A", address: "Street",
+      areaName: "Ward", city: "Da Nang", latitude: null, longitude: null,
+      courtCount: 1, availableSlotCount: 1, minPrice: "100000.00",
+      sports: [{ code: "BADMINTON", name: "Badminton" }],
+    }] }),
+    update: () => ({ set: (value) => ({ where: async () => { saved.push(value); } }) }),
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json([{ lat: "16.04", lon: "108.21" }]);
+  try {
+    const { venues } = await listPublicVenues(db, { date: "2026-12-24" },
+      new Date("2026-12-23T16:00:00Z"));
+    assert.equal(venues[0].latitude, 16.04);
+    assert.equal(venues[0].longitude, 108.21);
+    assert.deepEqual(saved, [{ latitude: 16.04, longitude: 108.21 }]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 let server;

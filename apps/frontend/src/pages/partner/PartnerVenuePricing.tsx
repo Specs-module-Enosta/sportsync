@@ -279,13 +279,13 @@ function PartnerCourtsPricing() {
             <h1 className="text-heading-2 font-heading-2 text-default-font">
               Sân con, môn thể thao &amp; giá thuê sân
             </h1>
-            <p className="text-body font-body text-neutral-600">
-              Quản lý nhiều sân con theo cụm sân, lọc nhanh và cập nhật giá thuê cho các khung giờ khả dụng.
-            </p>
           </div>
-          <Button variant="secondary" onClick={() => setReloadKey((k) => k + 1)}>
-            Làm mới
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => navigate("/doi-tac/them-san")}>+ Thêm sân con</Button>
+            <Button variant="secondary" onClick={() => setReloadKey((k) => k + 1)}>
+              Làm mới
+            </Button>
+          </div>
         </div>
 
         {notice && (

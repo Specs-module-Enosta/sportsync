@@ -1,26 +1,43 @@
 import { z } from "zod";
 
 const uuidSchema = z.uuid();
+const matchFormatsSchema = z.array(z.enum(["1v1", "2v2", "5v5", "7v7", "11v11"])).min(1).max(3)
+  .refine((formats) => new Set(formats).size === formats.length, "Duplicate match format");
+
+const latitudeSchema = z.number().finite().min(-90).max(90);
+const longitudeSchema = z.number().finite().min(-180).max(180);
 
 export const createVenueSchema = z.strictObject({
   name: z.string().trim().min(1).max(120),
   address: z.string().trim().min(1).max(500),
   areaName: z.string().trim().min(1).max(120),
   city: z.string().trim().min(1).max(120),
-});
+  latitude: latitudeSchema.optional(),
+  longitude: longitudeSchema.optional(),
+}).refine(
+  (v) => (v.latitude === undefined) === (v.longitude === undefined),
+  { message: "latitude and longitude must be provided together" },
+);
 
 export const updateVenueSchema = z.strictObject({
   name: z.string().trim().min(1).max(120).optional(),
   address: z.string().trim().min(1).max(500).optional(),
   areaName: z.string().trim().min(1).max(120).optional(),
   city: z.string().trim().min(1).max(120).optional(),
+  latitude: latitudeSchema.optional(),
+  longitude: longitudeSchema.optional(),
 }).refine(
   (v) =>
     v.name !== undefined ||
     v.address !== undefined ||
     v.areaName !== undefined ||
-    v.city !== undefined,
+    v.city !== undefined ||
+    v.latitude !== undefined ||
+    v.longitude !== undefined,
   { message: "At least one venue field is required" },
+).refine(
+  (v) => (v.latitude === undefined) === (v.longitude === undefined),
+  { message: "latitude and longitude must be provided together" },
 );
 
 export const createCourtSchema = z.object({
@@ -28,6 +45,7 @@ export const createCourtSchema = z.object({
   sportId: z.coerce.number().int().min(1).max(32767),
   name: z.string().trim().min(1).max(80),
   surfaceType: z.string().trim().max(50).optional(),
+  matchFormats: matchFormatsSchema.optional(),
   status: z.enum(["ACTIVE", "MAINTENANCE", "INACTIVE"]).default("ACTIVE"),
 });
 
@@ -35,12 +53,14 @@ export const updateCourtSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
   sportId: z.coerce.number().int().min(1).max(32767).optional(),
   surfaceType: z.string().trim().max(50).nullable().optional(),
+  matchFormats: matchFormatsSchema.optional(),
   status: z.enum(["ACTIVE", "MAINTENANCE", "INACTIVE"]).optional(),
 }).refine(
   (v) =>
     v.name !== undefined ||
     v.sportId !== undefined ||
     v.surfaceType !== undefined ||
+    v.matchFormats !== undefined ||
     v.status !== undefined,
   { message: "At least one court field is required" },
 );

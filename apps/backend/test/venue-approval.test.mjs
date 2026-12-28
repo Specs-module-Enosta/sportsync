@@ -24,6 +24,21 @@ test("venue creation requires only identity fields; owner cannot submit a status
   assert.equal(updateVenueSchema.safeParse({}).success, false);
 });
 
+test("venue coordinates must be valid and sent as a pair", () => {
+  assert.equal(createVenueSchema.safeParse({ ...input, latitude: 16.05, longitude: 108.2 }).success, true);
+  for (const body of [
+    { ...input, latitude: 16.05 },
+    { ...input, longitude: 108.2 },
+    { ...input, latitude: 91, longitude: 108.2 },
+    { ...input, latitude: 16.05, longitude: 181 },
+    { ...input, latitude: Number.NaN, longitude: 108.2 },
+  ]) {
+    assert.equal(createVenueSchema.safeParse(body).success, false, JSON.stringify(body));
+  }
+  assert.equal(updateVenueSchema.safeParse({ latitude: 16.05, longitude: 108.2 }).success, true);
+  assert.equal(updateVenueSchema.safeParse({ latitude: 16.05 }).success, false);
+});
+
 test("admin decision validates status and a nonblank rejection reason", () => {
   assert.equal(adminVenueQuerySchema.parse({ status: "PENDING_REVIEW" }).status, "PENDING_REVIEW");
   assert.equal(adminVenueQuerySchema.safeParse({ status: "WRONG" }).success, false);
@@ -39,10 +54,18 @@ test("owner registration stores authenticated owner and pending status, not clie
     saved = value;
     return { returning: async () => [{ id: uuid, ...value }] };
   } }) };
-  const result = await createVenue(db, uuid, input);
-  assert.equal(saved.ownerUserId, uuid);
-  assert.equal(saved.status, "PENDING_REVIEW");
-  assert.equal(result.status, "PENDING_REVIEW");
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json([{ lat: "16.05", lon: "108.2" }]);
+  try {
+    const result = await createVenue(db, uuid, input);
+    assert.equal(saved.ownerUserId, uuid);
+    assert.equal(saved.status, "PENDING_REVIEW");
+    assert.equal(saved.latitude, 16.05);
+    assert.equal(saved.longitude, 108.2);
+    assert.equal(result.status, "PENDING_REVIEW");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test("editing an approved or rejected venue atomically returns it to review without touching bookings", async () => {

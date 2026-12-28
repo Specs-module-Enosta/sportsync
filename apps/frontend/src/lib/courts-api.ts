@@ -23,6 +23,8 @@ export interface OwnerVenue {
   address: string;
   areaName: string;
   city: string;
+  latitude: number | null;
+  longitude: number | null;
   status: string;
   createdAt?: string;
 }
@@ -51,6 +53,7 @@ export interface OwnerCourt {
   name: string;
   status: string;
   surfaceType: string | null;
+  matchFormats: string[];
   venue: OwnerVenue;
   sport: ActiveSport;
   slots: OwnerCourtSlot[];
@@ -132,6 +135,8 @@ export function createVenue(payload: {
   address: string;
   areaName: string;
   city: string;
+  latitude?: number;
+  longitude?: number;
 }): Promise<OwnerVenue> {
   return request<OwnerVenue>("/courts/venues", "POST", payload);
 }
@@ -143,6 +148,8 @@ export function updateVenue(
     address?: string;
     areaName?: string;
     city?: string;
+    latitude?: number;
+    longitude?: number;
   },
 ): Promise<OwnerVenue> {
   return request<OwnerVenue>(`/courts/venues/${encodeURIComponent(venueId)}`, "PATCH", payload);
@@ -157,6 +164,7 @@ export function createCourt(payload: {
   sportId: number;
   name: string;
   surfaceType?: string;
+  matchFormats?: string[];
 }): Promise<OwnerCourt> {
   return request<OwnerCourt>("/courts", "POST", payload);
 }
@@ -209,6 +217,7 @@ export function updateCourt(
     name?: string;
     sportId?: number;
     surfaceType?: string | null;
+    matchFormats?: string[];
     status?: "ACTIVE" | "MAINTENANCE" | "INACTIVE";
   },
 ) {

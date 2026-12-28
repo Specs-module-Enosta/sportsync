@@ -1,4 +1,4 @@
-import { boolean, jsonb, numeric, pgTable, smallint, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
+import { boolean, doublePrecision, jsonb, numeric, pgTable, smallint, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
 import { sports } from "./sports.js";
 import { users } from "./users.js";
 
@@ -11,6 +11,8 @@ export const venues = pgTable("venues", {
   address: text("address").notNull(),
   areaName: varchar("area_name", { length: 120 }).notNull(),
   city: varchar("city", { length: 120 }).notNull().default("Da Nang"),
+  latitude: doublePrecision("latitude"),
+  longitude: doublePrecision("longitude"),
   status: varchar("status", { length: 20 }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   suspendedAt: timestamp("suspended_at", { withTimezone: true }),
@@ -31,6 +33,7 @@ export const courts = pgTable("courts", {
     .references(() => sports.id),
   name: varchar("name", { length: 80 }).notNull(),
   surfaceType: varchar("surface_type", { length: 50 }),
+  matchFormats: jsonb("match_formats").$type<string[]>().notNull().default([]),
   status: varchar("status", { length: 20 }).notNull(),
 });
 

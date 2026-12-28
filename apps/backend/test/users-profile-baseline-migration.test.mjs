@@ -11,8 +11,13 @@ const metadata = fileURLToPath(new URL("../src/db/migrations/meta/", import.meta
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 
 test("baseline migration creates the full schema including profile and match location columns", () => {
-  const files = readdirSync(migrations).filter((name) => name.endsWith(".sql"));
-  assert.deepEqual(files, ["0000_baseline.sql", "0001_wallet_payment.sql"]);
+  const journal = readJson(`${metadata}_journal.json`);
+  const files = readdirSync(migrations).filter((name) => name.endsWith(".sql")).sort();
+  assert.deepEqual(files, journal.entries.map((entry) => `${entry.tag}.sql`).sort());
+  for (const file of files) {
+    assert.doesNotMatch(readFileSync(`${migrations}${file}`, "utf8"),
+      /DROP\s+(TABLE|SCHEMA|COLUMN)|TRUNCATE|DELETE\s+FROM/i);
+  }
   const sql = readFileSync(`${migrations}0000_baseline.sql`, "utf8");
   assert.doesNotMatch(sql,
     /DROP\s+(TABLE|SCHEMA|COLUMN)|TRUNCATE|DELETE\s+FROM/i);
@@ -31,16 +36,19 @@ test("baseline migration creates the full schema including profile and match loc
   ]) {
     assert.match(sql, new RegExp(`"${column}"`));
   }
-  assert.match(sql, /"court_booking_id" uuid,\n/);
+  assert.match(sql, /"court_booking_id" uuid,\r?\n/);
 
-  const journal = readJson(`${metadata}_journal.json`);
-  assert.equal(journal.entries.length, 2);
-  assert.equal(journal.entries[0].idx, 0);
+  const formatSql = readFileSync(`${migrations}0002_venue_coordinates_and_match_formats.sql`, "utf8");
+  assert.match(formatSql, /ALTER TABLE "courts" ADD COLUMN "match_formats"/);
+  assert.match(formatSql, /ALTER TABLE "venues" ADD COLUMN "latitude" double precision/);
+  assert.match(formatSql, /ALTER TABLE "venues" ADD COLUMN "longitude" double precision/);
+  assert.equal(journal.entries.length, 3);
+  assert.deepEqual(journal.entries.map((entry) => entry.idx), [0, 1, 2]);
   assert.equal(journal.entries[0].tag, "0000_baseline");
-  assert.equal(journal.entries[1].idx, 1);
   assert.equal(journal.entries[1].tag, "0001_wallet_payment");
-  const snapshots = readdirSync(metadata).filter((name) => name.endsWith("_snapshot.json"));
-  assert.deepEqual(snapshots, ["0000_snapshot.json", "0001_snapshot.json"]);
+  assert.equal(journal.entries[2].tag, "0002_venue_coordinates_and_match_formats");
+  const snapshots = readdirSync(metadata).filter((name) => name.endsWith("_snapshot.json")).sort();
+  assert.deepEqual(snapshots, ["0000_snapshot.json", "0001_snapshot.json", "0002_snapshot.json"]);
 
   const userColumns = getTableColumns(users);
   for (const [property, name, type, defaultValue] of [

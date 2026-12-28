@@ -15,7 +15,9 @@ import {
 
 export const venueFields = {
   id: venues.id, name: venues.name, address: venues.address,
-  areaName: venues.areaName, city: venues.city, status: venues.status, createdAt: venues.createdAt,
+  areaName: venues.areaName, city: venues.city,
+  latitude: venues.latitude, longitude: venues.longitude,
+  status: venues.status, createdAt: venues.createdAt,
 };
 
 export const adminVenueFields = {
@@ -68,9 +70,12 @@ export async function updateOwnerProfileById(
 
 export async function insertVenue(db: Db, ownerUserId: string, input: {
   name: string; address: string; areaName: string; city: string;
+  latitude?: number; longitude?: number;
 }) {
   const [venue] = await db.insert(venues).values({
-    ...input, ownerUserId, status: "PENDING_REVIEW",
+    name: input.name, address: input.address, areaName: input.areaName, city: input.city,
+    latitude: input.latitude ?? null, longitude: input.longitude ?? null,
+    ownerUserId, status: "PENDING_REVIEW",
   }).returning(venueFields);
   return venue;
 }
@@ -160,6 +165,7 @@ export async function findOwnerCourts(db: Db, ownerUserId: string) {
     courtName: courts.name,
     courtStatus: courts.status,
     surfaceType: courts.surfaceType,
+    matchFormats: courts.matchFormats,
     venueId: venues.id,
     venueName: venues.name,
     venueAddress: venues.address,
@@ -194,7 +200,7 @@ export async function findOwnerCourts(db: Db, ownerUserId: string) {
     .orderBy(asc(courts.name), asc(courtSlots.startsAt));
 
   const byCourt = new Map<string, {
-    id: string; name: string; status: string; surfaceType: string | null;
+    id: string; name: string; status: string; surfaceType: string | null; matchFormats: string[];
     venue: { id: string; name: string; address: string; areaName: string; city: string; status: string };
     sport: { id: number; code: string; name: string };
     slots: Array<Record<string, unknown>>;
@@ -207,6 +213,7 @@ export async function findOwnerCourts(db: Db, ownerUserId: string) {
         name: row.courtName,
         status: row.courtStatus,
         surfaceType: row.surfaceType,
+        matchFormats: row.matchFormats,
         venue: {
           id: row.venueId,
           name: row.venueName,
@@ -241,13 +248,17 @@ export async function findOwnerCourts(db: Db, ownerUserId: string) {
 }
 
 export async function findOwnedVenue(db: Db | Tx, venueId: string, ownerUserId: string) {
-  const [venue] = await db.select({ id: venues.id, name: venues.name }).from(venues)
+  const [venue] = await db.select({
+    id: venues.id, name: venues.name, address: venues.address,
+    areaName: venues.areaName, city: venues.city,
+    latitude: venues.latitude, longitude: venues.longitude,
+  }).from(venues)
     .where(and(eq(venues.id, venueId), eq(venues.ownerUserId, ownerUserId))).limit(1);
   return venue;
 }
 
 export async function findActiveSport(db: Db, sportId: number) {
-  const [sport] = await db.select({ id: sports.id }).from(sports)
+  const [sport] = await db.select({ id: sports.id, code: sports.code }).from(sports)
     .where(and(eq(sports.id, sportId), eq(sports.isActive, true))).limit(1);
   return sport;
 }
@@ -271,7 +282,7 @@ export async function updateCourtById(
 }
 
 export async function findOwnedCourt(db: Db | Tx, courtId: string, ownerUserId: string) {
-  const [court] = await db.select({ id: courts.id }).from(courts)
+  const [court] = await db.select({ id: courts.id, sportId: courts.sportId, matchFormats: courts.matchFormats }).from(courts)
     .innerJoin(venues, eq(courts.venueId, venues.id))
     .where(and(eq(courts.id, courtId), eq(venues.ownerUserId, ownerUserId))).limit(1);
   return court;
