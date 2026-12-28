@@ -11,6 +11,7 @@ import type {
   createGuestBookingSchema,
   createMatchSchema,
   OpenMatchesQuery,
+  OwnerBookingsQuery,
 } from "./matches.schema.js";
 import { vietnamDay } from "../public-venues/public-venues.schema.js";
 import {
@@ -121,9 +122,11 @@ export const matches = (env: Bindings, filter: OpenMatchesQuery = {}) =>
       ...(day ? { start: day.start, end: day.end } : {}),
     });
   });
-export const bookings = (env: Bindings, actor: { id: string; role: string }) => {
+export const bookings = (env: Bindings, actor: { id: string; role: string }, filter: OwnerBookingsQuery = {}) => {
   assertRole(actor.role, ["VENUE_OWNER"]);
-  return withDb(env.DATABASE_URL, (db) => ownerBookings(db, actor.id));
+  const day = filter.date ? vietnamDay(filter.date)! : null;
+  return withDb(env.DATABASE_URL, (db) => ownerBookings(db, actor.id,
+    day ? { start: day.start, end: day.end } : undefined));
 };
 export const bookingDetails = (env: Bindings, actor: { id: string; role: string }, id: string) => {
   assertRole(actor.role, ["VENUE_OWNER"]);

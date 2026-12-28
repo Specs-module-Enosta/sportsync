@@ -43,6 +43,10 @@ export const courtSlots = pgTable("court_slots", {
   endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
   price: numeric("price", { precision: 12, scale: 2 }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  // A locked slot is closed by the venue owner by hand. It accepts no booking and is hidden in public lists.
+  lockedAt: timestamp("locked_at", { withTimezone: true }),
+  lockReason: varchar("lock_reason", { length: 255 }),
+  lockedByUserId: uuid("locked_by_user_id").references(() => users.id),
 });
 
 export type CourtScheduleDay = {

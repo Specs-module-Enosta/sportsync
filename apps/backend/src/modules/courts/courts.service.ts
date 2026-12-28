@@ -1,7 +1,7 @@
 import { HTTPException } from "hono/http-exception";
 import type { z } from "zod";
 import { withDb, type Db, type Tx } from "../../db/client.js";
-import { courtScheduleSchema } from "./courts.schema.js";
+import { courtScheduleSchema, courtSlotLockSchema } from "./courts.schema.js";
 import {
   deleteCourtCascade,
   deleteCourtSlotById,
@@ -52,6 +52,7 @@ type UpdateVenueInput = z.infer<typeof updateVenueSchema>;
 type CreateVenueInput = z.infer<typeof createVenueSchema>;
 type CreateCourtInput = z.infer<typeof createCourtSchema>;
 type UpdateOwnerProfileInput = z.infer<typeof updateOwnerProfileSchema>;
+type CourtSlotLockInput = z.infer<typeof courtSlotLockSchema>;
 
 export async function getOwnerProfile(db: Db, ownerUserId: string) {
   const owner = await findOwnerProfile(db, ownerUserId);
@@ -341,6 +342,49 @@ export async function removeCourtSlot(
     throw new HTTPException(409, { message: "Cannot delete a slot that has booking history" });
   }
   return deleteCourtSlotById(db, slotId);
+}
+
+export async function lockCourtSlot(
+  db: Db,
+  ownerUserId: string,
+  courtId: string,
+  slotId: string,
+  input: CourtSlotLockInput,
+) {
+  const existing = await findOwnedSlot(db, courtId, slotId, ownerUserId);
+  if (!existing) throw new HTTPException(404, { message: "Court slot not found" });
+  if (existing.lockedAt) {
+    throw new HTTPException(409, { message: "Court slot is already locked" });
+  }
+  if (await hasActiveBookingForSlot(db, slotId)) {
+    throw new HTTPException(409, { message: "Cannot lock a slot that has an active booking" });
+  }
+  if (existing.startsAt <= new Date()) {
+    throw new HTTPException(409, { message: "Cannot lock a slot that already started" });
+  }
+  return updateCourtSlotById(db, slotId, {
+    lockedAt: new Date(),
+    lockReason: input.reason?.trim() || null,
+    lockedByUserId: ownerUserId,
+  });
+}
+
+export async function unlockCourtSlot(
+  db: Db,
+  ownerUserId: string,
+  courtId: string,
+  slotId: string,
+) {
+  const existing = await findOwnedSlot(db, courtId, slotId, ownerUserId);
+  if (!existing) throw new HTTPException(404, { message: "Court slot not found" });
+  if (!existing.lockedAt) {
+    throw new HTTPException(409, { message: "Court slot is not locked" });
+  }
+  return updateCourtSlotById(db, slotId, {
+    lockedAt: null,
+    lockReason: null,
+    lockedByUserId: null,
+  });
 }
 
 export async function batchUpdateCourtPricing(

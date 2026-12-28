@@ -370,8 +370,9 @@ export async function getOpenMatches(
   return data.matches.filter(match => match.status.toUpperCase() === "OPEN");
 }
 
-export async function getBookings(signal?: AbortSignal): Promise<Booking[]> {
-  const data = await request<{ bookings: Booking[] }>("/bookings", "GET", undefined, signal);
+export async function getBookings(signal?: AbortSignal, date?: string): Promise<Booking[]> {
+  const path = date ? `/bookings?date=${encodeURIComponent(date)}` : "/bookings";
+  const data = await request<{ bookings: Booking[] }>(path, "GET", undefined, signal);
   if (!Array.isArray(data.bookings) || data.bookings.some(booking =>
     !validUuid(booking?.id) || typeof booking.status !== "string" ||
     typeof booking.bookingType !== "string" ||

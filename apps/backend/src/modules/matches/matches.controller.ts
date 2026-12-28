@@ -3,7 +3,8 @@ import { HTTPException } from "hono/http-exception";
 import type { AppEnv } from "../../types.js";
 import {
   cancelOwnerBookingSchema, collectBookingPaymentSchema, createGuestBookingSchema, createMatchSchema,
-  decisionSchema, matchIdSchema, openMatchesQuerySchema, reasonSchema, sportConfigSchema, webhookSchema,
+  decisionSchema, matchIdSchema, openMatchesQuerySchema, ownerBookingsQuerySchema, reasonSchema,
+  sportConfigSchema, webhookSchema,
 } from "./matches.schema.js";
 import { verifyWebhook } from "./payos.js";
 import * as service from "./matches.service.js";
@@ -48,7 +49,13 @@ export async function listSlots(c: C) {
   return c.json(await service.slots(c.env));
 }
 export async function listBookings(c: C) {
-  return c.json(await service.bookings(c.env, user(c)));
+  const params = new URL(c.req.url).searchParams;
+  if ([...params.keys()].some((key) => key !== "date" || params.getAll(key).length !== 1)) {
+    return c.json({ error: "Invalid query" }, 400);
+  }
+  const parsed = ownerBookingsQuerySchema.safeParse(Object.fromEntries(params));
+  if (!parsed.success) return c.json({ error: "Invalid query" }, 400);
+  return c.json(await service.bookings(c.env, user(c), parsed.data));
 }
 export async function getBooking(c: C) {
   return c.json(await service.bookingDetails(c.env, user(c), id(c)));

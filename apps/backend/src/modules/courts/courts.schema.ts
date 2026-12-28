@@ -62,6 +62,10 @@ export const updateCourtSlotSchema = z.object({
   { message: "At least one slot field is required" },
 );
 
+export const courtSlotLockSchema = z.strictObject({
+  reason: z.string().trim().min(3).max(255).optional(),
+});
+
 export const batchUpdatePricingSchema = z.object({
   price: z.coerce.number().positive().max(9999999999.99),
   fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),

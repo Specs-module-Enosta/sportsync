@@ -67,6 +67,7 @@ function PartnerOverview() {
   );
   const availableSlotsCount = daySlots.filter((s) => s.availability === "AVAILABLE").length;
   const bookedSlotsCount = daySlots.filter((s) => s.availability === "BOOKED").length;
+  const lockedSlotsCount = daySlots.filter((s) => s.availability === "LOCKED").length;
   const estimatedDayRevenue = daySlots
     .filter((s) => s.availability === "BOOKED")
     .reduce((sum, s) => sum + Number(s.price || 0), 0);
@@ -163,7 +164,7 @@ function PartnerOverview() {
                   {availableSlotsCount} / {daySlots.length}
                 </span>
                 <span className="text-caption-bold text-success-800">
-                  {bookedSlotsCount} slot đã đặt
+                  {bookedSlotsCount} slot đã đặt · {lockedSlotsCount} đã khóa
                 </span>
               </button>
 
@@ -219,7 +220,11 @@ function PartnerOverview() {
                         <div className="text-right">
                           <p className="text-body-bold text-default-font">{formatVnd(slot.price)}</p>
                           <p className="text-caption text-neutral-600">
-                            {slot.availability === "BOOKED" ? "Đã đặt" : "Trống"}
+                            {slot.availability === "BOOKED"
+                              ? "Đã đặt"
+                              : slot.availability === "LOCKED"
+                                ? "Đã khóa"
+                                : "Trống"}
                           </p>
                         </div>
                       </div>

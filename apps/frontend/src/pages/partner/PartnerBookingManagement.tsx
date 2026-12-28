@@ -30,6 +30,7 @@ function PartnerBookingManagement() {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [filter, setFilter] = useState<FilterStatus>("ALL");
   const [search, setSearch] = useState("");
+  const [date, setDate] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
   const [loadedKey, setLoadedKey] = useState(-1);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -39,7 +40,7 @@ function PartnerBookingManagement() {
 
   useEffect(() => {
     const controller = new AbortController();
-    getBookings(controller.signal)
+    getBookings(controller.signal, date || undefined)
       .then((list) => {
         setBookings(list);
         setError("");
@@ -52,7 +53,7 @@ function PartnerBookingManagement() {
         if (!controller.signal.aborted) setLoadedKey(reloadKey);
       });
     return () => controller.abort();
-  }, [reloadKey]);
+  }, [reloadKey, date]);
 
   const pendingCount = bookings.filter(
     (booking) => booking.bookingType === "MATCH" && booking.status === "PENDING_APPROVAL",
@@ -134,9 +135,26 @@ function PartnerBookingManagement() {
               Theo dõi lượt đặt đội chờ duyệt, đặt trực tiếp chưa thu tiền và lượt đặt hộ khách.
             </p>
           </div>
-          <Button variant="secondary" onClick={() => setReloadKey((key) => key + 1)}>
-            Làm mới
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="booking-date" className="text-caption-bold text-neutral-700">
+              Lọc theo ngày
+            </label>
+            <input
+              id="booking-date"
+              type="date"
+              className="rounded-md border border-neutral-300 px-3 py-2 text-body text-default-font outline-none"
+              value={date}
+              onChange={(event) => setDate(event.target.value)}
+            />
+            {date && (
+              <Button variant="secondary" onClick={() => setDate("")}>
+                Bỏ lọc ngày
+              </Button>
+            )}
+            <Button variant="secondary" onClick={() => setReloadKey((key) => key + 1)}>
+              Làm mới
+            </Button>
+          </div>
         </div>
 
         <div className="flex w-full flex-wrap gap-2">

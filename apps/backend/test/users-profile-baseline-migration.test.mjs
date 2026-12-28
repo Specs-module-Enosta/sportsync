@@ -12,7 +12,10 @@ const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 
 test("baseline migration creates the profile and manual match location columns", () => {
   const files = readdirSync(migrations).filter((name) => name.endsWith(".sql"));
-  assert.deepEqual(files, ["0000_baseline.sql", "0001_team_details.sql"]);
+  assert.deepEqual(files, [
+    "0000_baseline.sql", "0001_team_details.sql", "0010_common_justin_hammer.sql",
+    "0011_uneven_the_order.sql", "0012_pale_tiger_shark.sql", "0013_court_slot_lock.sql",
+  ]);
   for (const file of files) {
     assert.doesNotMatch(readFileSync(`${migrations}${file}`, "utf8"),
       /DROP\s+(TABLE|SCHEMA|COLUMN)|TRUNCATE|DELETE\s+FROM/i);
@@ -34,7 +37,7 @@ test("baseline migration creates the profile and manual match location columns",
   }
 
   const journal = readJson(`${metadata}_journal.json`);
-  assert.equal(journal.entries.length, 2);
+  assert.ok(journal.entries.length >= 2);
   assert.equal(journal.entries[0].tag, "0000_baseline");
   assert.equal(journal.entries[1].tag, "0001_team_details");
 

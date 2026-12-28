@@ -10,11 +10,13 @@ import {
   formatVietnamTimeRange,
   getCourtSchedule,
   getOwnerCourts,
+  lockCourtSlot,
   removeCourtSlot,
   saveCourtSchedule,
   todayVietnamDate,
   updateCourt,
   updateCourtSlot,
+  unlockCourtSlot,
   vietnamDatePart,
   type CourtSchedule,
   type OwnerCourt,
@@ -22,6 +24,14 @@ import {
 } from "@/lib/courts-api";
 
 type CalendarView = "day" | "week" | "month";
+
+const LOCK_REASON = "Chủ sân khóa khung giờ";
+
+function slotStatusLabel(slot: OwnerCourtSlot): string {
+  if (slot.availability === "BOOKED") return "Đã đặt";
+  if (slot.availability === "LOCKED") return "Đã khóa";
+  return "Trống";
+}
 
 interface EnrichedSlot extends OwnerCourtSlot {
   courtId: string;
@@ -407,6 +417,26 @@ function PartnerAvailabilityMaintenance() {
     }
   }
 
+  async function handleToggleSlotLock(slot: EnrichedSlot) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      if (slot.availability === "LOCKED") {
+        await unlockCourtSlot(slot.courtId, slot.id);
+        setNotice(`Đã mở khóa khung giờ của ${slot.courtName}.`);
+      } else {
+        await lockCourtSlot(slot.courtId, slot.id, { reason: LOCK_REASON });
+        setNotice(`Đã khóa khung giờ của ${slot.courtName}.`);
+      }
+      setReloadKey((k) => k + 1);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Không thể đổi trạng thái khóa khung giờ.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleToggleCourtMaintenance(court: OwnerCourt) {
     const nextStatus = court.status === "MAINTENANCE" ? "ACTIVE" : "MAINTENANCE";
     setBusy(true);
@@ -462,6 +492,10 @@ function PartnerAvailabilityMaintenance() {
             <span className="flex items-center gap-1.5">
               <span className="inline-block h-3 w-3 rounded-sm border border-brand-300 bg-brand-100" />
               Đã đặt
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="inline-block h-3 w-3 rounded-sm border border-warning-300 bg-warning-100" />
+              Đã khóa
             </span>
             <span className="flex items-center gap-1.5">
               <span className="inline-block h-3 w-3 rounded-sm border border-neutral-300 bg-neutral-100" />
@@ -670,19 +704,20 @@ function PartnerAvailabilityMaintenance() {
                                   className="flex min-h-[44px] cursor-pointer flex-col gap-1 border-l border-neutral-border p-1 hover:bg-neutral-50"
                                 >
                                   {cellSlots.map((slot) => {
-                                    const isBooked = slot.availability === "BOOKED";
+                                    const tone =
+                                      slot.availability === "BOOKED"
+                                        ? "bg-brand-100 text-brand-800"
+                                        : slot.availability === "LOCKED"
+                                          ? "bg-warning-100 text-warning-800"
+                                          : "bg-success-100 text-success-800";
                                     return (
                                       <div
                                         key={slot.id}
-                                        title={`${court.name} · ${formatVietnamTimeRange(slot.startsAt, slot.endsAt)} · ${formatVnd(slot.price)}`}
-                                        className={`rounded px-2 py-1 text-[11px] leading-tight ${
-                                          isBooked
-                                            ? "bg-brand-100 text-brand-800"
-                                            : "bg-success-100 text-success-800"
-                                        }`}
+                                        title={`${court.name} · ${formatVietnamTimeRange(slot.startsAt, slot.endsAt)} · ${formatVnd(slot.price)}${slot.lockReason ? ` · ${slot.lockReason}` : ""}`}
+                                        className={`rounded px-2 py-1 text-[11px] leading-tight ${tone}`}
                                       >
                                         <div className="font-semibold">
-                                          {isBooked ? "Đã đặt" : "Trống"} · {formatShortPrice(slot.price)}
+                                          {slotStatusLabel(slot)} · {formatShortPrice(slot.price)}
                                         </div>
                                         <div className="text-[10px] opacity-80">
                                           {formatVietnamTimeRange(slot.startsAt, slot.endsAt)}
@@ -726,6 +761,7 @@ function PartnerAvailabilityMaintenance() {
                                 ) : (
                                   hourSlots.map((slot) => {
                                     const isBooked = slot.availability === "BOOKED";
+                                    const isLocked = slot.availability === "LOCKED";
                                     const isEditing = editingSlotKey === slot.id;
                                     return (
                                       <div
@@ -733,16 +769,27 @@ function PartnerAvailabilityMaintenance() {
                                         className={`flex w-full flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 ${
                                           isBooked
                                             ? "border-brand-200 bg-brand-50 text-brand-700"
-                                            : "border-success-200 bg-success-50 text-success-800"
+                                            : isLocked
+                                              ? "border-warning-200 bg-warning-50 text-warning-800"
+                                              : "border-success-200 bg-success-50 text-success-800"
                                         }`}
                                       >
                                         <div>
                                           <span className="text-body-bold">
                                             {formatVietnamTimeRange(slot.startsAt, slot.endsAt)}
                                           </span>{" "}
-                                          · {isBooked ? "Đã đặt" : "Trống"} · {formatVnd(slot.price)}
+                                          · {slotStatusLabel(slot)} · {formatVnd(slot.price)}
                                         </div>
-                                        {!isBooked && (
+                                        {isLocked && (
+                                          <Button
+                                            variant="secondary"
+                                            disabled={busy}
+                                            onClick={() => handleToggleSlotLock(slot)}
+                                          >
+                                            Mở khóa
+                                          </Button>
+                                        )}
+                                        {!isBooked && !isLocked && (
                                           <div className="flex items-center gap-2">
                                             {isEditing ? (
                                               <>
@@ -772,6 +819,13 @@ function PartnerAvailabilityMaintenance() {
                                                   }}
                                                 >
                                                   Sửa giá
+                                                </Button>
+                                                <Button
+                                                  variant="secondary"
+                                                  disabled={busy}
+                                                  onClick={() => handleToggleSlotLock(slot)}
+                                                >
+                                                  Khóa
                                                 </Button>
                                                 <Button
                                                   variant="secondary"
@@ -842,7 +896,8 @@ function PartnerAvailabilityMaintenance() {
                               (s) => vietnamHour(s.startsAt) === hour,
                             );
                             const avail = cellSlots.filter((s) => s.availability === "AVAILABLE").length;
-                            const booked = cellSlots.length - avail;
+                            const locked = cellSlots.filter((s) => s.availability === "LOCKED").length;
+                            const booked = cellSlots.filter((s) => s.availability === "BOOKED").length;
                             return (
                               <div
                                 key={`${dStr}-${hour}`}
@@ -863,6 +918,11 @@ function PartnerAvailabilityMaintenance() {
                                       {booked > 0 && (
                                         <span className="rounded bg-brand-100 px-1.5 py-0.5 text-[10px] font-semibold text-brand-800">
                                           {booked} đã đặt
+                                        </span>
+                                      )}
+                                      {locked > 0 && (
+                                        <span className="rounded bg-warning-100 px-1.5 py-0.5 text-[10px] font-semibold text-warning-800">
+                                          {locked} đã khóa
                                         </span>
                                       )}
                                     </div>
@@ -913,7 +973,8 @@ function PartnerAvailabilityMaintenance() {
                       {monthCells.map(({ dateStr, inMonth }) => {
                         const list = slotsByDate.get(dateStr) ?? [];
                         const availCount = list.filter((s) => s.availability === "AVAILABLE").length;
-                        const bookedCount = list.length - availCount;
+                        const lockedCount = list.filter((s) => s.availability === "LOCKED").length;
+                        const bookedCount = list.filter((s) => s.availability === "BOOKED").length;
                         const isToday = dateStr === today;
                         const isSelected = dateStr === anchorDate;
                         return (
@@ -946,6 +1007,11 @@ function PartnerAvailabilityMaintenance() {
                                 {bookedCount > 0 && (
                                   <span className="rounded bg-brand-100 px-1.5 py-0.5 text-[11px] font-medium text-brand-800">
                                     {bookedCount} đặt
+                                  </span>
+                                )}
+                                {lockedCount > 0 && (
+                                  <span className="rounded bg-warning-100 px-1.5 py-0.5 text-[11px] font-medium text-warning-800">
+                                    {lockedCount} khóa
                                   </span>
                                 )}
                               </div>

@@ -184,6 +184,7 @@ export async function createRoom(db: Db, actorId: string, input: CreateRoomInput
       await tx.execute(sql`SELECT id FROM court_slots WHERE id = ${input.courtSlotId} FOR UPDATE`);
       const [slot] = await tx.select({
         id: courtSlots.id, startsAt: courtSlots.startsAt, endsAt: courtSlots.endsAt, price: courtSlots.price,
+        lockedAt: courtSlots.lockedAt,
         courtStatus: courts.status, venueStatus: venues.status, venueName: venues.name, venueAddress: venues.address,
         sportId: sports.id, sportCode: sports.code, active: sports.isActive,
         deposit: sports.defaultDepositAmount,
@@ -197,6 +198,7 @@ export async function createRoom(db: Db, actorId: string, input: CreateRoomInput
       if (slot.venueStatus !== "ACTIVE" || slot.courtStatus !== "ACTIVE") {
         conflict("Court or venue is not active");
       }
+      if (slot.lockedAt) conflict("Court slot is locked by the venue");
       if (!slot.active || !SUPPORTED_SPORT_CODES.includes(slot.sportCode) ||
         !slot.deposit || !slot.cutoffMinutes || !slot.holdMinutes || !slot.settlementTimeoutMinutes) {
         conflict("Sport payment configuration is incomplete");
@@ -264,6 +266,7 @@ export async function createGuestBooking(db: Db, actorId: string, input: {
       startsAt: courtSlots.startsAt,
       endsAt: courtSlots.endsAt,
       price: courtSlots.price,
+      lockedAt: courtSlots.lockedAt,
       courtId: courts.id,
       courtName: courts.name,
       courtStatus: courts.status,
@@ -281,6 +284,7 @@ export async function createGuestBooking(db: Db, actorId: string, input: {
     if (slot.venueStatus !== "ACTIVE" || slot.courtStatus !== "ACTIVE") {
       conflict("Venue and court must be active");
     }
+    if (slot.lockedAt) conflict("Court slot is locked by the venue");
     const now = new Date();
     if (slot.startsAt <= now) conflict("Court slot has already started");
     const price = Number(slot.price);
@@ -524,7 +528,7 @@ export async function availableSlots(db: Db, now = new Date()) {
     .innerJoin(venues, eq(venues.id, courts.venueId))
     .innerJoin(sports, eq(sports.id, courts.sportId))
     .where(and(eq(venues.status, "ACTIVE"), eq(courts.status, "ACTIVE"),
-      gt(courtSlots.startsAt, now), sql`NOT EXISTS (
+      isNull(courtSlots.lockedAt), gt(courtSlots.startsAt, now), sql`NOT EXISTS (
       SELECT 1 FROM court_bookings b WHERE b.court_slot_id = ${courtSlots.id}
       AND b.status IN ('PENDING_APPROVAL', 'APPROVED', 'CONFIRMED')
     )`)).orderBy(courtSlots.startsAt).limit(100);
@@ -591,13 +595,16 @@ const manualEventSelection = {
   createdAt: bookingManualEvents.createdAt,
 };
 
-export async function ownerBookings(db: Db, actorId: string) {
+export async function ownerBookings(db: Db, actorId: string, range?: { start: Date; end: Date }) {
   const rows = await db.select(ownerBookingSelection).from(courtBookings)
     .leftJoin(matchRooms, eq(matchRooms.courtBookingId, courtBookings.id))
     .innerJoin(courtSlots, eq(courtSlots.id, courtBookings.courtSlotId))
     .innerJoin(courts, eq(courts.id, courtSlots.courtId))
     .innerJoin(venues, eq(venues.id, courts.venueId))
-    .where(eq(venues.ownerUserId, actorId))
+    .where(and(
+      eq(venues.ownerUserId, actorId),
+      ...(range ? [gte(courtSlots.startsAt, range.start), lt(courtSlots.startsAt, range.end)] : []),
+    ))
     .orderBy(courtSlots.startsAt).limit(100);
   return { bookings: rows };
 }

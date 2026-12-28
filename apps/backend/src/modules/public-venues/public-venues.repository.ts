@@ -35,6 +35,7 @@ export function publicVenueStatement(input: PublicVenueQuery, start: Date, end: 
         AND ${courtSlots.startsAt} >= ${start}
         AND ${courtSlots.startsAt} < ${end}
         AND ${courtSlots.startsAt} > ${now}
+        AND ${courtSlots.lockedAt} IS NULL
         AND ${courtSlots.price} > 0
         AND ${courtSlots.price} <= 9999999999
         AND ${courtSlots.price} = trunc(${courtSlots.price})
@@ -98,6 +99,7 @@ export function publicVenueSlotsStatement(id: string, start: Date, end: Date, no
       AND ${sports.code} IN ('BADMINTON', 'PICKLEBALL', 'FOOTBALL')
       AND ${courtSlots.startsAt} >= ${start} AND ${courtSlots.startsAt} < ${end}
       AND ${courtSlots.startsAt} > ${now}
+      AND ${courtSlots.lockedAt} IS NULL
       AND ${courtSlots.price} > 0 AND ${courtSlots.price} <= 9999999999
       AND ${courtSlots.price} = trunc(${courtSlots.price})
       AND NOT EXISTS (
