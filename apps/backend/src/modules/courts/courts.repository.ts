@@ -1,10 +1,29 @@
-import { and, asc, eq, gt, gte, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, ilike, inArray, lt, ne, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../../db/client.js";
-import { courtBookings, courtSchedules, courtSlots, courts, matchRooms, sports, users, venues } from "../../db/schema/index.js";
+import {
+  adminAuditLog,
+  courtBookings,
+  courtSchedules,
+  courtSlots,
+  courts,
+  matchRooms,
+  reconciliationStatements,
+  sports,
+  users,
+  venues,
+} from "../../db/schema/index.js";
 
 export const venueFields = {
   id: venues.id, name: venues.name, address: venues.address,
   areaName: venues.areaName, city: venues.city, status: venues.status, createdAt: venues.createdAt,
+};
+
+export const adminVenueFields = {
+  ...venueFields,
+  suspendedAt: venues.suspendedAt,
+  suspensionReason: venues.suspensionReason,
+  reviewedAt: venues.reviewedAt,
+  reviewNote: venues.reviewNote,
 };
 
 export async function findOwnerProfile(db: Db, ownerUserId: string) {
@@ -56,17 +75,48 @@ export async function insertVenue(db: Db, ownerUserId: string, input: {
   return venue;
 }
 
-export async function findVenuesForAdmin(db: Db, status: string) {
-  return db.select({ ...venueFields, ownerEmail: users.email }).from(venues)
+export async function findVenuesForAdmin(db: Db, status: string, search = "") {
+  const conditions = [];
+  if (status !== "ALL") conditions.push(eq(venues.status, status));
+  if (search) {
+    const value = `%${search.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+    conditions.push(or(
+      ilike(venues.name, value),
+      ilike(venues.address, value),
+      ilike(venues.areaName, value),
+      ilike(users.email, value),
+    )!);
+  }
+  return db.select({ ...adminVenueFields, ownerEmail: users.email }).from(venues)
     .innerJoin(users, eq(users.id, venues.ownerUserId))
-    .where(eq(venues.status, status)).orderBy(asc(venues.createdAt));
+    .where(conditions.length ? and(...conditions) : undefined)
+    .orderBy(asc(venues.createdAt));
 }
 
-export async function decidePendingVenue(db: Db, venueId: string, status: "ACTIVE" | "INACTIVE") {
-  const [venue] = await db.update(venues).set({ status })
-    .where(and(eq(venues.id, venueId), eq(venues.status, "PENDING_REVIEW")))
-    .returning(venueFields);
-  return venue;
+export async function decidePendingVenue(db: Db, venueId: string, status: "ACTIVE" | "INACTIVE",
+  actorId?: string, reason?: string) {
+  return db.transaction(async (tx) => {
+    const [venue] = await tx.update(venues).set({
+      status,
+      suspendedAt: null,
+      suspendedByUserId: null,
+      suspensionReason: null,
+      reviewedAt: new Date(),
+      reviewedByUserId: actorId ?? null,
+      reviewNote: reason?.trim() || null,
+    }).where(and(eq(venues.id, venueId), eq(venues.status, "PENDING_REVIEW")))
+      .returning(adminVenueFields);
+    if (venue && actorId) {
+      await tx.insert(adminAuditLog).values({
+        actorUserId: actorId,
+        entityType: "venue",
+        entityId: venueId,
+        action: status === "ACTIVE" ? "VENUE_APPROVED" : "VENUE_REJECTED",
+        note: reason?.trim() || null,
+      });
+    }
+    return venue;
+  });
 }
 
 export async function findVenueById(db: Db, venueId: string) {
@@ -98,7 +148,7 @@ export async function updateVenueById(
 ) {
   const [venue] = await db
     .update(venues)
-    .set({ ...values, status: sql`CASE WHEN ${venues.status} IN ('ACTIVE', 'INACTIVE') THEN 'PENDING_REVIEW' ELSE ${venues.status} END` })
+    .set({ ...values, status: sql`CASE WHEN ${venues.status} IN ('ACTIVE', 'INACTIVE') AND ${venues.suspendedAt} IS NULL THEN 'PENDING_REVIEW' ELSE ${venues.status} END` })
     .where(and(eq(venues.id, venueId), eq(venues.ownerUserId, ownerUserId)))
     .returning(venueFields);
   return venue;
@@ -188,8 +238,8 @@ export async function findOwnerCourts(db: Db, ownerUserId: string) {
   return [...byCourt.values()];
 }
 
-export async function findOwnedVenue(db: Db, venueId: string, ownerUserId: string) {
-  const [venue] = await db.select({ id: venues.id }).from(venues)
+export async function findOwnedVenue(db: Db | Tx, venueId: string, ownerUserId: string) {
+  const [venue] = await db.select({ id: venues.id, name: venues.name }).from(venues)
     .where(and(eq(venues.id, venueId), eq(venues.ownerUserId, ownerUserId))).limit(1);
   return venue;
 }
@@ -421,4 +471,62 @@ export async function updateSlotsPriceByIds(db: Db, slotIds: string[], price: st
     .set({ price })
     .where(inArray(courtSlots.id, slotIds))
     .returning({ id: courtSlots.id, price: courtSlots.price });
+}
+
+export async function hasAnyBookingForCourt(db: Db | Tx, courtId: string) {
+  const [booking] = await db
+    .select({ id: courtBookings.id })
+    .from(courtBookings)
+    .innerJoin(courtSlots, eq(courtBookings.courtSlotId, courtSlots.id))
+    .where(eq(courtSlots.courtId, courtId))
+    .limit(1);
+  return Boolean(booking);
+}
+
+export async function deleteCourtCascade(tx: Tx, courtId: string) {
+  await tx.delete(courtSchedules).where(eq(courtSchedules.courtId, courtId));
+  await tx.delete(courtSlots).where(eq(courtSlots.courtId, courtId));
+  const [deleted] = await tx
+    .delete(courts)
+    .where(eq(courts.id, courtId))
+    .returning({ id: courts.id, name: courts.name });
+  return deleted;
+}
+
+export async function hasAnyBookingForVenue(db: Db | Tx, venueId: string) {
+  const [booking] = await db
+    .select({ id: courtBookings.id })
+    .from(courtBookings)
+    .innerJoin(courtSlots, eq(courtBookings.courtSlotId, courtSlots.id))
+    .innerJoin(courts, eq(courtSlots.courtId, courts.id))
+    .where(eq(courts.venueId, venueId))
+    .limit(1);
+  return Boolean(booking);
+}
+
+export async function hasAnyReconciliationForVenue(db: Db | Tx, venueId: string) {
+  const [statement] = await db
+    .select({ id: reconciliationStatements.id })
+    .from(reconciliationStatements)
+    .where(eq(reconciliationStatements.venueId, venueId))
+    .limit(1);
+  return Boolean(statement);
+}
+
+export async function deleteVenueCascade(tx: Tx, venueId: string, ownerUserId: string) {
+  const venueCourts = await tx
+    .select({ id: courts.id })
+    .from(courts)
+    .where(eq(courts.venueId, venueId));
+  const courtIds = venueCourts.map((c) => c.id);
+  if (courtIds.length > 0) {
+    await tx.delete(courtSchedules).where(inArray(courtSchedules.courtId, courtIds));
+    await tx.delete(courtSlots).where(inArray(courtSlots.courtId, courtIds));
+    await tx.delete(courts).where(eq(courts.venueId, venueId));
+  }
+  const [deleted] = await tx
+    .delete(venues)
+    .where(and(eq(venues.id, venueId), eq(venues.ownerUserId, ownerUserId)))
+    .returning({ id: venues.id, name: venues.name });
+  return deleted;
 }

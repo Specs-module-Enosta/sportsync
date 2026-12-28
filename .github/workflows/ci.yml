@@ -323,6 +323,12 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: npm run db:migrate
 
+      - name: Seed database accounts
+        if: steps.deploy-config.outputs.configured == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: npm run db:seed
+
       - name: Deploy Cloudflare Worker
         if: steps.deploy-config.outputs.configured == 'true'
         env:

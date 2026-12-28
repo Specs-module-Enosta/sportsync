@@ -1,47 +1,119 @@
 "use client";
 
-import React from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Badge } from "@/ui/components/Badge";
 import { Button } from "@/ui/components/Button";
 import { AppHeader } from "@/ui/components/AppHeader";
 import { MatchCard } from "@/ui/components/MatchCard";
+import { formatVnd } from "@/lib/courts-api";
+import { getPublicSos, type PublicSos } from "@/lib/public-discovery-api";
+import {
+  PUBLIC_SPORTS,
+  dayPrefix,
+  formatVnTimeRange,
+  levelLabel,
+  relativeStartLabel,
+  sportImage,
+  type PublicSportCode,
+} from "@/lib/guest-format";
+
+type Radius = 2 | 5 | 10;
+
+const RADIUS_OPTIONS: Radius[] = [2, 5, 10];
+
+function matchSportType(code: string): "badminton" | "pickleball" | "football" {
+  if (code === "FOOTBALL") return "football";
+  if (code === "PICKLEBALL") return "pickleball";
+  return "badminton";
+}
 
 function GuestFindUrgentPlayersSos() {
   const navigate = useNavigate();
+  const [requests, setRequests] = useState<PublicSos[]>([]);
+  const [loadedKey, setLoadedKey] = useState("");
+  const [revision, setRevision] = useState(0);
+  const [error, setError] = useState("");
+  const [sport, setSport] = useState<PublicSportCode | "ALL">("ALL");
+  const [radius, setRadius] = useState<Radius>(10);
+  const [now, setNow] = useState(() => Date.now());
+
+  const requestKey = `sos|${revision}`;
+  const loading = loadedKey !== requestKey;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getPublicSos({}, controller.signal)
+      .then((items) => {
+        if (controller.signal.aborted) return;
+        setRequests(items);
+        setError("");
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        setRequests([]);
+        setError(cause instanceof Error ? cause.message : "Không thể tải tin SOS.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadedKey(requestKey);
+      });
+    return () => controller.abort();
+  }, [requestKey]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const radiusMatched = requests.filter((item) => item.radiusKm <= radius);
+  const visible = radiusMatched.filter((item) => sport === "ALL" || item.sportCode === sport);
+  const sportCount = (code: PublicSportCode) =>
+    radiusMatched.filter((item) => item.sportCode === code).length;
+
+  const allGroups: { key: string; title: string; badge: "error" | "neutral"; items: PublicSos[] }[] = [
+    {
+      key: "soon",
+      title: "Bắt đầu trong 1 giờ tới",
+      badge: "error",
+      items: visible.filter((item) => Date.parse(item.startsAt) - now <= 60 * 60_000),
+    },
+    {
+      key: "mid",
+      title: "Bắt đầu trong 1 – 2 giờ tới",
+      badge: "neutral",
+      items: visible.filter((item) => {
+        const diff = Date.parse(item.startsAt) - now;
+        return diff > 60 * 60_000 && diff <= 120 * 60_000;
+      }),
+    },
+    {
+      key: "later",
+      title: "Bắt đầu sau 2 giờ",
+      badge: "neutral",
+      items: visible.filter((item) => Date.parse(item.startsAt) - now > 120 * 60_000),
+    },
+  ];
+  const groups = allGroups.filter((group) => group.items.length > 0);
+
   return (
-    <div
-      className="flex h-full w-full flex-col items-start bg-page-background"
-    >
+    <div className="flex h-full w-full flex-col items-start bg-page-background">
       <AppHeader mode="guest" />
       <section
         className="flex w-full flex-col items-start gap-5 bg-neutral-900 px-12 pt-10 pb-8 mobile:px-4 mobile:py-6"
         data-layer-name="SOS Header"
       >
-        <div
-          className="flex w-full items-end justify-between gap-6 mobile:flex-col mobile:items-start"
-        >
-          <div
-            className="flex flex-col items-start gap-2"
-          >
-            <Badge variant="error">
-              SOS
-            </Badge>
-            <h1
-              className="text-heading-1 font-heading-1 text-white mobile:text-heading-2 mobile:font-heading-2"
-            >
+        <div className="flex w-full items-end justify-between gap-6 mobile:flex-col mobile:items-start">
+          <div className="flex flex-col items-start gap-2">
+            <Badge variant="error">SOS</Badge>
+            <h1 className="text-heading-1 font-heading-1 text-white mobile:text-heading-2 mobile:font-heading-2">
               Tìm người gấp SOS – cần thay thế ngay
             </h1>
-            <span
-              className="text-body font-body text-neutral-300"
-            >
+            <span className="text-body font-body text-neutral-300">
               Có thành viên vắng đột xuất. Đội gần giờ chơi nhất được xếp lên
               đầu.
             </span>
           </div>
-          <div
-            className="flex items-center gap-2 rounded-md bg-neutral-800 px-3 py-2"
-          >
+          <div className="flex items-center gap-2 rounded-md bg-neutral-800 px-3 py-2">
             <svg
               className="text-body font-body text-accent-300"
               width="1em"
@@ -54,101 +126,52 @@ function GuestFindUrgentPlayersSos() {
                 fillOpacity="1"
               />
             </svg>
-            <span
-              className="text-caption-bold font-caption-bold text-white"
-            >
-              Gần: Hải Châu, Đà Nẵng (GPS)
-            </span>
-            <span
-              className="text-caption-bold font-caption-bold text-accent-300"
-            >
-              Đổi
+            <span className="text-caption-bold font-caption-bold text-white">
+              Khu vực: Đà Nẵng
             </span>
           </div>
         </div>
-        <div
-          className="flex w-full flex-wrap items-center justify-between gap-3"
-        >
-          <div
-            className="flex flex-wrap items-center gap-2"
-            data-layer-name="Sport Tabs"
-          >
-            <div
-              className="flex h-9 items-center rounded-md bg-white px-4"
+        <div className="flex w-full flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2" data-layer-name="Sport Tabs">
+            <button
+              type="button"
+              onClick={() => setSport("ALL")}
+              className={`flex h-9 items-center rounded-md px-4 ${sport === "ALL" ? "bg-white" : "border border-solid border-neutral-700"}`}
             >
-              <span
-                className="text-caption-bold font-caption-bold text-default-font"
-              >
-                Tất cả · 6
+              <span className={`text-caption-bold font-caption-bold ${sport === "ALL" ? "text-default-font" : "text-neutral-200"}`}>
+                Tất cả · {radiusMatched.length}
               </span>
-            </div>
-            <div
-              className="flex h-9 items-center rounded-md border border-solid border-neutral-700 px-4"
-            >
-              <span
-                className="text-caption-bold font-caption-bold text-neutral-200"
+            </button>
+            {PUBLIC_SPORTS.map((item) => (
+              <button
+                key={item.code}
+                type="button"
+                onClick={() => setSport(item.code)}
+                className={`flex h-9 items-center rounded-md px-4 ${sport === item.code ? "bg-white" : "border border-solid border-neutral-700"}`}
               >
-                Cầu lông · 2
-              </span>
-            </div>
-            <div
-              className="flex h-9 items-center rounded-md border border-solid border-neutral-700 px-4"
-            >
-              <span
-                className="text-caption-bold font-caption-bold text-neutral-200"
-              >
-                Pickleball · 2
-              </span>
-            </div>
-            <div
-              className="flex h-9 items-center rounded-md border border-solid border-neutral-700 px-4"
-            >
-              <span
-                className="text-caption-bold font-caption-bold text-neutral-200"
-              >
-                Bóng đá · 2
-              </span>
-            </div>
+                <span className={`text-caption-bold font-caption-bold ${sport === item.code ? "text-default-font" : "text-neutral-200"}`}>
+                  {item.label} · {sportCount(item.code)}
+                </span>
+              </button>
+            ))}
           </div>
-          <div
-            className="flex flex-wrap items-center gap-2"
-            data-layer-name="Distance"
-          >
-            <span
-              className="text-caption font-caption text-neutral-300"
-            >
-              Khoảng cách:
+          <div className="flex flex-wrap items-center gap-2" data-layer-name="Distance">
+            <span className="text-caption font-caption text-neutral-300">
+              Bán kính SOS:
             </span>
-            <div
-              className="flex h-8 items-center rounded-sm border border-solid border-neutral-700 px-3"
-            >
-              <span
-                className="text-caption-bold font-caption-bold text-neutral-200"
+            {RADIUS_OPTIONS.map((item) => (
+              <button
+                key={item}
+                type="button"
+                onClick={() => setRadius(item)}
+                className={`flex h-8 items-center rounded-sm px-3 ${radius === item ? "bg-accent-400" : "border border-solid border-neutral-700"}`}
               >
-                ≤ 2 km
-              </span>
-            </div>
-            <div
-              className="flex h-8 items-center rounded-sm bg-accent-400 px-3"
-            >
-              <span
-                className="text-caption-bold font-caption-bold text-neutral-900"
-              >
-                ≤ 5 km
-              </span>
-            </div>
-            <div
-              className="flex h-8 items-center rounded-sm border border-solid border-neutral-700 px-3"
-            >
-              <span
-                className="text-caption-bold font-caption-bold text-neutral-200"
-              >
-                ≤ 10 km
-              </span>
-            </div>
-            <span
-              className="text-caption font-caption text-neutral-300 pl-2"
-            >
+                <span className={`text-caption-bold font-caption-bold ${radius === item ? "text-neutral-900" : "text-neutral-200"}`}>
+                  ≤ {item} km
+                </span>
+              </button>
+            ))}
+            <span className="text-caption font-caption text-neutral-300 pl-2">
               Sắp xếp: Sắp bắt đầu trước
             </span>
           </div>
@@ -162,17 +185,11 @@ function GuestFindUrgentPlayersSos() {
           className="flex w-full items-center justify-between rounded-xl border border-solid border-error-100 bg-error-50 px-5 py-4 gap-4 mobile:flex-col mobile:items-start"
           data-layer-name="Organizer Banner"
         >
-          <div
-            className="flex flex-col items-start gap-1"
-          >
-            <span
-              className="text-body-bold font-body-bold text-default-font"
-            >
+          <div className="flex flex-col items-start gap-1">
+            <span className="text-body-bold font-body-bold text-default-font">
               Đội của bạn thiếu người?
             </span>
-            <span
-              className="text-caption font-caption text-error-700"
-            >
+            <span className="text-caption font-caption text-error-700">
               Đăng tin tìm người gấp SOS để người chơi quanh sân nhận được thông
               báo.
             </span>
@@ -184,146 +201,67 @@ function GuestFindUrgentPlayersSos() {
             Đăng nhập để đăng SOS
           </Button>
         </div>
-        <div
-          className="flex w-full flex-col items-start gap-4"
-          data-layer-name="Group Urgent"
-        >
-          <div className="flex items-center gap-2">
-            <span
-              className="text-heading-3 font-heading-3 text-default-font"
+
+        {loading ? (
+          <p role="status" className="w-full rounded-xl border border-neutral-border bg-white p-8 text-center text-body text-subtext-color">
+            Đang tải danh sách tin SOS...
+          </p>
+        ) : error ? (
+          <div role="alert" className="flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-error-100 bg-error-50 p-5 text-body text-error-700">
+            <span>{error}</span>
+            <Button variant="secondary" size="small" onClick={() => setRevision((value) => value + 1)}>
+              Thử lại
+            </Button>
+          </div>
+        ) : visible.length === 0 ? (
+          <p role="status" className="w-full rounded-xl border border-neutral-border bg-white p-8 text-center text-body text-subtext-color">
+            {requests.length === 0
+              ? "Hiện chưa có tin tìm người gấp SOS nào."
+              : "Không có tin SOS phù hợp với môn hoặc bán kính đã chọn. Hãy thử bộ lọc khác."}
+          </p>
+        ) : (
+          groups.map((group) => (
+            <div
+              key={group.key}
+              className="flex w-full flex-col items-start gap-4"
+              data-layer-name={`Group ${group.key}`}
             >
-              Bắt đầu trong 1 giờ tới (30p – 1 giờ)
-            </span>
-            <Badge variant="error">
-              3 đội
-            </Badge>
-          </div>
-          <div
-            className="w-full gap-5 grid grid-cols-3 items-stretch mobile:gap-4 mobile:grid-cols-1 mobile:items-stretch"
-          >
-            <MatchCard
-              image="https://images.unsplash.com/photo-1529900748604-07564a03e7a6?w=1200&q=80&auto=format&fit=crop"
-              sportType="football"
-              status="sos"
-              statusLabel="Bắt đầu sau 35 phút"
-              sport="Bóng đá"
-              skill="Trung bình"
-              title="Sân 7 tối nay cần 1 thủ môn"
-              venue="Sân bóng đá Tuyên Sơn · Hải Châu · 1,2 km"
-              dateTime="Hôm nay · 18:30 – 20:00"
-              players="13/14 người"
-              spotsLeft="Cần 1 người"
-              fee="70.000đ/người"
-              organizer="Đội trưởng: Quang Huy"
-              organizerImage="https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=200&q=80&auto=format&fit=crop"
-              fill="almost" onClick={(e) => { e.stopPropagation(); navigate("/chi-tiet-doi-khach"); }}
-            />
-            <MatchCard
-              image="https://images.unsplash.com/photo-1626224583764-f87db24ac4ea?w=1200&q=80&auto=format&fit=crop"
-              sportType="badminton"
-              status="sos"
-              statusLabel="Bắt đầu sau 45 phút"
-              sport="Cầu lông"
-              skill="Khá"
-              title="Thiếu 1 người đánh đôi nam nữ"
-              venue="Sân Cầu lông Tiên Sơn · Hải Châu · 1,8 km"
-              dateTime="Hôm nay · 18:45 – 20:45"
-              players="3/4 người"
-              spotsLeft="Cần 1 người"
-              fee="90.000đ/người"
-              organizer="Đội trưởng: Thu Hà"
-              organizerImage="https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=200&q=80&auto=format&fit=crop"
-              fill="almost" onClick={(e) => { e.stopPropagation(); navigate("/chi-tiet-doi-khach"); }}
-            />
-            <MatchCard
-              image="https://images.unsplash.com/photo-1626224583764-f87db24ac4ea?w=1200&q=80&auto=format&fit=crop"
-              sportType="badminton"
-              status="sos"
-              statusLabel="Bắt đầu sau 55 phút"
-              sport="Cầu lông"
-              skill="Trung bình"
-              title="Cầu lông đôi nữ cần 1 bạn"
-              venue="Sân Cầu lông Thanh Khê · Thanh Khê · 2,4 km"
-              dateTime="Hôm nay · 19:00 – 20:30"
-              players="3/4 người"
-              spotsLeft="Cần 1 người"
-              fee="80.000đ/người"
-              organizer="Đội trưởng: Linh Phạm"
-              organizerImage="https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=200&q=80&auto=format&fit=crop"
-              fill="almost" onClick={(e) => { e.stopPropagation(); navigate("/chi-tiet-doi-khach"); }}
-            />
-          </div>
-        </div>
-        <div
-          className="flex w-full flex-col items-start gap-4"
-          data-layer-name="Group Later"
-        >
-          <div className="flex items-center gap-2">
-            <span
-              className="text-heading-3 font-heading-3 text-default-font"
-            >
-              Trong 1 – 2 giờ tới (Khung SOS hợp lệ)
-            </span>
-            <Badge variant="neutral">
-              3 đội
-            </Badge>
-          </div>
-          <div
-            className="w-full gap-5 grid grid-cols-3 items-stretch mobile:gap-4 mobile:grid-cols-1 mobile:items-stretch"
-          >
-            <MatchCard
-              image="https://images.unsplash.com/photo-1529900748604-07564a03e7a6?w=1200&q=80&auto=format&fit=crop"
-              sportType="football"
-              status="sos"
-              statusLabel="Bắt đầu sau 1 giờ 15 phút"
-              sport="Bóng đá"
-              skill="Khá"
-              title="Sân 5 tối nay cần 2 người"
-              venue="Sân bóng đá Hòa Xuân · Cẩm Lệ · 2,9 km"
-              dateTime="Hôm nay · 19:15 – 20:45"
-              players="8/10 người"
-              spotsLeft="Cần 2 người"
-              fee="55.000đ/người"
-              organizer="Đội trưởng: Đức Lê"
-              organizerImage="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&q=80&auto=format&fit=crop"
-              fill="almost" onClick={(e) => { e.stopPropagation(); navigate("/chi-tiet-doi-khach"); }}
-            />
-            <MatchCard
-              image="https://images.unsplash.com/photo-1693142518820-78d7a05f1546?w=1200&q=80&auto=format&fit=crop"
-              sportType="pickleball"
-              status="sos"
-              statusLabel="Bắt đầu sau 1 giờ 35 phút"
-              sport="Pickleball"
-              skill="Mới chơi"
-              title="Pickleball tối nay cần 2 bạn"
-              venue="CLB Pickleball Sơn Trà · Sơn Trà · 3,2 km"
-              dateTime="Hôm nay · 19:35 – 21:05"
-              players="2/4 người"
-              spotsLeft="Cần 2 người"
-              fee="60.000đ/người"
-              organizer="Đội trưởng: Đức Anh"
-              organizerImage="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&q=80&auto=format&fit=crop"
-              fill="half" onClick={(e) => { e.stopPropagation(); navigate("/chi-tiet-doi-khach"); }}
-            />
-            <MatchCard
-              image="https://images.unsplash.com/photo-1693142518820-78d7a05f1546?w=1200&q=80&auto=format&fit=crop"
-              sportType="pickleball"
-              status="sos"
-              statusLabel="Bắt đầu sau 1 giờ 50 phút"
-              sport="Pickleball"
-              skill="Trung bình"
-              title="Đánh đôi tối nay thiếu 1"
-              venue="Sân Pickleball Mỹ Khê · Ngũ Hành Sơn · 3,5 km"
-              dateTime="Hôm nay · 19:50 – 21:20"
-              players="3/4 người"
-              spotsLeft="Cần 1 người"
-              fee="75.000đ/người"
-              organizer="Đội trưởng: Minh Trần"
-              organizerImage="https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=200&q=80&auto=format&fit=crop"
-              fill="almost" onClick={(e) => { e.stopPropagation(); navigate("/chi-tiet-doi-khach"); }}
-            />
-          </div>
-        </div>
+              <div className="flex items-center gap-2">
+                <span className="text-heading-3 font-heading-3 text-default-font">
+                  {group.title}
+                </span>
+                <Badge variant={group.badge}>
+                  {group.items.length} đội
+                </Badge>
+              </div>
+              <div className="w-full gap-5 grid grid-cols-3 items-stretch mobile:gap-4 mobile:grid-cols-1 mobile:items-stretch">
+                {group.items.map((item) => (
+                  <MatchCard
+                    key={item.id}
+                    image={sportImage(item.sportCode)}
+                    sportType={matchSportType(item.sportCode)}
+                    status="sos"
+                    statusLabel={relativeStartLabel(item.startsAt, now)}
+                    sport={item.sportName}
+                    skill={levelLabel(item.minLevel, item.maxLevel)}
+                    title={`${item.sportName} tại ${item.venueName} cần ${item.neededPlayers} người`}
+                    venue={`${item.venueName} · ${item.areaName}, ${item.city}`}
+                    dateTime={`${dayPrefix(item.startsAt, now)} · ${formatVnTimeRange(item.startsAt, item.endsAt)}`}
+                    players={`${item.activePlayers}/${item.maxPlayers} người`}
+                    spotsLeft={`Cần ${item.neededPlayers} người`}
+                    fee={`${formatVnd(item.depositAmount)}/người`}
+                    organizer={`Đội trưởng: ${item.hostName || "Đang cập nhật"}`}
+                    fill={item.neededPlayers <= 1 ? "almost" : "half"}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      navigate(`/chi-tiet-doi-khach?id=${encodeURIComponent(item.matchRoomId)}`);
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+          ))
+        )}
       </div>
     </div>
   );

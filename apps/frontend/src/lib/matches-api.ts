@@ -4,7 +4,15 @@ export interface MatchDetails {
   match: {
     id: string;
     hostUserId: string;
-    courtBookingId: string;
+    courtBookingId: string | null;
+    locationType: string;
+    sportId: number;
+    locationName: string;
+    locationAddress: string;
+    teamName?: string;
+    description?: string;
+    playType?: string;
+    level?: string;
     status: string;
     minPlayers: number;
     maxPlayers: number;
@@ -14,6 +22,7 @@ export interface MatchDetails {
     settlementDeadline?: string | null;
     bookingStatus: string;
     startsAt: string;
+    endsAt: string;
   };
   participant?: { id: string; userId: string; status: string; holdExpiresAt: string | null } | null;
   payment?: Payment | null;
@@ -165,6 +174,22 @@ export interface OpenMatch {
   depositAmount: number | null;
   cutoffAt: string;
   startsAt: string;
+  locationType: string;
+  locationName: string;
+  locationAddress: string;
+  sportCode: MatchSportCode;
+  sportName: string;
+  teamName: string;
+  playType: string;
+  level: string;
+  minPlayers: number;
+  maxPlayers: number;
+  filledPlayers: number;
+}
+
+export interface OpenMatchFilter {
+  sport?: MatchSportCode;
+  date?: string;
 }
 
 export interface JoinResult {
@@ -276,7 +301,31 @@ export async function getMatchRefunds(id: string, signal?: AbortSignal): Promise
   return data.refunds;
 }
 
-export async function createMatch(input: { courtSlotId: string; minPlayers: number; maxPlayers: number }): Promise<MatchDetails> {
+export type MatchSportCode = "FOOTBALL" | "PICKLEBALL" | "BADMINTON";
+export type TeamPlayType = "FIND_PLAYERS" | "FRIENDLY";
+export type TeamLevel = "BEGINNER" | "INTERMEDIATE" | "ADVANCED" | "ANY";
+export interface TeamDetailsInput {
+  teamName?: string;
+  description?: string;
+  playType?: TeamPlayType;
+  level?: TeamLevel;
+}
+
+export type CreateMatchInput = TeamDetailsInput & (
+  | { courtSlotId: string; minPlayers: number; maxPlayers: number }
+  | {
+      locationType: "MANUAL";
+      sportCode: MatchSportCode;
+      locationName: string;
+      locationAddress: string;
+      startsAt: string;
+      endsAt: string;
+      courtPrice: number;
+      minPlayers: number;
+      maxPlayers: number;
+    });
+
+export async function createMatch(input: CreateMatchInput): Promise<MatchDetails> {
   const data = await request<MatchDetails>("/matches", "POST", input);
   if (!validUuid(data.match?.id) || !data.participant?.id || !data.payment?.id) {
     throw new Error("Máy chủ chưa trả về đầy đủ thông tin đội. Hãy kiểm tra lại trước khi tạo tiếp.");
@@ -294,14 +343,29 @@ export async function getCourtSlots(signal?: AbortSignal): Promise<CourtSlot[]> 
   return data.slots;
 }
 
-export async function getOpenMatches(signal?: AbortSignal): Promise<OpenMatch[]> {
-  const data = await request<{ matches: OpenMatch[] }>("/matches", "GET", undefined, signal);
+export async function getOpenMatches(
+  filter: OpenMatchFilter = {},
+  signal?: AbortSignal,
+): Promise<OpenMatch[]> {
+  const params = new URLSearchParams();
+  if (filter.sport) params.set("sport", filter.sport);
+  if (filter.date) params.set("date", filter.date);
+  const query = params.toString();
+  const data = await request<{ matches: OpenMatch[] }>(
+    `/matches${query ? `?${query}` : ""}`, "GET", undefined, signal,
+  );
   if (!Array.isArray(data.matches) || data.matches.some(match =>
     !validUuid(match?.id) || typeof match.status !== "string" ||
     typeof match.cutoffAt !== "string" || !Number.isFinite(Date.parse(match.cutoffAt)) ||
     typeof match.startsAt !== "string" || !Number.isFinite(Date.parse(match.startsAt)) ||
     (match.depositAmount !== null &&
-      (typeof match.depositAmount !== "number" || !Number.isFinite(match.depositAmount) || match.depositAmount < 0))
+      (typeof match.depositAmount !== "number" || !Number.isFinite(match.depositAmount) || match.depositAmount < 0)) ||
+    typeof match.locationName !== "string" || typeof match.locationAddress !== "string" ||
+    typeof match.sportCode !== "string" || typeof match.sportName !== "string" ||
+    typeof match.teamName !== "string" || typeof match.playType !== "string" ||
+    typeof match.level !== "string" ||
+    typeof match.minPlayers !== "number" || typeof match.maxPlayers !== "number" ||
+    typeof match.filledPlayers !== "number"
   )) throw new Error("Danh sách đội từ máy chủ không hợp lệ.");
   return data.matches.filter(match => match.status.toUpperCase() === "OPEN");
 }

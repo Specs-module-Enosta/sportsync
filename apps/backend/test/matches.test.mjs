@@ -5,6 +5,10 @@ import { app } from "../dist/app.js";
 import worker from "../dist/worker.js";
 import { createPaymentLink, getPaymentRequest, verifyWebhook } from "../dist/modules/matches/payos.js";
 import { cutoffDecision } from "../dist/modules/matches/matches.policy.js";
+import { PgDialect } from "drizzle-orm/pg-core";
+import { createMatchSchema, openMatchesQuerySchema } from "../dist/modules/matches/matches.schema.js";
+import { listMatches } from "../dist/modules/matches/matches.controller.js";
+import { openRooms } from "../dist/modules/matches/matches.repository.js";
 import { verifyPassword } from "../dist/modules/auth/auth.password.js";
 import { createTopupSchema } from "../dist/modules/wallets/wallets.schema.js";
 import {
@@ -37,6 +41,64 @@ for (const path of ["/matches", "/matches/00000000-0000-0000-0000-000000000000",
     assert.equal(edge.status, 401);
   });
 }
+
+test("open match query accepts only known sport and valid calendar date", () => {
+  assert.deepEqual(openMatchesQuerySchema.parse({ sport: "BADMINTON", date: "2028-02-29" }),
+    { sport: "BADMINTON", date: "2028-02-29" });
+  assert.equal(openMatchesQuerySchema.safeParse({}).success, true);
+  assert.equal(openMatchesQuerySchema.safeParse({ sport: "PICKLEBALL" }).success, true);
+  for (const invalid of [
+    { sport: "TENNIS" }, { date: "2026-02-29" }, { date: "2026-13-01" }, { date: "2026-1-1" },
+    { date: "" }, { sunday: "2026-12-27" }, { sport: "BADMINTON", date: "today" },
+  ]) assert.equal(openMatchesQuerySchema.safeParse(invalid).success, false, JSON.stringify(invalid));
+});
+
+test("open match list rejects unknown, duplicate or invalid query values before database access", async () => {
+  const context = (url) => ({ req: { url }, json: (body, status) => ({ body, status }) });
+  for (const query of ["?unknown=x", "?sport=TENNIS", "?date=2026-02-30", "?date=2026-12-27&date=2026-12-28",
+    "?sport=FOOTBALL&sport=BADMINTON", "?date=2026-1-1"]) {
+    const response = await listMatches(context(`https://sportsync.test/matches${query}`));
+    assert.equal(response.status, 400, query);
+    assert.deepEqual(response.body, { error: "Invalid query" });
+  }
+});
+
+test("open match discovery filters by sport code and Vietnam day range only when requested", async () => {
+  const mock = () => {
+    const state = {};
+    const chain = {
+      innerJoin: () => chain,
+      where: (where) => { state.predicate = where; return chain; },
+      orderBy: () => chain,
+      limit: async () => [],
+    };
+    const db = { select: (fields) => { state.selection = fields; return { from: () => chain }; } };
+    return { state, db };
+  };
+  const unfiltered = mock();
+  assert.deepEqual(await openRooms(unfiltered.db, new Date("2026-12-27T03:00:00.000Z")), { matches: [] });
+  const plain = new PgDialect().sqlToQuery(unfiltered.state.predicate);
+  assert.doesNotMatch(plain.sql, /"sports"\."code" =/);
+  assert.doesNotMatch(plain.sql, /"match_rooms"\."starts_at"/);
+  for (const field of ["sportCode", "sportName", "teamName", "locationName", "locationAddress",
+    "playType", "level", "minPlayers", "maxPlayers", "filledPlayers"]) {
+    assert.ok(field in unfiltered.state.selection, field);
+  }
+
+  const filtered = mock();
+  const start = new Date("2026-12-27T17:00:00.000Z");
+  const end = new Date("2026-12-28T17:00:00.000Z");
+  await openRooms(filtered.db, new Date("2026-12-27T03:00:00.000Z"), {
+    sport: "BADMINTON", start, end,
+  });
+  const query = new PgDialect().sqlToQuery(filtered.state.predicate);
+  assert.match(query.sql, /"sports"\."code" =/);
+  assert.match(query.sql, /"match_rooms"\."starts_at" >=/);
+  assert.match(query.sql, /"match_rooms"\."starts_at" </);
+  assert.ok(query.params.includes("BADMINTON"));
+  assert.ok(query.params.includes(start.toISOString()));
+  assert.ok(query.params.includes(end.toISOString()));
+});
 
 test("webhook rejects malformed and forged payload in both runtimes", async () => {
   const path = "/payments/payos/webhook";
@@ -169,6 +231,22 @@ test("cutoff requires venue approval, enough paid players and sufficient funds",
   assert.equal(cutoffDecision(baseline), "PENDING_SETTLEMENT");
   assert.equal(cutoffDecision({ ...baseline, confirmedFunds: 100000 }), "CONFIRMED");
   assert.throws(() => cutoffDecision({ ...baseline, confirmedFunds: 100001 }));
+});
+
+test("match creation schema accepts partner slots and validated manual locations", () => {
+  const partner = { courtSlotId: "11111111-1111-4111-8111-111111111111", minPlayers: 2, maxPlayers: 10 };
+  assert.equal(createMatchSchema.safeParse(partner).success, true);
+  const manual = {
+    locationType: "MANUAL", sportCode: "FOOTBALL", locationName: "Sân Tuyên Sơn",
+    locationAddress: "Khu thể thao Tuyên Sơn", startsAt: "2026-12-26T11:00:00.000Z",
+    endsAt: "2026-12-26T12:00:00.000Z", courtPrice: 200000, minPlayers: 2, maxPlayers: 10,
+  };
+  assert.equal(createMatchSchema.safeParse(manual).success, true);
+  assert.equal(createMatchSchema.safeParse({ ...manual, endsAt: manual.startsAt }).success, false);
+  assert.equal(createMatchSchema.safeParse({ ...manual, sportCode: "TENNIS" }).success, false);
+  assert.equal(createMatchSchema.safeParse({ ...manual, courtPrice: 0 }).success, false);
+  assert.equal(createMatchSchema.safeParse({ ...manual, minPlayers: 11, maxPlayers: 10 }).success, false);
+  assert.equal(createMatchSchema.safeParse({ ...manual, extra: true }).success, false);
 });
 
 test("top-up amount schema enforces integer VND bounds within 10,000 to 10,000,000", () => {

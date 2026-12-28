@@ -59,7 +59,7 @@ test("editing an approved or rejected venue atomically returns it to review with
   const dialect = new PgDialect();
   const statusSql = dialect.sqlToQuery(values.status).sql;
   const whereSql = dialect.sqlToQuery(where).sql;
-  assert.match(statusSql, /CASE WHEN .*status.* IN \('ACTIVE', 'INACTIVE'\) THEN 'PENDING_REVIEW' ELSE .*status.* END/);
+  assert.match(statusSql, /CASE WHEN .*status.* IN \('ACTIVE', 'INACTIVE'\) AND .*suspended_at.* IS NULL THEN 'PENDING_REVIEW' ELSE .*status.* END/);
   assert.match(whereSql, /owner_user_id/);
   assert.deepEqual(Object.keys(values).sort(), ["name", "status"]);
 });
@@ -67,17 +67,27 @@ test("editing an approved or rejected venue atomically returns it to review with
 test("admin decision is conditional on PENDING_REVIEW and maps outcomes", async () => {
   for (const [decision, status] of [["APPROVED", "ACTIVE"], ["REJECTED", "INACTIVE"]]) {
     let update;
-    const db = { update: () => ({ set: (values) => {
-      update = values;
-      return { where: (condition) => ({ returning: async () => {
-        const query = new PgDialect().sqlToQuery(condition);
-        assert.match(query.sql, /venues.*status/);
-        assert.ok(query.params.includes("PENDING_REVIEW"));
-        return [{ id: uuid, status: values.status }];
-      } }) };
-    } }) };
-    assert.equal((await decideVenue(db, uuid, decision)).status, status);
+    let audit;
+    const tx = {
+      update: () => ({ set: (values) => {
+        update = values;
+        return { where: (condition) => ({ returning: async () => {
+          const query = new PgDialect().sqlToQuery(condition);
+          assert.match(query.sql, /venues.*status/);
+          assert.ok(query.params.includes("PENDING_REVIEW"));
+          return [{ id: uuid, status: values.status }];
+        } }) };
+      } }),
+      insert: () => ({ values: (values) => { audit = values; return Promise.resolve(); } }),
+    };
+    const db = { transaction: (run) => run(tx) };
+    const reason = decision === "REJECTED" ? "Location unverifiable" : "Checked documents";
+    assert.equal((await decideVenue(db, uuid, uuid, decision, reason)).status, status);
     assert.equal(update.status, status);
+    assert.equal(update.reviewedByUserId, uuid);
+    assert.equal(update.reviewNote, reason);
+    assert.equal(audit.action, decision === "REJECTED" ? "VENUE_REJECTED" : "VENUE_APPROVED");
+    assert.equal(audit.note, reason);
   }
 });
 
@@ -121,14 +131,15 @@ test("match creation rejects a pending venue or inactive court before booking/pa
 });
 
 test("stale decisions conflict and missing venue returns 404", async () => {
+  const tx = { update: () => ({ set: () => ({ where: () => ({ returning: async () => [] }) }) }) };
   const db = {
-    update: () => ({ set: () => ({ where: () => ({ returning: async () => [] }) }) }),
+    transaction: (run) => run(tx),
     select: () => ({ from: () => ({ where: () => Promise.resolve([{ id: uuid }]) }) }),
   };
-  await assert.rejects(decideVenue(db, uuid, "APPROVED"),
+  await assert.rejects(decideVenue(db, uuid, uuid, "APPROVED", "Checked"),
     (error) => error instanceof HTTPException && error.status === 409);
   db.select = () => ({ from: () => ({ where: () => Promise.resolve([]) }) });
-  await assert.rejects(decideVenue(db, uuid, "APPROVED"),
+  await assert.rejects(decideVenue(db, uuid, uuid, "APPROVED", "Checked"),
     (error) => error instanceof HTTPException && error.status === 404);
 });
 

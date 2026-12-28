@@ -7,6 +7,7 @@ import {
   recordTopupPayment, saveTopupLink, topupView,
 } from "./wallets.repository.js";
 import { TOPUP_LINK_TTL_MS } from "./wallets.policy.js";
+import { getAppliedSettings } from "../settings/settings.service.js";
 
 type Bindings = AppEnv["Bindings"];
 type TopupRow = Awaited<ReturnType<typeof createTopup>>;
@@ -56,8 +57,13 @@ export async function summary(env: Bindings, actor: { id: string }) {
 }
 
 export async function create(env: Bindings, actor: { id: string }, input: { amount: number }) {
-  const expiresAt = new Date(Date.now() + TOPUP_LINK_TTL_MS);
-  const topup = await withDb(env.DATABASE_URL, (db) => createTopup(db, actor.id, input.amount, expiresAt));
+  const topup = await withDb(env.DATABASE_URL, async (db) => {
+    const settings = await getAppliedSettings(db);
+    const ttlMs = settings.paymentTimeoutMinutes
+      ? settings.paymentTimeoutMinutes * 60_000
+      : TOPUP_LINK_TTL_MS;
+    return createTopup(db, actor.id, input.amount, new Date(Date.now() + ttlMs));
+  });
   try {
     return { topup: topupView(await attachLink(env, topup)) };
   } catch {

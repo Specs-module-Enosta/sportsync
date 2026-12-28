@@ -8,6 +8,8 @@ import {
   createCourt as createCourtService,
   createVenue as createVenueService,
   createCourtSlots as createCourtSlotsService,
+  deleteCourt as deleteCourtService,
+  deleteVenue as deleteVenueService,
   getCourtSchedule as getCourtScheduleService,
   getOwnerProfile as getOwnerProfileService,
   listActiveSports,
@@ -80,6 +82,16 @@ export async function patchVenue(c: Context<AppEnv>) {
   return c.json({ data });
 }
 
+export async function deleteVenue(c: Context<AppEnv>) {
+  const parsedId = z.uuid().safeParse(c.req.param("venueId"));
+  if (!parsedId.success) return c.json({ error: "Invalid venue id" }, 400);
+  const owner = c.get("authUser");
+  const data = await withDb(c.env.DATABASE_URL, (db) =>
+    deleteVenueService(db, owner.id, parsedId.data),
+  );
+  return c.json({ data });
+}
+
 export async function getOwnerCourts(c: Context<AppEnv>) {
   const owner = c.get("authUser");
   const courts = await withDb(c.env.DATABASE_URL, (db) => listOwnerCourts(db, owner.id));
@@ -104,6 +116,16 @@ export async function patchCourt(c: Context<AppEnv>) {
     updateCourtService(db, owner.id, parsedCourtId.data, parsed.data),
   );
   return c.json({ data: court });
+}
+
+export async function deleteCourt(c: Context<AppEnv>) {
+  const parsedCourtId = z.uuid().safeParse(c.req.param("courtId"));
+  if (!parsedCourtId.success) return c.json({ error: "Invalid court id" }, 400);
+  const owner = c.get("authUser");
+  const data = await withDb(c.env.DATABASE_URL, (db) =>
+    deleteCourtService(db, owner.id, parsedCourtId.data),
+  );
+  return c.json({ data });
 }
 
 export async function postCourtSlots(c: Context<AppEnv>) {

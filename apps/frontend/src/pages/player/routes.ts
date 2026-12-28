@@ -11,6 +11,7 @@ export const routes: PageRoute[] = [
   { path: "/nguoi-choi/trinh-do-the-thao", title: "Người chơi - Trình độ thể thao", Component: lazy(() => import("./PlayerSportSkillLevels")) },
   { path: "/nguoi-choi/trung-tam-thong-bao", title: "Người chơi - Trung tâm thông báo", Component: lazy(() => import("./PlayerNotificationCenter")) },
   { path: "/nguoi-choi/danh-gia-nguoi-choi", title: "Người chơi - Đánh giá người chơi", Component: lazy(() => import("./PlayerReviews")) },
+  { path: "/nguoi-choi/bao-cao-vi-pham", title: "Người chơi - Báo cáo vi phạm", Component: lazy(() => import("./PlayerReport")) },
   { path: "/nguoi-choi/ho-so-ca-nhan", title: "Người chơi - Hồ sơ cá nhân", Component: lazy(() => import("./PlayerProfile")) },
   { path: "/nguoi-choi/chinh-sua-ho-so", title: "Người chơi - Chỉnh sửa hồ sơ", Component: lazy(() => import("./PlayerEditProfile")) },
   { path: "/nguoi-choi/diem-danh-qr", title: "Người chơi - Điểm danh QR", Component: lazy(() => import("./PlayerQrCheckIn")) },

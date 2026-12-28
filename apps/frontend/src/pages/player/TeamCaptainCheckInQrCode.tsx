@@ -1,631 +1,307 @@
 "use client";
 
-import { useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { AppHeader } from "@/ui/components/AppHeader";
-
 import { Avatar } from "@/ui/components/Avatar";
 import { Badge } from "@/ui/components/Badge";
+import { formatVietnamDateTime, formatVietnamTime, validUuid } from "@/lib/matches-api";
+import {
+  attendanceStatusLabel, getCheckinToken, getPlayerTeam, getPlayerTeams, teamStatusLabel,
+  type PlayerTeam, type PlayerTeamDetail,
+} from "@/lib/player-api";
+import { PlayerEmpty, PlayerError, PlayerLoading } from "./PlayerStates";
 
-function HostCheckinQrCode() {
+function countdown(expiresAt: string | null, now: number): string {
+  if (!expiresAt) return "--:--";
+  const remaining = Math.max(0, Math.floor((Date.parse(expiresAt) - now) / 1000));
+  const minutes = String(Math.floor(remaining / 60)).padStart(2, "0");
+  const seconds = String(remaining % 60).padStart(2, "0");
+  return `${minutes}:${seconds}`;
+}
+
+function TeamCaptainCheckInQrCode() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const queryMatchId = validUuid(searchParams.get("matchId")) ? searchParams.get("matchId") : null;
+  const [hostedTeams, setHostedTeams] = useState<PlayerTeam[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(queryMatchId);
+  const [detail, setDetail] = useState<PlayerTeamDetail | null>(null);
+  const [token, setToken] = useState("");
+  const [expiresAt, setExpiresAt] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [loading, setLoading] = useState(true);
+  const [tokenLoading, setTokenLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [revision, setRevision] = useState(0);
+  const [tokenRevision, setTokenRevision] = useState(0);
+  const copiedTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getPlayerTeams("all", controller.signal)
+      .then((teams) => {
+        if (controller.signal.aborted) return;
+        const hosted = teams.filter((team) => team.isHost && !["COMPLETED", "CANCELLED", "EXPIRED"].includes(team.status.toUpperCase()));
+        setHostedTeams(hosted);
+        setSelectedId((current) => current ?? hosted.find((team) => team.status.toUpperCase() === "OPEN")?.id ?? hosted[0]?.id ?? null);
+        setError("");
+      })
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Không thể tải danh sách đội.");
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [revision]);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    const controller = new AbortController();
+    getPlayerTeam(selectedId, controller.signal)
+      .then((result) => { if (!controller.signal.aborted) { setDetail(result); setError(""); } })
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Không thể tải thông tin đội.");
+      });
+    return () => controller.abort();
+  }, [selectedId, revision]);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    const controller = new AbortController();
+    getCheckinToken(selectedId, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setToken(result.token);
+        setExpiresAt(result.expiresAt);
+        setError("");
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        setToken("");
+        setExpiresAt(null);
+        setError(cause instanceof Error ? cause.message : "Không thể tạo mã điểm danh.");
+      })
+      .finally(() => { if (!controller.signal.aborted) setTokenLoading(false); });
+    return () => controller.abort();
+  }, [selectedId, tokenRevision]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!(expiresAt && Date.parse(expiresAt) <= now && !tokenLoading && selectedId)) return;
+    const timer = window.setTimeout(() => {
+      setTokenLoading(true);
+      setTokenRevision((value) => value + 1);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [expiresAt, now, tokenLoading, selectedId]);
+
+  useEffect(() => () => {
+    if (copiedTimer.current) window.clearTimeout(copiedTimer.current);
+  }, []);
+
+  const retry = useCallback(() => { setLoading(true); setError(""); setRevision((value) => value + 1); }, []);
+
+  const refreshTimer = useCallback(() => {
+    setNow(Date.now());
+    setRevision((value) => value + 1);
+  }, []);
+
+  const participants = useMemo(() => detail?.participants ?? [], [detail]);
+  const activeMembers = useMemo(() =>
+    participants.filter((item) => ["PAID", "HOLD"].includes(item.status.toUpperCase())),
+  [participants]);
+  const presentCount = activeMembers.filter((item) => item.attendanceStatus === "PRESENT").length;
+  const absentCount = activeMembers.filter((item) => ["ABSENT", "LATE"].includes((item.attendanceStatus ?? "").toUpperCase())).length;
+  const notCheckedCount = Math.max(0, activeMembers.length - presentCount - absentCount);
+
+  async function copyToken() {
+    if (!token) return;
+    try {
+      await navigator.clipboard.writeText(token);
+      setNotice("Đã sao chép mã điểm danh.");
+      if (copiedTimer.current) window.clearTimeout(copiedTimer.current);
+      copiedTimer.current = window.setTimeout(() => setNotice(""), 2500);
+    } catch {
+      setNotice("Không thể sao chép tự động. Hãy chọn và sao chép mã bên dưới.");
+    }
+  }
+
+  if (loading && hostedTeams.length === 0) {
+    return (
+      <div className="flex min-h-full w-full flex-col items-start bg-neutral-50">
+        <AppHeader mode="player" />
+        <main className="mx-auto w-full max-w-[1120px] px-8 py-8 mobile:px-4"><PlayerLoading /></main>
+      </div>
+    );
+  }
+
   return (
-    <div
-      className="flex w-full flex-col items-start bg-neutral-50 min-h-full"
-    >
+    <div className="flex min-h-full w-full flex-col items-start bg-neutral-50">
       <AppHeader mode="player" />
-      <main
-        className="flex w-full max-w-[1280px] flex-col items-start gap-6 px-8 py-8 mx-auto mobile:px-4 mobile:py-5"
-      >
-        <div
-          className="flex w-full items-center cursor-pointer" onClick={(e) => { e.stopPropagation(); navigate("/nguoi-choi/doi-cua-toi"); }}
-        >
-          <span
-            className="font-['Be_Vietnam_Pro'] text-[13px] font-[600] leading-[20px] text-brand-700"
-          >
-            Về danh sách đội của tôi
-          </span>
+      <main className="mx-auto flex w-full max-w-[1120px] flex-col items-start gap-6 px-8 py-8 mobile:px-4 mobile:py-5">
+        <div className="flex w-full flex-wrap items-start justify-between gap-4">
+          <div className="flex flex-col items-start gap-1.5">
+            <span className="cursor-pointer text-caption font-caption text-subtext-color" onClick={() => navigate("/nguoi-choi/doi-cua-toi")}>
+              Về danh sách đội của tôi
+            </span>
+            <span className="text-caption-bold font-caption-bold text-brand-700">ĐỘI BẠN ĐÃ TẠO</span>
+            <h1 className="text-heading-1 font-heading-1 text-default-font mobile:text-heading-2 mobile:font-heading-2">Điểm danh thành viên</h1>
+            <p className="text-body font-body text-subtext-color">Theo dõi người chơi có mặt và hỗ trợ mọi người vào sân đúng giờ.</p>
+          </div>
         </div>
-        <div
-          className="flex w-full flex-col items-start gap-2"
-        >
-          <span
-            className="font-['Be_Vietnam_Pro'] text-[13px] font-[600] leading-[20px] text-brand-700"
-          >
-            ĐỘI BẠN ĐÃ TẠO
-          </span>
-          <h1
-            className="w-full font-['Be_Vietnam_Pro'] text-[30px] font-[700] leading-[36px] text-neutral-900 mobile:text-[24px] mobile:leading-[32px] mobile:tracking-normal"
-          >
-            Điểm danh thành viên
-          </h1>
-          <p
-            className="w-full font-['Be_Vietnam_Pro'] text-[14px] font-[400] leading-[24px] text-neutral-600"
-          >
-            Theo dõi người chơi có mặt và hỗ trợ mọi người vào sân đúng giờ.
-          </p>
-        </div>
-        <section
-          className="flex w-full flex-wrap items-center justify-between rounded-2xl border border-solid border-neutral-200 bg-white px-6 py-5 gap-4"
-        >
-          <div
-            className="flex flex-col items-start gap-1"
-          >
-            <div className="flex items-center gap-2">
-              <span
-                className="font-['Be_Vietnam_Pro'] text-[12px] font-[600] leading-[18px] text-[#6d28d9] rounded-lg bg-[#f5f3ff] px-3 py-1"
+
+        {error && <PlayerError message={error} onRetry={retry} />}
+        {!error && !loading && hostedTeams.length === 0 && (
+          <PlayerEmpty>
+            Bạn chưa có đội nào đang mở.{" "}
+            <span className="cursor-pointer font-semibold text-brand-700" onClick={() => navigate("/tao-doi-1-thong-tin-doi")}>Tạo đội mới</span>
+          </PlayerEmpty>
+        )}
+        {hostedTeams.length > 1 && (
+          <div className="flex w-full flex-wrap items-center gap-2">
+            <span className="text-caption font-caption text-subtext-color">Chọn đội:</span>
+            {hostedTeams.map((team) => (
+              <button
+                key={team.id}
+                type="button"
+                onClick={() => { setDetail(null); setTokenLoading(true); setSelectedId(team.id); }}
+                className={`rounded-full px-3 py-1 text-caption ${selectedId === team.id ? "bg-brand-600 font-caption-bold text-white" : "border border-solid border-neutral-border bg-white text-default-font"}`}
               >
-                Cầu lông
-              </span>
-              <span
-                className="font-['Be_Vietnam_Pro'] text-[12px] font-[600] leading-[18px] text-success-800 rounded-lg bg-success-50 px-3 py-1"
-              >
-                Đang diễn ra
-              </span>
-            </div>
-            <h2
-              className="text-heading-3 font-heading-3 text-neutral-900"
-            >
-              Cầu lông đôi tối thứ Sáu
-            </h2>
+                {team.sportName} · {formatVietnamDateTime(team.startsAt)}
+              </button>
+            ))}
           </div>
-          <div
-            className="flex flex-col items-start gap-1"
-          >
-            <p
-              className="font-['Be_Vietnam_Pro'] text-[13px] font-[600] leading-[20px] text-neutral-900"
-            >
-              Thứ Sáu, 19/12 · 19:00–21:00
-            </p>
-            <p
-              className="font-['Be_Vietnam_Pro'] text-[13px] font-[400] leading-[20px] text-neutral-600"
-            >
-              Sân Cầu lông Tiên Sơn · Hải Châu, Đà Nẵng · Sân 3
-            </p>
-          </div>
-          <div
-            className="flex flex-col items-start gap-1"
-          >
-            <p
-              className="font-['Be_Vietnam_Pro'] text-[12px] font-[400] leading-[18px] text-neutral-600"
-            >
-              Số người tham gia
-            </p>
-            <p
-              className="font-['Be_Vietnam_Pro'] text-[16px] font-[700] leading-[24px] text-neutral-900"
-            >
-              4 / 6 người
-            </p>
-          </div>
-        </section>
-        <section
-          className="w-full gap-5 grid grid-cols-[0.9fr_1.1fr] items-stretch mobile:grid-cols-1 mobile:items-stretch"
-        >
-          <div
-            className="flex flex-col items-start gap-5 rounded-3xl border border-solid border-neutral-200 bg-white px-6 py-6"
-          >
-            <div
-              className="flex w-full flex-col items-start gap-1"
-            >
-              <h2
-                className="text-heading-3 font-heading-3 text-neutral-900"
-              >
-                Mã QR điểm danh
-              </h2>
-              <p
-                className="font-['Be_Vietnam_Pro'] text-[13px] font-[400] leading-[20px] text-neutral-600"
-              >
-                Mời thành viên quét mã khi đến sân.
+        )}
+
+        {detail && (
+          <section className="flex w-full flex-wrap items-center justify-between gap-4 rounded-2xl border border-solid border-neutral-200 bg-white px-6 py-5 mobile:items-start">
+            <div className="flex flex-col items-start gap-1">
+              <div className="flex flex-wrap gap-2">
+                <Badge variant="brand">{detail.team.sportName}</Badge>
+                <Badge variant={detail.team.status.toUpperCase() === "OPEN" ? "success" : "warning"}>{teamStatusLabel(detail.team.status)}</Badge>
+              </div>
+              <h2 className="text-heading-3 font-heading-3 text-neutral-900">{detail.team.sportName} · {detail.team.venueName}</h2>
+              <p className="text-[13px] leading-[20px] text-neutral-600">
+                {formatVietnamDateTime(detail.team.startsAt)} · {formatVietnamTime(detail.team.startsAt)}–{formatVietnamTime(detail.team.endsAt)}
               </p>
             </div>
-            <div
-              className="flex w-full items-center justify-center rounded-2xl bg-white px-5 py-5"
-            >
-              <svg
-                className="font-['Inter'] text-[14px] font-[400] leading-[20px] text-default-font h-64 w-64"
-                width="1em"
-                height="1em"
-                viewBox="0 0 210 210"
-              >
-                <rect
-                  x="0"
-                  y="0"
-                  width="70"
-                  height="70"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="10"
-                  y="10"
-                  width="50"
-                  height="50"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(255 255 255)"
-                />
-                <rect
-                  x="20"
-                  y="20"
-                  width="30"
-                  height="30"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="140"
-                  y="0"
-                  width="70"
-                  height="70"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="150"
-                  y="10"
-                  width="50"
-                  height="50"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(255 255 255)"
-                />
-                <rect
-                  x="160"
-                  y="20"
-                  width="30"
-                  height="30"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="0"
-                  y="140"
-                  width="70"
-                  height="70"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="10"
-                  y="150"
-                  width="50"
-                  height="50"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(255 255 255)"
-                />
-                <rect
-                  x="20"
-                  y="160"
-                  width="30"
-                  height="30"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="80"
-                  y="0"
-                  width="10"
-                  height="20"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="100"
-                  y="10"
-                  width="20"
-                  height="10"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="90"
-                  y="30"
-                  width="10"
-                  height="30"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="110"
-                  y="40"
-                  width="20"
-                  height="10"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="80"
-                  y="80"
-                  width="50"
-                  height="50"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(37 99 235)"
-                />
-                <rect
-                  x="90"
-                  y="90"
-                  width="30"
-                  height="30"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(255 255 255)"
-                />
-                <rect
-                  x="100"
-                  y="100"
-                  width="10"
-                  height="10"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="150"
-                  y="80"
-                  width="20"
-                  height="10"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="180"
-                  y="90"
-                  width="30"
-                  height="10"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="140"
-                  y="110"
-                  width="10"
-                  height="20"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="170"
-                  y="110"
-                  width="20"
-                  height="20"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="80"
-                  y="150"
-                  width="10"
-                  height="30"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="100"
-                  y="150"
-                  width="30"
-                  height="10"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="90"
-                  y="180"
-                  width="20"
-                  height="20"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="120"
-                  y="170"
-                  width="10"
-                  height="30"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="140"
-                  y="150"
-                  width="10"
-                  height="10"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="160"
-                  y="150"
-                  width="20"
-                  height="20"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="190"
-                  y="150"
-                  width="20"
-                  height="10"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="150"
-                  y="180"
-                  width="30"
-                  height="10"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="190"
-                  y="180"
-                  width="20"
-                  height="30"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="10"
-                  y="80"
-                  width="20"
-                  height="10"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="40"
-                  y="90"
-                  width="20"
-                  height="20"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="10"
-                  y="110"
-                  width="20"
-                  height="10"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-                <rect
-                  x="50"
-                  y="120"
-                  width="20"
-                  height="10"
-                  rx="0"
-                  ry="0"
-                  fill="rgb(16 27 53)"
-                />
-              </svg>
+            <div className="flex flex-col items-start gap-1">
+              <span className="text-caption font-caption text-subtext-color">Số người tham gia</span>
+              <span className="text-body-bold font-body-bold text-neutral-900">{activeMembers.length} / {detail.team.maxPlayers} người</span>
             </div>
-            <div
-              className="flex w-full items-center justify-between rounded-xl bg-neutral-50 px-4 py-3"
-            >
-              <span
-                className="font-['Be_Vietnam_Pro'] text-[14px] font-[600] leading-[20px] text-neutral-900"
-              >
-                Mã sẽ làm mới sau
-              </span>
-              <span
-                className="font-['Be_Vietnam_Pro'] text-[14px] font-[700] leading-[20px] text-brand-700"
-              >
-                00:45
-              </span>
-            </div>
-            <p
-              className="w-full font-['Be_Vietnam_Pro'] text-[12px] font-[400] leading-[18px] text-neutral-600"
-            >
-              Giữ màn hình này sáng để thành viên quét mã nhanh chóng.
+            <p className="text-[13px] leading-[20px] text-neutral-700">
+              {detail.team.venueName} · {detail.team.areaName}, {detail.team.city} · {detail.team.courtName}
             </p>
-          </div>
-          <div
-            className="flex flex-col items-start gap-5 rounded-3xl border border-solid border-neutral-200 bg-white px-6 py-6"
-          >
-            <div
-              className="flex w-full flex-wrap items-end justify-between gap-3"
-            >
-              <div
-                className="flex flex-col items-start gap-1"
-              >
-                <h2
-                  className="text-heading-3 font-heading-3 text-neutral-900"
-                >
-                  Danh sách điểm danh
-                </h2>
-                <p
-                  className="font-['Be_Vietnam_Pro'] text-[13px] font-[400] leading-[20px] text-neutral-600"
-                >
-                  Trạng thái của các thành viên trong đội.
-                </p>
+          </section>
+        )}
+
+        {detail && (
+          <section className="grid w-full grid-cols-[1.1fr_0.9fr] items-stretch gap-5 mobile:grid-cols-1">
+            <div className="flex flex-col items-start gap-5 rounded-3xl bg-neutral-950 px-6 py-6 text-white">
+              <div className="flex w-full flex-wrap items-end justify-between gap-3">
+                <div className="flex flex-col items-start gap-1">
+                  <h2 className="text-heading-3 font-heading-3 text-white">Mã điểm danh</h2>
+                  <p className="text-[13px] leading-[20px] text-neutral-300">
+                    Thành viên nhập mã này (hoặc mở trang Điểm danh QR) để xác nhận có mặt.
+                  </p>
+                </div>
+                <Badge variant="success">{detail.team.isHost ? "Đội trưởng" : "Thành viên"}</Badge>
               </div>
-              <span
-                className="font-['Be_Vietnam_Pro'] text-[13px] font-[600] leading-[20px] text-neutral-700"
-              >
-                4 thành viên
-              </span>
+              <div className="flex min-h-[180px] w-full flex-col items-center justify-center gap-4 rounded-2xl border border-dashed border-neutral-700 bg-neutral-900 px-5 py-6">
+                {tokenLoading && !token && <span role="status" className="text-[13px] text-neutral-300">Đang tạo mã…</span>}
+                {!tokenLoading && !token && <span className="text-center text-[13px] text-neutral-300">Chưa thể tạo mã điểm danh. Hãy bấm làm mới.</span>}
+                {token && (
+                  <>
+                    <code data-testid="checkin-token" className="select-all break-all text-center font-mono text-[16px] font-bold leading-[26px] tracking-wide text-[#d5f34a]">
+                      {token}
+                    </code>
+                    <p className="text-center text-[12px] leading-[18px] text-neutral-400">
+                      Mã chỉ dùng cho đội này và hết hạn sau ít phút.
+                    </p>
+                  </>
+                )}
+              </div>
+              <div className="flex w-full items-center justify-between rounded-xl bg-neutral-900 px-4 py-3">
+                <span className="text-[14px] font-semibold leading-[20px] text-neutral-100">Mã sẽ làm mới sau</span>
+                <span className="text-[14px] font-bold leading-[20px] text-[#d5f34a]">{countdown(expiresAt, now)}</span>
+              </div>
+              <div className="flex w-full flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() => void copyToken()}
+                  disabled={!token}
+                  className="flex-1 rounded-xl bg-brand-600 px-5 py-3 text-center text-[14px] font-semibold text-white disabled:opacity-50"
+                >
+                  Sao chép mã
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setTokenLoading(true); setTokenRevision((value) => value + 1); }}
+                  disabled={tokenLoading}
+                  className="flex-1 rounded-xl border border-neutral-600 px-5 py-3 text-center text-[14px] font-semibold text-white disabled:opacity-50"
+                >
+                  Làm mới mã
+                </button>
+              </div>
+              <p className="w-full text-[12px] leading-[18px] text-neutral-400">
+                Giữ màn hình này sáng để thành viên nhập mã nhanh chóng.
+              </p>
+              {notice && <p role="status" className="w-full rounded-lg bg-neutral-900 px-3 py-2 text-[13px] text-[#d5f34a]">{notice}</p>}
             </div>
-            <div
-              className="w-full gap-3 grid grid-cols-3 items-stretch mobile:grid-cols-1 mobile:items-stretch"
-            >
-              <div
-                className="flex flex-col items-start gap-1 rounded-xl bg-success-50 px-4 py-4"
-              >
-                <span
-                  className="font-['Be_Vietnam_Pro'] text-[24px] font-[700] leading-[32px] text-success-800"
-                >
-                  2
-                </span>
-                <span
-                  className="font-['Be_Vietnam_Pro'] text-[12px] font-[500] leading-[18px] text-success-800"
-                >
-                  Đã có mặt
-                </span>
-              </div>
-              <div
-                className="flex flex-col items-start gap-1 rounded-xl bg-warning-50 px-4 py-4"
-              >
-                <span
-                  className="font-['Be_Vietnam_Pro'] text-[24px] font-[700] leading-[32px] text-warning-800"
-                >
-                  1
-                </span>
-                <span
-                  className="font-['Be_Vietnam_Pro'] text-[12px] font-[500] leading-[18px] text-warning-800"
-                >
-                  Đang xác nhận
-                </span>
-              </div>
-              <div
-                className="flex flex-col items-start gap-1 rounded-xl bg-neutral-100 px-4 py-4"
-              >
-                <span
-                  className="font-['Be_Vietnam_Pro'] text-[24px] font-[700] leading-[32px] text-neutral-900"
-                >
-                  1
-                </span>
-                <span
-                  className="font-['Be_Vietnam_Pro'] text-[12px] font-[500] leading-[18px] text-neutral-700"
-                >
-                  Chưa điểm danh
-                </span>
-              </div>
-            </div>
-            <div
-              className="flex w-full flex-col items-start gap-1"
-            >
-              <div
-                className="flex w-full items-center gap-3 border-b border-solid border-neutral-200 py-3"
-              >
-                <Avatar
-                  size="medium"
-                  image="https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=200&q=80&auto=format&fit=crop"
-                />
-                <div
-                  className="flex grow shrink-0 basis-0 flex-col items-start"
-                >
-                  <span
-                    className="text-body-bold font-body-bold text-default-font"
-                  >
-                    Minh Trần · Đội trưởng
-                  </span>
-                  <span
-                    className="text-caption font-caption text-subtext-color"
-                  >
-                    Có mặt lúc 18:48
-                  </span>
+
+            <div className="flex flex-col items-start gap-5 rounded-3xl border border-solid border-neutral-200 bg-white px-6 py-6">
+              <div className="flex w-full flex-wrap items-end justify-between gap-3">
+                <div className="flex flex-col items-start gap-1">
+                  <h2 className="text-heading-3 font-heading-3 text-neutral-900">Danh sách điểm danh</h2>
+                  <p className="text-[13px] leading-[20px] text-neutral-600">Trạng thái của các thành viên trong đội.</p>
                 </div>
-                <Badge variant="success">
-                  Đã có mặt
-                </Badge>
+                <button type="button" onClick={refreshTimer} className="text-[13px] font-semibold text-neutral-700 underline">
+                  Làm mới ({activeMembers.length} thành viên)
+                </button>
               </div>
-              <div
-                className="flex w-full items-center gap-3 border-b border-solid border-neutral-200 py-3"
-              >
-                <Avatar
-                  size="medium"
-                  image="https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=200&q=80&auto=format&fit=crop"
-                />
-                <div
-                  className="flex grow shrink-0 basis-0 flex-col items-start"
-                >
-                  <span
-                    className="text-body-bold font-body-bold text-default-font"
-                  >
-                    Thu Hà
-                  </span>
-                  <span
-                    className="text-caption font-caption text-subtext-color"
-                  >
-                    Có mặt lúc 18:56
-                  </span>
+              <div className="grid w-full grid-cols-3 items-stretch gap-3 mobile:grid-cols-1">
+                <div className="flex flex-col items-start gap-1 rounded-xl bg-success-50 px-4 py-4">
+                  <span className="text-[24px] font-bold leading-[32px] text-success-800">{presentCount}</span>
+                  <span className="text-[12px] font-medium leading-[18px] text-success-800">Đã có mặt</span>
                 </div>
-                <Badge variant="success">
-                  Đã có mặt
-                </Badge>
+                <div className="flex flex-col items-start gap-1 rounded-xl bg-warning-50 px-4 py-4">
+                  <span className="text-[24px] font-bold leading-[32px] text-warning-800">{absentCount}</span>
+                  <span className="text-[12px] font-medium leading-[18px] text-warning-800">Vắng / muộn</span>
+                </div>
+                <div className="flex flex-col items-start gap-1 rounded-xl bg-neutral-100 px-4 py-4">
+                  <span className="text-[24px] font-bold leading-[32px] text-neutral-800">{notCheckedCount}</span>
+                  <span className="text-[12px] font-medium leading-[18px] text-neutral-700">Chưa điểm danh</span>
+                </div>
               </div>
-              <div
-                className="flex w-full items-center gap-3 border-b border-solid border-neutral-200 py-3"
-              >
-                <Avatar
-                  size="medium"
-                  image="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&q=80&auto=format&fit=crop"
-                />
-                <div
-                  className="flex grow shrink-0 basis-0 flex-col items-start"
-                >
-                  <span
-                    className="text-body-bold font-body-bold text-default-font"
-                  >
-                    Đức Lê
-                  </span>
-                  <span
-                    className="text-caption font-caption text-subtext-color"
-                  >
-                    Quét mã lúc 18:59
-                  </span>
-                </div>
-                <Badge variant="warning">
-                  Đang xác nhận
-                </Badge>
-              </div>
-              <div
-                className="flex w-full items-center gap-3 py-3"
-              >
-                <Avatar
-                  size="medium"
-                  image="https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=200&q=80&auto=format&fit=crop"
-                />
-                <div
-                  className="flex grow shrink-0 basis-0 flex-col items-start"
-                >
-                  <span
-                    className="text-body-bold font-body-bold text-default-font"
-                  >
-                    Quang Huy
-                  </span>
-                  <span
-                    className="text-caption font-caption text-subtext-color"
-                  >
-                    Chưa quét mã
-                  </span>
-                </div>
-                <Badge variant="neutral">
-                  Chưa điểm danh
-                </Badge>
+              <div className="flex w-full flex-col">
+                {activeMembers.length === 0 && <p className="py-4 text-[13px] text-neutral-600">Chưa có thành viên nào trong đội.</p>}
+                {activeMembers.map((member) => {
+                  const present = member.attendanceStatus === "PRESENT";
+                  return (
+                    <div key={member.id} className="flex w-full items-center gap-3 border-b border-solid border-neutral-200 py-3">
+                      <Avatar size="medium" />
+                      <div className="flex grow shrink-0 basis-0 flex-col items-start">
+                        <span className="text-body-bold font-body-bold text-default-font">{member.displayName}</span>
+                        <span className="text-caption font-caption text-subtext-color">
+                          {present && member.checkedAt ? `Có mặt lúc ${formatVietnamTime(member.checkedAt)}` : attendanceStatusLabel(member.attendanceStatus)}
+                        </span>
+                      </div>
+                      <Badge variant={present ? "success" : "neutral"}>{attendanceStatusLabel(member.attendanceStatus)}</Badge>
+                    </div>
+                  );
+                })}
               </div>
             </div>
-          </div>
-        </section>
+          </section>
+        )}
       </main>
     </div>
   );
 }
 
-export default HostCheckinQrCode;
+export default TeamCaptainCheckInQrCode;

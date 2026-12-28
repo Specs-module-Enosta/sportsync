@@ -1,70 +1,110 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
-import { currentUser, type AuthUser } from "@/lib/auth-api";
 import { getNotifications, markAllNotificationsRead, markNotificationRead, type AppNotification } from "@/lib/notifications-api";
-import { AdminNotificationMenu } from "@/ui/components/AdminNotificationMenu";
-import { BrandLogo } from "@/ui/components/BrandLogo";
+import { sendAdminBroadcast } from "@/lib/admin-api";
+import AdminLayout from "./AdminLayout";
+import { AdminEmpty, AdminFeedback, AdminLoading, inputClass, smallInputClass } from "./AdminUi";
 
-const navigation = [
-  ["Tổng quan", "/quan-tri/tong-quan"],
-  ["Người chơi", "/quan-tri/nguoi-choi"],
-  ["Đội", "/quan-tri/doi"],
-  ["Giao dịch & hoàn tiền", "/quan-tri/giao-dich-hoan-tien"],
-  ["Đánh giá", "/quan-tri/danh-gia"],
-  ["Thông báo", "/quan-tri/thong-bao"],
-  ["Sân đối tác", "/quan-tri/san-doi-tac"],
-  ["Duyệt đối tác", "/quan-tri/duyet-doi-tac"],
-  ["Đối soát doanh thu", "/quan-tri/doi-soat-doanh-thu"],
-] as const;
+const AUDIENCE_LABELS: Record<"ALL" | "PLAYER" | "VENUE_OWNER" | "ADMIN", string> = {
+  ALL: "Tất cả tài khoản đang hoạt động",
+  PLAYER: "Người chơi",
+  VENUE_OWNER: "Chủ sân",
+  ADMIN: "Quản trị viên",
+};
+
+function formatTime(value: string) {
+  return new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+}
 
 export default function AdminNotifications() {
   const navigate = useNavigate();
-  const [account, setAccount] = React.useState<AuthUser | null>(null);
   const [items, setItems] = React.useState<AppNotification[]>([]);
   const [unreadCount, setUnreadCount] = React.useState(0);
   const [loading, setLoading] = React.useState(true);
+  const [loaded, setLoaded] = React.useState(false);
   const [error, setError] = React.useState("");
+  const [notice, setNotice] = React.useState("");
+  const [audience, setAudience] = React.useState<"ALL" | "PLAYER" | "VENUE_OWNER" | "ADMIN">("PLAYER");
+  const [title, setTitle] = React.useState("");
+  const [body, setBody] = React.useState("");
+  const [note, setNote] = React.useState("");
+  const [sending, setSending] = React.useState(false);
 
   const load = React.useCallback(async () => {
-    setLoading(true);
-    setError("");
     try {
       const result = await getNotifications();
       setItems(result.notifications);
       setUnreadCount(result.unreadCount);
+      setError("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Không thể tải thông báo.");
-    } finally { setLoading(false); }
+    } finally {
+      setLoading(false);
+      setLoaded(true);
+    }
   }, []);
 
   React.useEffect(() => {
     let active = true;
-    currentUser().then((user) => {
-      if (!active) return;
-      setAccount(user);
-      if (user) void load();
-      else setLoading(false);
-    }).catch(() => { if (active) { setAccount(null); setLoading(false); } });
-    return () => { active = false; };
-  }, [load]);
-
-  React.useEffect(() => {
-    const onRefresh = () => { if (account) void load(); };
-    const onVisible = () => { if (account && document.visibilityState === "visible") void load(); };
+    getNotifications()
+      .then((result) => {
+        if (!active) return;
+        setItems(result.notifications);
+        setUnreadCount(result.unreadCount);
+        setError("");
+      })
+      .catch((cause) => {
+        if (active) setError(cause instanceof Error ? cause.message : "Không thể tải thông báo.");
+      })
+      .finally(() => {
+        if (active) { setLoading(false); setLoaded(true); }
+      });
+    const onRefresh = () => { void load(); };
+    const onVisible = () => { if (document.visibilityState === "visible") void load(); };
     window.addEventListener("sportsync:notifications-refresh", onRefresh);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
+      active = false;
       window.removeEventListener("sportsync:notifications-refresh", onRefresh);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [account, load]);
+  }, [load]);
 
   const markAll = async () => {
     try {
       await markAllNotificationsRead();
       setItems((current) => current.map((item) => ({ ...item, readAt: item.readAt ?? new Date().toISOString() })));
       setUnreadCount(0);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Không thể cập nhật thông báo."); }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Không thể cập nhật thông báo.");
+    }
+  };
+
+  const sendBroadcast = async () => {
+    if (!title.trim() || !body.trim()) {
+      setError("Vui lòng nhập tiêu đề và nội dung thông báo.");
+      return;
+    }
+    setSending(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await sendAdminBroadcast({
+        audience,
+        title: title.trim(),
+        body: body.trim(),
+        note: note.trim() || undefined,
+      });
+      setNotice(`Đã gửi thông báo tới ${result.recipientCount} tài khoản.`);
+      setTitle("");
+      setBody("");
+      setNote("");
+      void load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Không thể gửi thông báo.");
+    } finally {
+      setSending(false);
+    }
   };
 
   const openItem = async (item: AppNotification) => {
@@ -73,52 +113,100 @@ export default function AdminNotifications() {
     }
     if (item.type === "PAYMENT_RECONCILIATION") navigate("/quan-tri/giao-dich-hoan-tien");
     else if (item.matchRoomId) navigate(`/quan-tri/doi?matchId=${encodeURIComponent(item.matchRoomId)}`);
-    void load();
+    else void load();
   };
 
   return (
-    <div className="flex min-h-screen w-full bg-page-background max-lg:flex-col">
-      <aside className="flex w-64 flex-none flex-col gap-5 border-r border-neutral-border bg-white p-4 max-lg:w-full max-lg:flex-row max-lg:items-center max-lg:overflow-x-auto max-lg:border-b max-lg:border-r-0">
-        <BrandLogo badge="Quản trị" onClick={() => navigate("/quan-tri/tong-quan")} />
-        <nav aria-label="Điều hướng quản trị" className="flex w-full flex-col gap-1 max-lg:flex-row">
-          {navigation.map(([label, path]) => (
-            <button key={path} type="button" aria-current={path === "/quan-tri/thong-bao" ? "page" : undefined} onClick={() => navigate(path)} className={`rounded-lg px-3 py-2 text-left text-sm font-medium max-lg:whitespace-nowrap ${path === "/quan-tri/thong-bao" ? "bg-brand-50 text-brand-700" : "text-neutral-700 hover:bg-neutral-50"}`}>
-              {label}
-            </button>
-          ))}
-        </nav>
-      </aside>
+    <AdminLayout
+      title="Thông báo & gửi thông báo"
+      description="Gửi thông báo hàng loạt tới nhóm người dùng và xem hộp thư của tài khoản quản trị."
+    >
+      <AdminFeedback error={error} notice={notice} />
 
-      <main className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-8 mobile:px-4">
-        <header className="flex flex-wrap items-center gap-3">
-          <div className="mr-auto">
-            <h1 className="text-heading-1 font-heading-1 text-default-font">Thông báo quản trị</h1>
-            <p className="mt-1 text-sm text-neutral-600">Thông báo được gửi tới tài khoản quản trị đang đăng nhập.</p>
+      <div className="grid w-full grid-cols-12 items-start gap-6 mobile:grid-cols-1">
+        <section className="col-span-5 flex flex-col gap-4 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm mobile:col-span-1" aria-label="Gửi thông báo hàng loạt">
+          <div className="flex items-start gap-3">
+            <span className="flex h-10 w-10 flex-none items-center justify-center rounded-xl bg-brand-50 text-brand-700">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="h-5 w-5">
+                <path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1Z" />
+                <path d="M15 8.5a5 5 0 0 1 0 7" />
+                <path d="M18 5.5a9 9 0 0 1 0 13" />
+              </svg>
+            </span>
+            <div>
+              <h2 className="text-base font-bold text-neutral-900">Gửi thông báo hàng loạt</h2>
+              <p className="mt-1 text-xs leading-relaxed text-neutral-500">Thông báo được thêm vào hộp thư của nhóm đang hoạt động và ghi vào nhật ký quản trị.</p>
+            </div>
           </div>
-          <AdminNotificationMenu />
-          <button type="button" disabled={!account || unreadCount === 0} onClick={() => void markAll()} className="rounded-lg border border-neutral-300 px-3 py-2 text-sm font-semibold text-neutral-700 disabled:opacity-50">Đánh dấu đã đọc</button>
-        </header>
 
-        {!account && !loading && <p className="rounded-xl border border-neutral-200 bg-white p-6 text-sm text-neutral-600">Đăng nhập để xem thông báo của bạn.</p>}
-        {loading && <p className="rounded-xl border border-neutral-200 bg-white p-6 text-sm text-neutral-600">Đang tải thông báo…</p>}
-        {error && <p role="alert" className="rounded-xl border border-error-200 bg-error-50 p-4 text-sm text-error-700">{error}</p>}
-        {!loading && account && !error && items.length === 0 && <p className="rounded-xl border border-neutral-200 bg-white p-8 text-center text-sm text-neutral-600">Bạn chưa có thông báo.</p>}
-        {!loading && items.length > 0 && (
-          <section className="overflow-hidden rounded-2xl border border-neutral-200 bg-white" aria-label="Lịch sử thông báo">
-            {items.map((item) => (
-              <button key={item.id} type="button" onClick={() => void openItem(item)} className={`flex w-full items-start gap-3 border-b border-neutral-100 px-5 py-4 text-left last:border-b-0 hover:bg-neutral-50 mobile:px-4 ${item.readAt ? "" : "bg-brand-50/50"}`}>
-                <span className={`mt-2 h-2.5 w-2.5 flex-none rounded-full ${item.readAt ? "bg-neutral-300" : "bg-brand-600"}`} aria-hidden="true" />
-                <span className="min-w-0 flex-1">
-                  <span className="block font-semibold text-default-font">{item.title}</span>
-                  <span className="mt-1 block text-sm text-neutral-700">{item.body}</span>
-                  <time className="mt-2 block text-xs text-neutral-500" dateTime={item.createdAt}>{new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.createdAt))}</time>
-                </span>
-                {!item.readAt && <span className="rounded-full bg-brand-100 px-2 py-1 text-xs font-semibold text-brand-700">Mới</span>}
-              </button>
-            ))}
-          </section>
-        )}
-      </main>
-    </div>
+          <div className="flex flex-col gap-3">
+            <label className="flex flex-col gap-1.5 text-xs font-semibold text-neutral-700">
+              Nhóm nhận
+              <select className={smallInputClass} value={audience} onChange={(event) => setAudience(event.target.value as typeof audience)}>
+                {(Object.keys(AUDIENCE_LABELS) as Array<keyof typeof AUDIENCE_LABELS>).map((value) => (
+                  <option key={value} value={value}>{AUDIENCE_LABELS[value]}</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1.5 text-xs font-semibold text-neutral-700">
+              Tiêu đề
+              <input className={smallInputClass} maxLength={160} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Tiêu đề thông báo" />
+            </label>
+
+            <label className="flex flex-col gap-1.5 text-xs font-semibold text-neutral-700">
+              Nội dung
+              <textarea className={`${inputClass} min-h-[120px] resize-y`} maxLength={2000} value={body} onChange={(event) => setBody(event.target.value)} placeholder="Nội dung thông báo" />
+            </label>
+
+            <label className="flex flex-col gap-1.5 text-xs font-semibold text-neutral-700">
+              Ghi chú kiểm toán <span className="font-normal text-neutral-400">(không bắt buộc)</span>
+              <input className={smallInputClass} maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Ví dụ: Thông báo bảo trì cuối tuần" />
+            </label>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 border-t border-neutral-100 pt-4">
+            <p className="text-[11px] leading-relaxed text-neutral-500">Kiểm tra kỹ nhóm nhận trước khi gửi.</p>
+            <button type="button" disabled={sending} onClick={() => void sendBroadcast()} className="flex-none rounded-lg bg-brand-600 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-50">
+              {sending ? "Đang gửi..." : "Gửi thông báo"}
+            </button>
+          </div>
+        </section>
+
+        <section className="col-span-7 flex flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm mobile:col-span-1" aria-label="Lịch sử thông báo">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-100 px-5 py-4">
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-bold text-neutral-900">Hộp thư quản trị</h2>
+              {unreadCount > 0 && <span className="rounded-full bg-brand-600 px-2 py-0.5 text-[11px] font-bold text-white">{unreadCount} chưa đọc</span>}
+            </div>
+            <button type="button" disabled={loading || unreadCount === 0} onClick={() => void markAll()} className="rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-50 disabled:opacity-50">
+              Đánh dấu đã đọc
+            </button>
+          </div>
+
+          {loading && !loaded ? (
+            <AdminLoading>Đang tải thông báo...</AdminLoading>
+          ) : items.length === 0 ? (
+            <AdminEmpty>Bạn chưa có thông báo.</AdminEmpty>
+          ) : (
+            <div className="flex flex-col">
+              {items.map((item) => (
+                <button key={item.id} type="button" onClick={() => void openItem(item)} className={`flex w-full items-start gap-3 border-b border-neutral-100 px-5 py-4 text-left transition-colors last:border-b-0 hover:bg-neutral-50 ${item.readAt ? "" : "bg-brand-50/40"}`}>
+                  <span className={`mt-1.5 h-2 w-2 flex-none rounded-full ${item.readAt ? "bg-neutral-300" : "bg-brand-600"}`} aria-hidden="true" />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-sm font-semibold text-neutral-900">{item.title}</span>
+                      {!item.readAt && <span className="rounded-full bg-brand-100 px-2 py-0.5 text-[10px] font-bold text-brand-700">Mới</span>}
+                    </span>
+                    <span className="mt-1 block text-sm leading-relaxed text-neutral-600">{item.body}</span>
+                    <time className="mt-2 block text-[11px] text-neutral-400" dateTime={item.createdAt}>{formatTime(item.createdAt)}</time>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+    </AdminLayout>
   );
 }

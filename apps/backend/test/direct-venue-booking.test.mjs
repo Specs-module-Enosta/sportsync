@@ -123,6 +123,7 @@ test("public venue detail validates calendar dates and filters available slots i
   assert.match(query.sql, /"courts"\."status" = 'ACTIVE'/);
   assert.match(query.sql, /"sports"\."is_active" = true/);
   assert.match(query.sql, /"court_slots"\."price" = trunc/);
+  assert.match(query.sql, /"sports"\."cutoff_minutes"/);
   assert.match(query.sql, /NOT EXISTS[\s\S]+PENDING_APPROVAL', 'APPROVED', 'CONFIRMED/);
   assert.match(query.sql, /ORDER BY/);
   assert.ok(query.params.includes(venueId));
@@ -133,11 +134,12 @@ test("public detail returns identity and numeric VND slots, including an empty a
   const db = {
     select: () => ({ from: () => ({ where: async () => [venue] }) }),
     execute: async () => ({ rows: [{ id: slotId, courtId: "court", courtName: "Court A",
-      sportCode: "BADMINTON", sportName: "Badminton",
+      sportCode: "BADMINTON", sportName: "Badminton", cutoffMinutes: "60",
       startsAt: "2026-12-24T02:00:00Z", endsAt: "2026-12-24T03:00:00Z", price: "120000.00" }] }),
   };
   const result = await getPublicVenue(db, venueId, "2026-12-24", now);
   assert.equal(result.venue.slots[0].price, 120000);
+  assert.equal(result.venue.slots[0].cutoffMinutes, 60);
   assert.equal(result.venue.slots[0].startsAt, "2026-12-24T02:00:00.000Z");
   db.execute = async () => ({ rows: [] });
   assert.deepEqual((await getPublicVenue(db, venueId, "2026-12-24", now)).venue.slots, []);

@@ -4,7 +4,9 @@ import { withDb, type Db, type Tx } from "../../db/client.js";
 import { courtScheduleSchema } from "./courts.schema.js";
 import { areMatchFormatsValid } from "./match-formats.js";
 import {
+  deleteCourtCascade,
   deleteCourtSlotById,
+  deleteVenueCascade,
   findCourtSchedule,
   findActiveSport,
   findActiveSports,
@@ -22,7 +24,10 @@ import {
   saveCourtSchedule,
   findUnbookedSlotsForPricing,
   hasActiveBookingForSlot,
+  hasAnyBookingForCourt,
   hasAnyBookingForSlot,
+  hasAnyBookingForVenue,
+  hasAnyReconciliationForVenue,
   hasOverlappingSlot,
   insertCourt,
   insertCourtSlots,
@@ -211,6 +216,64 @@ export async function updateCourt(
     ...(input.matchFormats !== undefined || (input.sportId !== undefined && input.sportId !== court.sportId)
       ? { matchFormats: formats } : {}),
     ...(input.status !== undefined ? { status: input.status } : {}),
+  });
+}
+
+export async function deleteCourt(db: Db, ownerUserId: string, courtId: string) {
+  if (!(await findOwnedCourt(db, courtId, ownerUserId))) {
+    throw new HTTPException(404, { message: "Court not found" });
+  }
+  if (await hasAnyBookingForCourt(db, courtId)) {
+    throw new HTTPException(409, {
+      message: "Không thể xóa sân con đã có lịch sử đặt sân. Vui lòng chuyển trạng thái sang Tạm ngưng (INACTIVE).",
+    });
+  }
+  return db.transaction(async (tx) => {
+    if (!(await findOwnedCourt(tx, courtId, ownerUserId))) {
+      throw new HTTPException(404, { message: "Court not found" });
+    }
+    if (await hasAnyBookingForCourt(tx, courtId)) {
+      throw new HTTPException(409, {
+        message: "Không thể xóa sân con đã có lịch sử đặt sân. Vui lòng chuyển trạng thái sang Tạm ngưng (INACTIVE).",
+      });
+    }
+    const deleted = await deleteCourtCascade(tx, courtId);
+    if (!deleted) throw new HTTPException(404, { message: "Court not found" });
+    return deleted;
+  });
+}
+
+export async function deleteVenue(db: Db, ownerUserId: string, venueId: string) {
+  if (!(await findOwnedVenue(db, venueId, ownerUserId))) {
+    throw new HTTPException(404, { message: "Venue not found" });
+  }
+  if (await hasAnyBookingForVenue(db, venueId)) {
+    throw new HTTPException(409, {
+      message: "Không thể xóa cụm sân đã có lịch sử đặt sân.",
+    });
+  }
+  if (await hasAnyReconciliationForVenue(db, venueId)) {
+    throw new HTTPException(409, {
+      message: "Không thể xóa cụm sân đã có biên bản đối soát doanh thu.",
+    });
+  }
+  return db.transaction(async (tx) => {
+    if (!(await findOwnedVenue(tx, venueId, ownerUserId))) {
+      throw new HTTPException(404, { message: "Venue not found" });
+    }
+    if (await hasAnyBookingForVenue(tx, venueId)) {
+      throw new HTTPException(409, {
+        message: "Không thể xóa cụm sân đã có lịch sử đặt sân.",
+      });
+    }
+    if (await hasAnyReconciliationForVenue(tx, venueId)) {
+      throw new HTTPException(409, {
+        message: "Không thể xóa cụm sân đã có biên bản đối soát doanh thu.",
+      });
+    }
+    const deleted = await deleteVenueCascade(tx, venueId, ownerUserId);
+    if (!deleted) throw new HTTPException(404, { message: "Venue not found" });
+    return deleted;
   });
 }
 

@@ -38,6 +38,12 @@ export const matchRefunds = pgTable("match_refunds", {
   reason: varchar("reason", { length: 255 }).notNull(),
   status: varchar("status", { length: 20 }).notNull().default("PENDING"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  reconciliationStatus: varchar("reconciliation_status", { length: 20 }).notNull().default("NONE"),
+  reconciliationNote: varchar("reconciliation_note", { length: 500 }),
+  reconciliationRequestedAt: timestamp("reconciliation_requested_at", { withTimezone: true }),
+  reconciliationRequestedByUserId: uuid("reconciliation_requested_by_user_id").references(() => users.id),
+  reconciliationResolvedAt: timestamp("reconciliation_resolved_at", { withTimezone: true }),
+  reconciliationResolvedByUserId: uuid("reconciliation_resolved_by_user_id").references(() => users.id),
 });
 
 export const matchAuditLog = pgTable("match_audit_log", {

@@ -1,0 +1,23 @@
+import { Hono } from "hono";
+import { requireAuth } from "../../middlewares/auth.js";
+import { requireTrustedOrigin } from "../../middlewares/trusted-origin.js";
+import type { AppEnv } from "../../types.js";
+import * as controller from "./player.controller.js";
+
+export const playerRoutes = new Hono<AppEnv>();
+playerRoutes.use("*", requireAuth, requireTrustedOrigin);
+playerRoutes.get("/overview", controller.getOverview);
+playerRoutes.get("/teams", controller.getTeams);
+playerRoutes.get("/teams/:id", controller.getTeam);
+playerRoutes.get("/teams/:id/checkin-token", controller.getCheckinToken);
+playerRoutes.post("/teams/:id/checkin", controller.postCheckin);
+playerRoutes.post("/teams/:id/waitlist", controller.postJoinWaitlist);
+playerRoutes.delete("/teams/:id/waitlist", controller.postLeaveWaitlist);
+playerRoutes.post("/teams/:id/waitlist/:participantId/remove", controller.postRemoveWaitlisted);
+playerRoutes.get("/history", controller.getHistory);
+playerRoutes.get("/skills", controller.getSkills);
+playerRoutes.put("/skills/:code", controller.putSkill);
+playerRoutes.get("/bookings", controller.getBookings);
+playerRoutes.get("/sos", controller.getSos);
+playerRoutes.post("/sos", controller.postSos);
+playerRoutes.post("/sos/:id/close", controller.postCloseSos);
