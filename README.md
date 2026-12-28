@@ -30,6 +30,18 @@ docker compose up --build -d
 
 Stop both services with `docker compose down`.
 
+If frontend dependencies change while Docker Compose is already running, the named
+`frontend_node_modules` volume retains the old install. Run
+`docker compose exec frontend npm ci --foreground-scripts` and
+`docker compose restart frontend` to refresh it without deleting the volume.
+
+## Venue map (OpenStreetMap)
+
+Venue owners enter their address in **Đối tác → Thông tin cụm sân**. The backend resolves coordinates with OpenStreetMap Nominatim when saving; owners may correct the pin manually if the address cannot be resolved precisely. Only admin-approved ACTIVE venues appear on public map pages (`/ban-do-san-da-nang`, `/ban-do-san-khach`), including venues with no free slots. The “Sân trống hôm nay” filter shows only venues with an available slot today.
+
+- No map key or billing is needed. Leaflet uses OpenStreetMap tiles with attribution. Nominatim lookups are cached as venue coordinates, serialized at 1 request/second per backend instance, and limited to one legacy venue per public request. Public Nominatim and OSM tiles have fair-use limits: for high traffic, use a dedicated provider or self-hosted services.
+- Apply the additive migration `0014_venue_coordinates.sql` (`npm run db:migrate`, or via CI on deploy).
+
 ## Root Scripts
 
 - `npm run install:all` — Install dependencies for both `apps/backend` and `apps/frontend`

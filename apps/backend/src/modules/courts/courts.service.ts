@@ -1,6 +1,7 @@
 import { HTTPException } from "hono/http-exception";
 import type { z } from "zod";
 import { withDb, type Db, type Tx } from "../../db/client.js";
+import { geocodeAddress } from "../../geocoding.js";
 import { courtScheduleSchema } from "./courts.schema.js";
 import { areMatchFormatsValid } from "./match-formats.js";
 import {
@@ -129,8 +130,28 @@ export function listOwnerVenues(db: Db, ownerUserId: string) {
   return findOwnerVenues(db, ownerUserId);
 }
 
-export function createVenue(db: Db, ownerUserId: string, input: CreateVenueInput) {
-  return insertVenue(db, ownerUserId, input);
+function venueAddressLine(input: { address: string; areaName: string; city: string }) {
+  return [input.address, input.areaName, input.city, "Vietnam"]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(", ");
+}
+
+export async function createVenue(
+  db: Db,
+  ownerUserId: string,
+  input: CreateVenueInput,
+) {
+  const coordinates = input.latitude !== undefined && input.longitude !== undefined
+    ? { latitude: input.latitude, longitude: input.longitude }
+    : await geocodeAddress(venueAddressLine(input));
+  return insertVenue(db, ownerUserId, {
+    name: input.name,
+    address: input.address,
+    areaName: input.areaName,
+    city: input.city,
+    ...(coordinates ?? {}),
+  });
 }
 
 export async function updateVenue(
@@ -139,14 +160,29 @@ export async function updateVenue(
   venueId: string,
   input: UpdateVenueInput,
 ) {
-  if (!(await findOwnedVenue(db, venueId, ownerUserId))) {
+  const venue = await findOwnedVenue(db, venueId, ownerUserId);
+  if (!venue) {
     throw new HTTPException(404, { message: "Venue not found" });
+  }
+  const addressChanged = input.address !== undefined ||
+    input.areaName !== undefined || input.city !== undefined;
+  let coordinates: { latitude: number | null; longitude: number | null } | null = null;
+  if (input.latitude !== undefined && input.longitude !== undefined) {
+    coordinates = { latitude: input.latitude, longitude: input.longitude };
+  } else if (addressChanged) {
+    // A moved venue keeps no stale pin: try the new address, otherwise clear coordinates for later geocoding.
+    coordinates = await geocodeAddress(venueAddressLine({
+      address: input.address ?? venue.address,
+      areaName: input.areaName ?? venue.areaName,
+      city: input.city ?? venue.city,
+    })) ?? { latitude: null, longitude: null };
   }
   return updateVenueById(db, venueId, ownerUserId, {
     ...(input.name !== undefined ? { name: input.name } : {}),
     ...(input.address !== undefined ? { address: input.address } : {}),
     ...(input.areaName !== undefined ? { areaName: input.areaName } : {}),
     ...(input.city !== undefined ? { city: input.city } : {}),
+    ...(coordinates ?? {}),
   });
 }
 
@@ -462,7 +498,7 @@ export async function autoGenerateWeekSlots(
     }
     const schedule = await findCourtSchedule(tx, courtId);
     if (!schedule?.enabled) {
-      throw new HTTPException(409, { message: "An enabled court schedule is required" });
+      throw new HTTPException(409, { message: "Cần bật mẫu lịch tự động cho sân trước khi mở lịch" });
     }
     const validated = courtScheduleSchema.safeParse({
       enabled: schedule.enabled, days: schedule.days, closedDates: schedule.closedDates,
