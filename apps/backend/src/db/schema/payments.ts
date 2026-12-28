@@ -15,6 +15,7 @@ export const matchPayments = pgTable("match_payments", {
   qrCode: text("qr_code"),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   paidAt: timestamp("paid_at", { withTimezone: true }),
+  method: varchar("method", { length: 20 }).notNull().default("PAYOS"),
   refundedAmount: integer("refunded_amount").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });

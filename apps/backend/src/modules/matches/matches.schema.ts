@@ -63,6 +63,9 @@ export const cancelOwnerBookingSchema = z.strictObject({
   reason: z.string().trim().min(3).max(255),
   refund: bookingRefundRecordSchema.optional(),
 });
+export const walletPaymentSchema = z.object({
+  kind: z.enum(["DEPOSIT", "SETTLEMENT"]),
+}).strict();
 export const reasonSchema = z.object({ reason: z.string().trim().min(3).max(255) }).strict();
 export const decisionSchema = z.object({
   decision: z.enum(["APPROVED", "REJECTED"]),

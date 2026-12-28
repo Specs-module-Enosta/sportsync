@@ -17,8 +17,8 @@ import { vietnamDay } from "../public-venues/public-venues.schema.js";
 import {
   assertRole, availableSlots, cancelOwnerBooking, cancelRoom, collectOwnerBookingPayment, configureSport,
   createGuestBooking as createGuestBookingRecord, createRoom, decideRoomBooking, getOwnerBooking,
-  getOwnedPayment, getRoom, joinRoom, listRefunds, listSportConfigs, openRooms, ownerBookings, processDueRooms,
-  processRoom, recordPayment, savePaymentLink, withdrawRoom,
+  getOwnedPayment, getRoom, joinRoom, listRefunds, listSportConfigs, openRooms, ownerBookings, payWithWallet as payWithWalletRecord,
+  processDueRooms, processRoom, recordPayment, savePaymentLink, withdrawRoom,
 } from "./matches.repository.js";
 
 type Bindings = AppEnv["Bindings"];
@@ -74,6 +74,10 @@ export async function join(env: Bindings, actor: { id: string; role: string }, i
   } catch {
     return { ...result, paymentProviderUnavailable: true };
   }
+}
+export async function payWithWallet(env: Bindings, actor: { id: string; role: string }, id: string, kind: string) {
+  assertRole(actor.role, ["PLAYER"]);
+  return withDb(env.DATABASE_URL, (db) => payWithWalletRecord(db, id, actor.id, kind));
 }
 export async function link(env: Bindings, actor: { id: string; role: string }, id: string, kind: string) {
   assertRole(actor.role, ["PLAYER"]);

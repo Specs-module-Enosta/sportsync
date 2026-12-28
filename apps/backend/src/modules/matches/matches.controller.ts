@@ -4,7 +4,7 @@ import type { AppEnv } from "../../types.js";
 import {
   cancelOwnerBookingSchema, collectBookingPaymentSchema, createGuestBookingSchema, createMatchSchema,
   decisionSchema, matchIdSchema, openMatchesQuerySchema, ownerBookingsQuerySchema, reasonSchema,
-  sportConfigSchema, webhookSchema,
+  sportConfigSchema, walletPaymentSchema, webhookSchema,
 } from "./matches.schema.js";
 import { verifyWebhook } from "./payos.js";
 import * as service from "./matches.service.js";
@@ -91,6 +91,12 @@ export async function issuePaymentLink(c: C) {
 }
 export async function issueSettlement(c: C) {
   const result = await service.link(c.env, user(c), id(c), "SETTLEMENT");
+  schedulePush(c);
+  return c.json(result);
+}
+export async function payMatchWithWallet(c: C) {
+  const input = await json(c, walletPaymentSchema);
+  const result = await service.payWithWallet(c.env, user(c), id(c), input.kind);
   schedulePush(c);
   return c.json(result);
 }

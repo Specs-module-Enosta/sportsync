@@ -12,10 +12,16 @@ const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 
 test("baseline migration creates the full schema including profile and match location columns", () => {
   const files = readdirSync(migrations).filter((name) => name.endsWith(".sql"));
-  assert.deepEqual(files, ["0000_baseline.sql"]);
+  assert.deepEqual(files, ["0000_baseline.sql", "0001_wallet_payment.sql"]);
   const sql = readFileSync(`${migrations}0000_baseline.sql`, "utf8");
   assert.doesNotMatch(sql,
     /DROP\s+(TABLE|SCHEMA|COLUMN)|TRUNCATE|DELETE\s+FROM/i);
+  const walletSql = readFileSync(`${migrations}0001_wallet_payment.sql`, "utf8");
+  assert.doesNotMatch(walletSql,
+    /DROP\s+(TABLE|SCHEMA|COLUMN)|TRUNCATE|DELETE\s+FROM/i);
+  assert.match(walletSql, /ALTER TABLE "wallet_transactions" ALTER COLUMN "to_wallet_id" DROP NOT NULL/);
+  assert.match(walletSql, /ALTER TABLE "match_payments" ADD COLUMN "method" varchar\(20\) DEFAULT 'PAYOS' NOT NULL/);
+  assert.match(walletSql, /ALTER TABLE "wallet_transactions" ADD COLUMN "match_payment_id" uuid/);
   for (const column of ["display_name", "bio", "ready_to_play"]) {
     assert.match(sql, new RegExp(`"${column}"`));
   }
@@ -28,11 +34,13 @@ test("baseline migration creates the full schema including profile and match loc
   assert.match(sql, /"court_booking_id" uuid,\n/);
 
   const journal = readJson(`${metadata}_journal.json`);
-  assert.equal(journal.entries.length, 1);
+  assert.equal(journal.entries.length, 2);
   assert.equal(journal.entries[0].idx, 0);
   assert.equal(journal.entries[0].tag, "0000_baseline");
+  assert.equal(journal.entries[1].idx, 1);
+  assert.equal(journal.entries[1].tag, "0001_wallet_payment");
   const snapshots = readdirSync(metadata).filter((name) => name.endsWith("_snapshot.json"));
-  assert.deepEqual(snapshots, ["0000_snapshot.json"]);
+  assert.deepEqual(snapshots, ["0000_snapshot.json", "0001_snapshot.json"]);
 
   const userColumns = getTableColumns(users);
   for (const [property, name, type, defaultValue] of [

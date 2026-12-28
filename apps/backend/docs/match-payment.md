@@ -23,6 +23,7 @@ court or slot. The current backend does not store signup name or phone fields.
 | POST | `/matches/:id/join` | PLAYER | — | 201 `{participant,payment}` (10-minute/configured hold) |
 | POST | `/matches/:id/payment-link` | PLAYER and own active hold | — | `{payment}`; retry provider link |
 | POST | `/matches/:id/settlement` | host | — | `{payment}` for the exact remaining court price |
+| POST | `/matches/:id/payments/wallet` | PLAYER with an active hold (DEPOSIT) or host (SETTLEMENT) | `{kind:"DEPOSIT"|"SETTLEMENT"}` | `{payment}`; debits the wallet balance, marks the payment `PAID` with `method:"WALLET"`, and applies the same confirmation logic as a PayOS payment |
 | POST | `/matches/:id/withdraw` | participant before cutoff, not host | — | `{participant,refunds}` |
 | POST | `/matches/:id/cancel` | host before cutoff, ADMIN override | `{reason}` | `{status:"CANCELLED"}` |
 | GET | `/matches/:id/refunds` | participant/host/ADMIN | — | `{refunds}`; participants see only their own |
@@ -140,9 +141,31 @@ webhook URL to `/payments/payos/webhook`; the lookup is a recovery fallback.
 
 `GET /wallets/me` returns the current balance, current-month completed top-up
 total (Asia/Ho_Chi_Minh), the latest unexpired pending top-up, and up to 100
-wallet transactions. Wallet balance is not yet spendable on match deposits or
-cash-out; it only reflects top-ups and automatic match refunds. A PayOS return
-URL never marks a top-up paid.
+wallet transactions. A PayOS return URL never marks a top-up paid.
+
+The seeded `player@sportsync.dev` account starts with a 10,000,000 VND wallet
+balance so demo users do not need to top up first. `npm run db:seed:accounts`
+restores that balance on every seed run; other seed accounts keep their wallets.
+
+## Wallet payments
+
+`POST /matches/:id/payments/wallet` with `{kind:"DEPOSIT"|"SETTLEMENT"}` pays an
+`PENDING` match payment from the signed-in user's `PERSONAL` wallet. It accepts
+only `PLAYER` accounts and the same ownership and deadline rules as the PayOS
+flow. In one transaction it locks the match room, validates the payment, locks
+the wallet (`FOR UPDATE`), checks the wallet is `ACTIVE` and the balance covers
+the amount, subtracts the balance, writes a `wallet_transactions` row with
+`from_wallet_id`, `match_payment_id`, and type `DEPOSIT_PAYMENT` or
+`SETTLEMENT_PAYMENT`, sets `match_payments.status = 'PAID'` with
+`method = 'WALLET'`, and runs the shared confirmation logic (seat `PAID`, room
+opened or confirmed, notifications, audit log). An insufficient balance returns
+409 `Insufficient wallet balance` and changes nothing. Paying an already `PAID`
+payment returns it without a second debit. Expired holds, closed registration and
+past settlement deadlines return 409 before any debit. Because no money leaves
+the system, late or cancelled wallet payments are not debited; refunds of
+wallet-paid matches still credit the wallet through the existing `REFUND` path.
+A late PayOS webhook for a payment already paid by wallet is stored as
+`NEEDS_RECONCILIATION` and never credits twice.
 
 ## Setup and operations
 
@@ -185,5 +208,6 @@ a migration, publishing a Worker, or accessing production credentials.
 Additional signed transfers for an already-paid order or an unexpected amount
 are retained as `NEEDS_RECONCILIATION` webhook events and notified to admins,
 not silently credited or marked as another paid seat. Refund-to-wallet credit
-exists; spending wallet balance on a future match and cashing it out are not
-yet supported. Operations must reconcile these events before release.
+exists, and wallet balance can pay match deposits and settlements; cashing out
+to a bank account is not yet supported. Operations must reconcile these events
+before release.
