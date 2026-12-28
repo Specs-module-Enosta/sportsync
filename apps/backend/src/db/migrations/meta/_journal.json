@@ -5,43 +5,8 @@
     {
       "idx": 0,
       "version": "7",
-      "when": 1798192152877,
+      "when": 1798432403141,
       "tag": "0000_baseline",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "7",
-      "when": 1798194976091,
-      "tag": "0001_team_details",
-      "breakpoints": true
-    },
-    {
-      "idx": 10,
-      "version": "7",
-      "when": 1798193125780,
-      "tag": "0010_common_justin_hammer",
-      "breakpoints": true
-    },
-    {
-      "idx": 11,
-      "version": "7",
-      "when": 1798203063753,
-      "tag": "0011_uneven_the_order",
-      "breakpoints": true
-    },
-    {
-      "idx": 12,
-      "version": "7",
-      "when": 1798254146372,
-      "tag": "0012_pale_tiger_shark",
-      "breakpoints": true
-    },
-    {
-      "idx": 13,
-      "version": "7",
-      "when": 1798428500100,
-      "tag": "0013_court_slot_lock",
       "breakpoints": true
     }
   ]

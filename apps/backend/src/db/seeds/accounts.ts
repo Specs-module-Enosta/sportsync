@@ -1,6 +1,6 @@
 import { hash } from "bcryptjs";
 import { withDb } from "../client.js";
-import { users } from "../schema/index.js";
+import { users, wallets } from "../schema/index.js";
 
 const SEED_PASSWORD = "SportSync@123";
 const BCRYPT_COST = 12;
@@ -36,6 +36,11 @@ async function seedAccounts(): Promise<void> {
           },
         })
         .returning({ id: users.id, email: users.email, role: users.role, status: users.status });
+
+      await db
+        .insert(wallets)
+        .values({ userId: seeded.id, walletType: "PERSONAL" })
+        .onConflictDoNothing({ target: wallets.userId });
 
       console.log(`seeded ${seeded.email} (${seeded.role}, ${seeded.status}) id=${seeded.id}`);
     }

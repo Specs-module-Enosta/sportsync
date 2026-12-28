@@ -60,8 +60,8 @@ with no match room or deposit. `guestName` (2–120 characters), `guestPhone`
 (10-digit Vietnamese mobile starting 03/05/07/08/09), optional `note` (max 500),
 `paymentMethod` (`CASH`/`BANK_TRANSFER`) and `paymentStatus`
 (`UNCOLLECTED`/`COLLECTED`) are stored as manual records only—there is no automatic
-charge or refund. Guest bookings do not enter the approval loop; migration
-`0005_guest_booking_details.sql` adds their nullable detail columns.
+charge or refund. Guest bookings do not enter the approval loop; their nullable
+detail columns are part of `0000_baseline.sql`.
 
 ## Revenue reconciliation
 
@@ -88,9 +88,8 @@ Admins can list statements (disputed first) and resolve only `DISPUTED` rows:
 confirmation or dispute clears any previous operations resolution fields, and
 `RETURN` without a note is rejected with 400. Confirming a statement is not a
 payment: no money is transferred, charged or marked paid.
-The table is created by `src/db/migrations/0006_revenue_reconciliation.sql`;
-the migration is committed as a file and must be applied to a target database
-before the revenue endpoints are used. No statement sample data is seeded.
+The table is part of `src/db/migrations/0000_baseline.sql`. No statement sample
+data is seeded.
 
 The host occupies one place. A match becomes visible only after the host's
 deposit webhook is verified. The venue owner must approve the reservation before

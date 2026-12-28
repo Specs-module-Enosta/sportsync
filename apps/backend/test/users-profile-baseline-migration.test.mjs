@@ -10,36 +10,29 @@ const migrations = fileURLToPath(new URL("../src/db/migrations/", import.meta.ur
 const metadata = fileURLToPath(new URL("../src/db/migrations/meta/", import.meta.url));
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 
-test("baseline migration creates the profile and manual match location columns", () => {
+test("baseline migration creates the full schema including profile and match location columns", () => {
   const files = readdirSync(migrations).filter((name) => name.endsWith(".sql"));
-  assert.deepEqual(files, [
-    "0000_baseline.sql", "0001_team_details.sql", "0010_common_justin_hammer.sql",
-    "0011_uneven_the_order.sql", "0012_pale_tiger_shark.sql", "0013_court_slot_lock.sql",
-  ]);
-  for (const file of files) {
-    assert.doesNotMatch(readFileSync(`${migrations}${file}`, "utf8"),
-      /DROP\s+(TABLE|SCHEMA|COLUMN)|TRUNCATE|DELETE\s+FROM/i);
-  }
+  assert.deepEqual(files, ["0000_baseline.sql"]);
   const sql = readFileSync(`${migrations}0000_baseline.sql`, "utf8");
+  assert.doesNotMatch(sql,
+    /DROP\s+(TABLE|SCHEMA|COLUMN)|TRUNCATE|DELETE\s+FROM/i);
   for (const column of ["display_name", "bio", "ready_to_play"]) {
     assert.match(sql, new RegExp(`"${column}"`));
   }
   for (const column of [
     "location_type", "sport_id", "location_name", "location_address", "starts_at", "ends_at",
+    "team_name", "description", "play_type", "level",
   ]) {
     assert.match(sql, new RegExp(`"${column}"`));
   }
   assert.match(sql, /"court_booking_id" uuid,\n/);
 
-  const teamSql = readFileSync(`${migrations}0001_team_details.sql`, "utf8");
-  for (const column of ["team_name", "description", "play_type", "level"]) {
-    assert.match(teamSql, new RegExp(`ADD COLUMN "${column}"`));
-  }
-
   const journal = readJson(`${metadata}_journal.json`);
-  assert.ok(journal.entries.length >= 2);
+  assert.equal(journal.entries.length, 1);
+  assert.equal(journal.entries[0].idx, 0);
   assert.equal(journal.entries[0].tag, "0000_baseline");
-  assert.equal(journal.entries[1].tag, "0001_team_details");
+  const snapshots = readdirSync(metadata).filter((name) => name.endsWith("_snapshot.json"));
+  assert.deepEqual(snapshots, ["0000_snapshot.json"]);
 
   const userColumns = getTableColumns(users);
   for (const [property, name, type, defaultValue] of [
