@@ -13,6 +13,8 @@ const fixtures = [
     address: "Khu thể thao Tuyên Sơn, đường 2/9",
     areaName: "Hải Châu",
     city: "Đà Nẵng",
+    latitude: 16.03375,
+    longitude: 108.21372,
     sportCode: "FOOTBALL",
     courts: [
       { name: "Sân 5 người A", surfaceType: "Cỏ nhân tạo", price: 200_000 },
@@ -24,6 +26,8 @@ const fixtures = [
     address: "30 Trần Thánh Tông, phường An Hải Bắc",
     areaName: "Sơn Trà",
     city: "Đà Nẵng",
+    latitude: 16.07912,
+    longitude: 108.24315,
     sportCode: "BADMINTON",
     courts: [
       { name: "Sân 1", surfaceType: "Thảm PVC", price: 80_000 },
@@ -35,6 +39,8 @@ const fixtures = [
     address: "Đường Võ Nguyên Giáp, phường Phước Mỹ",
     areaName: "Ngũ Hành Sơn",
     city: "Đà Nẵng",
+    latitude: 16.05582,
+    longitude: 108.24621,
     sportCode: "PICKLEBALL",
     courts: [{ name: "Sân 1", surfaceType: "Sân ngoài trời", price: 150_000 }],
   },
@@ -66,12 +72,15 @@ async function seedVenues(): Promise<void> {
           address: fixture.address,
           areaName: fixture.areaName,
           city: fixture.city,
+          latitude: fixture.latitude,
+          longitude: fixture.longitude,
           status: "ACTIVE",
         }).returning({ id: venues.id });
         console.log(`created venue ${fixture.name} id=${venue.id}`);
       } else {
         await db.update(venues).set({
-          address: fixture.address, areaName: fixture.areaName, city: fixture.city, status: "ACTIVE",
+          address: fixture.address, areaName: fixture.areaName, city: fixture.city,
+          latitude: fixture.latitude, longitude: fixture.longitude, status: "ACTIVE",
         }).where(eq(venues.id, venue.id));
       }
 

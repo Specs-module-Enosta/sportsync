@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AppHeader } from "@/ui/components/AppHeader";
 import { Button } from "@/ui/components/Button";
+import { LocationPicker } from "@/ui/components/VenueMap";
 import {
   createCourt,
   createVenue,
@@ -46,6 +47,8 @@ function PartnerVenueInfo() {
   const [address, setAddress] = useState("");
   const [areaName, setAreaName] = useState("");
   const [city, setCity] = useState("Da Nang");
+  const [latitude, setLatitude] = useState<number | null>(null);
+  const [longitude, setLongitude] = useState<number | null>(null);
   const [status, setStatus] = useState("PENDING_REVIEW");
 
   const [saving, setSaving] = useState(false);
@@ -62,6 +65,8 @@ function PartnerVenueInfo() {
     setAddress(venue.address);
     setAreaName(venue.areaName);
     setCity(venue.city);
+    setLatitude(venue.latitude ?? null);
+    setLongitude(venue.longitude ?? null);
     setStatus(venue.status);
   }
 
@@ -73,6 +78,8 @@ function PartnerVenueInfo() {
     setAddress("");
     setAreaName("");
     setCity("Da Nang");
+    setLatitude(null);
+    setLongitude(null);
     setStatus("PENDING_REVIEW");
     setSelectedSportIds(sports[0] ? [sports[0].id] : []);
     setSportCourtCounts(sports[0] ? { [sports[0].id]: 1 } : {});
@@ -135,6 +142,7 @@ function PartnerVenueInfo() {
         address: address.trim(),
         areaName: areaName.trim(),
         city: city.trim() || "Da Nang",
+        ...(latitude !== null && longitude !== null ? { latitude, longitude } : {}),
       };
       if (creating) {
         const created = await createVenue(fields);
@@ -304,7 +312,11 @@ function PartnerVenueInfo() {
                 <input
                   className="w-full rounded-md border border-neutral-300 px-3 py-2.5 text-body text-default-font"
                   value={address}
-                  onChange={(e) => setAddress(e.target.value)}
+                  onChange={(e) => {
+                    setAddress(e.target.value);
+                    setLatitude(null);
+                    setLongitude(null);
+                  }}
                   placeholder="Số nhà, đường, phường"
                   required
                 />
@@ -318,7 +330,11 @@ function PartnerVenueInfo() {
                   <input
                     className="w-full rounded-md border border-neutral-300 px-3 py-2.5 text-body text-default-font"
                     value={areaName}
-                    onChange={(e) => setAreaName(e.target.value)}
+                    onChange={(e) => {
+                      setAreaName(e.target.value);
+                      setLatitude(null);
+                      setLongitude(null);
+                    }}
                     placeholder="VD: Hải Châu"
                     required
                   />
@@ -329,7 +345,11 @@ function PartnerVenueInfo() {
                   <input
                     className="w-full rounded-md border border-neutral-300 px-3 py-2.5 text-body text-default-font"
                     value={city}
-                    onChange={(e) => setCity(e.target.value)}
+                    onChange={(e) => {
+                      setCity(e.target.value);
+                      setLatitude(null);
+                      setLongitude(null);
+                    }}
                   />
                 </label>
 
@@ -340,6 +360,28 @@ function PartnerVenueInfo() {
                     : status === "PENDING_REVIEW"
                       ? "Chờ duyệt"
                       : "Bị từ chối / tạm ngưng — lưu thay đổi để gửi duyệt lại"}
+                </p>
+              </div>
+
+              <div className="flex w-full flex-col gap-2">
+                <span className="text-body-bold font-body-bold text-default-font">
+                  Vị trí trên bản đồ
+                </span>
+                <p className="text-caption text-neutral-600">
+                  Chỉ cần nhập địa chỉ: hệ thống tự định vị khi đăng ký. Sân chỉ hiện trên bản đồ
+                  sau khi quản trị viên duyệt. Nếu vị trí chưa chính xác, bấm lên bản đồ để chỉnh ghim.
+                </p>
+                <LocationPicker
+                  value={latitude !== null && longitude !== null ? { lat: latitude, lng: longitude } : null}
+                  onChange={(next) => {
+                    setLatitude(next.lat);
+                    setLongitude(next.lng);
+                  }}
+                />
+                <p className="text-caption text-neutral-600" role="status">
+                  {latitude !== null && longitude !== null
+                    ? `Tọa độ đã chọn: ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`
+                    : "Hệ thống sẽ tự định vị theo địa chỉ khi lưu."}
                 </p>
               </div>
 

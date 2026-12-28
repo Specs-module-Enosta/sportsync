@@ -23,6 +23,8 @@ export interface OwnerVenue {
   address: string;
   areaName: string;
   city: string;
+  latitude: number | null;
+  longitude: number | null;
   status: string;
   createdAt?: string;
 }
@@ -131,6 +133,8 @@ export function createVenue(payload: {
   address: string;
   areaName: string;
   city: string;
+  latitude?: number;
+  longitude?: number;
 }): Promise<OwnerVenue> {
   return request<OwnerVenue>("/courts/venues", "POST", payload);
 }
@@ -142,6 +146,8 @@ export function updateVenue(
     address?: string;
     areaName?: string;
     city?: string;
+    latitude?: number;
+    longitude?: number;
   },
 ): Promise<OwnerVenue> {
   return request<OwnerVenue>(`/courts/venues/${encodeURIComponent(venueId)}`, "PATCH", payload);

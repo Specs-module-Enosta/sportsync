@@ -9,6 +9,8 @@ export type PublicVenue = {
   address: string;
   areaName: string;
   city: string;
+  latitude: number | null;
+  longitude: number | null;
   courtCount: number;
   availableSlotCount: number;
   minPrice: number;
@@ -22,56 +24,69 @@ export function publicVenueStatement(input: PublicVenueQuery, start: Date, end: 
     WITH eligible AS (
       SELECT ${venues.id} AS venue_id, ${venues.name} AS venue_name,
         ${venues.address} AS address, ${venues.areaName} AS area_name, ${venues.city} AS city,
+        ${venues.latitude} AS latitude, ${venues.longitude} AS longitude,
         ${courts.id} AS court_id, ${courtSlots.id} AS slot_id, ${courtSlots.price} AS price,
         ${sports.code} AS sport_code, ${sports.name} AS sport_name
       FROM ${venues}
       JOIN ${courts} ON ${courts.venueId} = ${venues.id}
       JOIN ${sports} ON ${sports.id} = ${courts.sportId}
-      JOIN ${courtSlots} ON ${courtSlots.courtId} = ${courts.id}
-      WHERE ${venues.status} = 'ACTIVE'
-        AND ${courts.status} = 'ACTIVE'
-        AND ${sports.isActive} = true
-        AND ${sports.code} IN ('BADMINTON', 'PICKLEBALL', 'FOOTBALL')
+      LEFT JOIN ${courtSlots} ON ${courtSlots.courtId} = ${courts.id}
         AND ${courtSlots.startsAt} >= ${start}
         AND ${courtSlots.startsAt} < ${end}
         AND ${courtSlots.startsAt} > ${now}
         AND ${courtSlots.price} > 0
         AND ${courtSlots.price} <= 9999999999
         AND ${courtSlots.price} = trunc(${courtSlots.price})
+        ${input.from ? sql`AND ${courtSlots.startsAt} >= ${timeOnDay(input.from)}` : sql``}
+        ${input.to ? sql`AND ${courtSlots.endsAt} <= ${timeOnDay(input.to)}` : sql``}
         AND NOT EXISTS (
           SELECT 1 FROM court_bookings b
           WHERE b.court_slot_id = ${courtSlots.id}
             AND b.status IN ('PENDING_APPROVAL', 'APPROVED', 'CONFIRMED')
         )
+      WHERE ${venues.status} = 'ACTIVE'
+        AND ${courts.status} = 'ACTIVE'
+        AND ${sports.isActive} = true
+        AND ${sports.code} IN ('BADMINTON', 'PICKLEBALL', 'FOOTBALL')
         ${input.sport ? sql`AND ${sports.code} = ${input.sport}` : sql``}
         ${input.search ? sql`AND (position(lower(${input.search}) in lower(${venues.name})) > 0
           OR position(lower(${input.search}) in lower(${venues.address})) > 0)` : sql``}
         ${input.area ? sql`AND position(lower(${input.area}) in lower(${venues.areaName})) > 0` : sql``}
-        ${input.from ? sql`AND ${courtSlots.startsAt} >= ${timeOnDay(input.from)}` : sql``}
-        ${input.to ? sql`AND ${courtSlots.endsAt} <= ${timeOnDay(input.to)}` : sql``}
     )
     SELECT venue_id AS id, venue_name AS name, address, area_name AS "areaName", city,
+      latitude, longitude,
       count(DISTINCT court_id)::int AS "courtCount",
       count(DISTINCT slot_id)::int AS "availableSlotCount",
-      min(price) AS "minPrice",
+       coalesce(min(price), 0) AS "minPrice",
       jsonb_agg(DISTINCT jsonb_build_object('code', sport_code, 'name', sport_name)) AS sports
     FROM eligible
-    GROUP BY venue_id, venue_name, address, area_name, city
+    GROUP BY venue_id, venue_name, address, area_name, city, latitude, longitude
     ORDER BY venue_name, venue_id
     LIMIT 100
   `;
 }
 
-type VenueRow = Omit<PublicVenue, "minPrice"> & { minPrice: string };
+type VenueRow = Omit<PublicVenue, "minPrice" | "latitude" | "longitude"> & {
+  minPrice: string;
+  latitude: number | string | null;
+  longitude: number | string | null;
+};
 
 export async function findPublicVenues(db: Db, input: PublicVenueQuery,
   start: Date, end: Date, now: Date): Promise<PublicVenue[]> {
   const result = await db.execute(publicVenueStatement(input, start, end, now));
   return (result.rows as VenueRow[]).map((row) => ({
     ...row,
+    latitude: row.latitude == null ? null : Number(row.latitude),
+    longitude: row.longitude == null ? null : Number(row.longitude),
     minPrice: Number(row.minPrice),
     sports: row.sports.sort((a, b) => a.code.localeCompare(b.code)),
   }));
+}
+
+export async function saveVenueCoordinates(db: Db, id: string, latitude: number, longitude: number) {
+  await db.update(venues).set({ latitude, longitude })
+    .where(sql`${venues.id} = ${id} AND ${venues.latitude} IS NULL`);
 }
 
 export async function findPublicVenue(db: Db, id: string) {

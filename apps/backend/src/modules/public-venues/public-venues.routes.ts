@@ -14,7 +14,8 @@ publicVenueRoutes.get("/", async (c) => {
   }
   const parsed = publicVenueQuerySchema.safeParse(Object.fromEntries(params));
   if (!parsed.success) return c.json({ error: "Invalid query" }, 400);
-  return c.json(await withDb(c.env.DATABASE_URL, (db) => listPublicVenues(db, parsed.data)));
+  return c.json(await withDb(c.env.DATABASE_URL, (db) =>
+    listPublicVenues(db, parsed.data, new Date())));
 });
 
 publicVenueRoutes.get("/:id", async (c) => {
