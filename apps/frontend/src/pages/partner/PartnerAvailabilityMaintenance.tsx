@@ -194,6 +194,7 @@ function PartnerAvailabilityMaintenance() {
   const [scheduleEnabled, setScheduleEnabled] = useState(false);
   const [scheduleDays, setScheduleDays] = useState<ScheduleDayDraft[]>(emptyScheduleDays);
   const [closedDates, setClosedDates] = useState<string[]>([]);
+  const [closedDateInput, setClosedDateInput] = useState("");
   const [loadedScheduleKey, setLoadedScheduleKey] = useState("");
   const [scheduleError, setScheduleError] = useState("");
   const [manualStartDate, setManualStartDate] = useState(today);
@@ -309,6 +310,24 @@ function PartnerAvailabilityMaintenance() {
     return `Tháng ${Number(m)} / ${y}`;
   }
 
+  function updateScheduleDay(dayOfWeek: number, patch: Partial<ScheduleDayDraft>) {
+    setScheduleDays((prev) =>
+      prev.map((d) => (d.dayOfWeek === dayOfWeek ? { ...d, ...patch } : d)),
+    );
+  }
+
+  function handleAddClosedDate() {
+    if (!closedDateInput) return;
+    if (!closedDates.includes(closedDateInput)) {
+      setClosedDates((prev) => [...prev, closedDateInput].sort());
+    }
+    setClosedDateInput("");
+  }
+
+  function handleRemoveClosedDate(date: string) {
+    setClosedDates((prev) => prev.filter((d) => d !== date));
+  }
+
   async function handleSaveSchedule(e: React.FormEvent) {
     e.preventDefault();
     if (!singleCourt) return;
@@ -325,6 +344,25 @@ function PartnerAvailabilityMaintenance() {
           durationMinutes: Number(d.durationMinutes),
           price: Number(d.price),
         }));
+      if (scheduleEnabled && enabledDays.length === 0) {
+        setError("Hãy chọn ít nhất một ngày trong tuần để bật mẫu lịch tự động.");
+        return;
+      }
+      for (const day of enabledDays) {
+        const label = SCHEDULE_WEEKDAYS.find((w) => w.dayOfWeek === day.dayOfWeek)?.label ?? "";
+        if (day.closeTime <= day.openTime) {
+          setError(`${label}: giờ đóng cửa phải sau giờ mở cửa.`);
+          return;
+        }
+        if (!Number.isInteger(day.durationMinutes) || day.durationMinutes < 15 || day.durationMinutes > 240) {
+          setError(`${label}: thời lượng mỗi khung phải từ 15 đến 240 phút.`);
+          return;
+        }
+        if (!Number.isInteger(day.price) || day.price <= 0) {
+          setError(`${label}: giá khung giờ phải là số nguyên dương.`);
+          return;
+        }
+      }
       await saveCourtSchedule(singleCourt.id, {
         enabled: scheduleEnabled,
         days: enabledDays,
@@ -347,7 +385,7 @@ function PartnerAvailabilityMaintenance() {
 
     setBusy(true);
     try {
-      const results = await Promise.all(
+      const settled = await Promise.allSettled(
         activeCourts.map((court) =>
           autoGenerateWeekSlots(court.id, {
             startDate: manualStartDate,
@@ -355,15 +393,38 @@ function PartnerAvailabilityMaintenance() {
           }),
         ),
       );
-      const totalCreated = results.reduce((sum, r) => sum + r.createdCount, 0);
-      const totalSkipped = results.reduce((sum, r) => sum + r.skippedCount, 0);
-      const first = results[0]!;
-      setNotice(
-        `Đã tự động mở ${totalCreated} khung giờ cho ${activeCourts.length} sân từ ${first.startDate} đến ${first.endDate}${
-          totalSkipped > 0 ? ` (bỏ qua ${totalSkipped} khung đã có sẵn)` : ""
-        }.`,
-      );
-      setReloadKey((k) => k + 1);
+      const results: Array<{ createdCount: number; skippedCount: number; startDate: string; endDate: string }> = [];
+      const failed: Array<{ courtName: string; reason: string }> = [];
+      settled.forEach((outcome, index) => {
+        if (outcome.status === "fulfilled") {
+          results.push(outcome.value);
+          return;
+        }
+        const raw = outcome.reason instanceof Error ? outcome.reason.message : "";
+        let reason = raw || "Không thể mở lịch tự động.";
+        if (/enabled court schedule/i.test(raw) || /mẫu lịch tự động/i.test(raw)) {
+          reason = "chưa bật mẫu lịch tự động (hãy chọn sân này để cấu hình mẫu lịch)";
+        } else if (/must be active/i.test(raw)) {
+          reason = "sân hoặc cụm sân đang tạm ngưng / bảo trì";
+        }
+        failed.push({ courtName: activeCourts[index]!.name, reason });
+      });
+      if (results.length > 0) {
+        const totalCreated = results.reduce((sum, r) => sum + r.createdCount, 0);
+        const totalSkipped = results.reduce((sum, r) => sum + r.skippedCount, 0);
+        const first = results[0]!;
+        setNotice(
+          `Đã tự động mở ${totalCreated} khung giờ cho ${results.length} sân từ ${first.startDate} đến ${first.endDate}${
+            totalSkipped > 0 ? ` (bỏ qua ${totalSkipped} khung đã có sẵn)` : ""
+          }.`,
+        );
+        setReloadKey((k) => k + 1);
+      }
+      if (failed.length > 0) {
+        setError(
+          `Không mở được lịch cho: ${failed.map((f) => `${f.courtName} (${f.reason})`).join("; ")}.`,
+        );
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Không thể tự động tạo lịch tuần.");
     } finally {
@@ -451,7 +512,7 @@ function PartnerAvailabilityMaintenance() {
               </span>
             </div>
             <p className="text-body font-body text-neutral-600">
-              Hệ thống tự động mở lịch cuốn chiếu 7 ngày cho mọi sân đang hoạt động — không cần tạo thủ công hằng ngày.
+              Hệ thống tự động mở lịch cuốn chiếu 7 ngày cho các sân đang hoạt động và đã bật mẫu lịch tự động — không cần tạo thủ công hằng ngày.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3 text-caption">
@@ -1055,6 +1116,112 @@ function PartnerAvailabilityMaintenance() {
                           />
                           <span>Bật tự động sinh lịch hằng ngày</span>
                         </label>
+
+                        <div className="flex w-full flex-col gap-2">
+                          <span className="text-caption-bold text-default-font">Ngày mở lịch trong tuần</span>
+                          {scheduleDays.map((day) => {
+                            const weekday = SCHEDULE_WEEKDAYS.find((w) => w.dayOfWeek === day.dayOfWeek);
+                            return (
+                              <div
+                                key={day.dayOfWeek}
+                                className={`flex w-full flex-col gap-2 rounded-lg border p-2 ${
+                                  day.selected ? "border-brand-200 bg-brand-50/40" : "border-neutral-border bg-white"
+                                }`}
+                              >
+                                <label className="flex items-center gap-2 text-caption-bold text-default-font">
+                                  <input
+                                    type="checkbox"
+                                    checked={day.selected}
+                                    onChange={(e) => updateScheduleDay(day.dayOfWeek, { selected: e.target.checked })}
+                                  />
+                                  <span>{weekday?.label}</span>
+                                </label>
+                                {day.selected && (
+                                  <div className="grid w-full grid-cols-2 gap-2">
+                                    <label className="flex flex-col gap-1">
+                                      <span className="text-[11px] text-neutral-600">Mở cửa</span>
+                                      <input
+                                        type="time"
+                                        className="rounded-md border border-neutral-300 bg-white px-2 py-1 text-caption"
+                                        value={day.openTime}
+                                        onChange={(e) => updateScheduleDay(day.dayOfWeek, { openTime: e.target.value })}
+                                      />
+                                    </label>
+                                    <label className="flex flex-col gap-1">
+                                      <span className="text-[11px] text-neutral-600">Đóng cửa</span>
+                                      <input
+                                        type="time"
+                                        className="rounded-md border border-neutral-300 bg-white px-2 py-1 text-caption"
+                                        value={day.closeTime}
+                                        onChange={(e) => updateScheduleDay(day.dayOfWeek, { closeTime: e.target.value })}
+                                      />
+                                    </label>
+                                    <label className="flex flex-col gap-1">
+                                      <span className="text-[11px] text-neutral-600">Phút / khung</span>
+                                      <input
+                                        type="number"
+                                        min={15}
+                                        max={240}
+                                        step={15}
+                                        className="rounded-md border border-neutral-300 bg-white px-2 py-1 text-caption"
+                                        value={day.durationMinutes}
+                                        onChange={(e) => updateScheduleDay(day.dayOfWeek, { durationMinutes: e.target.value })}
+                                      />
+                                    </label>
+                                    <label className="flex flex-col gap-1">
+                                      <span className="text-[11px] text-neutral-600">Giá (đ)</span>
+                                      <input
+                                        type="number"
+                                        min={1000}
+                                        step={1000}
+                                        className="rounded-md border border-neutral-300 bg-white px-2 py-1 text-caption"
+                                        value={day.price}
+                                        onChange={(e) => updateScheduleDay(day.dayOfWeek, { price: e.target.value })}
+                                      />
+                                    </label>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        <div className="flex w-full flex-col gap-2">
+                          <span className="text-caption-bold text-default-font">Ngày nghỉ</span>
+                          <div className="flex w-full items-center gap-2">
+                            <input
+                              type="date"
+                              aria-label="Thêm ngày nghỉ"
+                              className="min-w-0 flex-1 rounded-md border border-neutral-300 px-2 py-1 text-caption"
+                              value={closedDateInput}
+                              onChange={(e) => setClosedDateInput(e.target.value)}
+                            />
+                            <Button type="button" variant="secondary" onClick={handleAddClosedDate}>
+                              Thêm
+                            </Button>
+                          </div>
+                          {closedDates.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {closedDates.map((date) => (
+                                <span
+                                  key={date}
+                                  className="inline-flex items-center gap-1 rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] text-neutral-700"
+                                >
+                                  {date}
+                                  <button
+                                    type="button"
+                                    aria-label={`Xóa ngày nghỉ ${date}`}
+                                    className="text-error-700"
+                                    onClick={() => handleRemoveClosedDate(date)}
+                                  >
+                                    ×
+                                  </button>
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
                         <Button type="submit" variant="secondary" disabled={busy}>
                           {busy ? "Đang lưu..." : "Lưu mẫu lịch tự động"}
                         </Button>

@@ -498,7 +498,7 @@ export async function autoGenerateWeekSlots(
     }
     const schedule = await findCourtSchedule(tx, courtId);
     if (!schedule?.enabled) {
-      throw new HTTPException(409, { message: "An enabled court schedule is required" });
+      throw new HTTPException(409, { message: "Cần bật mẫu lịch tự động cho sân trước khi mở lịch" });
     }
     const validated = courtScheduleSchema.safeParse({
       enabled: schedule.enabled, days: schedule.days, closedDates: schedule.closedDates,
