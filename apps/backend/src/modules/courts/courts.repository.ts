@@ -153,7 +153,21 @@ export async function updateVenueById(
 ) {
   const [venue] = await db
     .update(venues)
-    .set({ ...values, status: sql`CASE WHEN ${venues.status} IN ('ACTIVE', 'INACTIVE') AND ${venues.suspendedAt} IS NULL THEN 'PENDING_REVIEW' ELSE ${venues.status} END` })
+    .set({ ...values, status: sql`CASE WHEN ${venues.status} IN ('ACTIVE', 'INACTIVE', 'CLOSED') AND ${venues.suspendedAt} IS NULL THEN 'PENDING_REVIEW' ELSE ${venues.status} END` })
+    .where(and(eq(venues.id, venueId), eq(venues.ownerUserId, ownerUserId)))
+    .returning(venueFields);
+  return venue;
+}
+
+export async function updateVenueStatusById(
+  db: Db,
+  venueId: string,
+  ownerUserId: string,
+  status: "ACTIVE" | "CLOSED",
+) {
+  const [venue] = await db
+    .update(venues)
+    .set({ status })
     .where(and(eq(venues.id, venueId), eq(venues.ownerUserId, ownerUserId)))
     .returning(venueFields);
   return venue;
@@ -252,6 +266,8 @@ export async function findOwnedVenue(db: Db | Tx, venueId: string, ownerUserId: 
     id: venues.id, name: venues.name, address: venues.address,
     areaName: venues.areaName, city: venues.city,
     latitude: venues.latitude, longitude: venues.longitude,
+    status: venues.status, suspendedAt: venues.suspendedAt,
+    createdAt: venues.createdAt,
   }).from(venues)
     .where(and(eq(venues.id, venueId), eq(venues.ownerUserId, ownerUserId))).limit(1);
   return venue;
@@ -329,7 +345,9 @@ export async function lockOwnedActiveCourt(db: Tx, courtId: string, ownerUserId:
   const [court] = await db.select({ id: courts.id }).from(courts)
     .innerJoin(venues, eq(courts.venueId, venues.id))
     .where(and(eq(courts.id, courtId), eq(venues.ownerUserId, ownerUserId),
-      ...(requireActive ? [eq(courts.status, "ACTIVE"), eq(venues.status, "ACTIVE")] : [])))
+      ...(requireActive
+        ? [eq(courts.status, "ACTIVE"), inArray(venues.status, ["ACTIVE", "PENDING_REVIEW"]), isNull(venues.suspendedAt)]
+        : [])))
     .for("update", { of: courts });
   return court;
 }

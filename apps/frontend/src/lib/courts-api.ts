@@ -155,6 +155,13 @@ export function updateVenue(
   return request<OwnerVenue>(`/courts/venues/${encodeURIComponent(venueId)}`, "PATCH", payload);
 }
 
+export function updateVenueStatus(
+  venueId: string,
+  status: "ACTIVE" | "CLOSED",
+): Promise<OwnerVenue> {
+  return request<OwnerVenue>(`/courts/venues/${encodeURIComponent(venueId)}/status`, "PATCH", { status });
+}
+
 export function deleteVenue(venueId: string): Promise<{ id: string; name: string }> {
   return request<{ id: string; name: string }>(`/courts/venues/${encodeURIComponent(venueId)}`, "DELETE");
 }
@@ -209,6 +216,17 @@ export async function decideAdminVenue(
 
 export function getOwnerCourts(signal?: AbortSignal): Promise<OwnerCourt[]> {
   return request<OwnerCourt[]>("/courts/owner", "GET", undefined, signal);
+}
+
+export function ensureOwnerWeekSlots(
+  signal?: AbortSignal,
+): Promise<{ courtsProcessed: number; createdCount: number; skippedCount: number; startDate: string }> {
+  return request<{ courtsProcessed: number; createdCount: number; skippedCount: number; startDate: string }>(
+    "/courts/slots/ensure-week",
+    "POST",
+    {},
+    signal,
+  );
 }
 
 export function updateCourt(
