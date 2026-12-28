@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { AppHeader } from "@/ui/components/AppHeader";
 import { Button } from "@/ui/components/Button";
 import {
@@ -32,12 +32,14 @@ function selectCoreSports(list: ActiveSport[]): ActiveSport[] {
 
 function PartnerVenueInfo() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const shouldStartCreating = new URLSearchParams(location.search).get("create") === "1";
   const [venues, setVenues] = useState<OwnerVenue[]>([]);
   const [sports, setSports] = useState<ActiveSport[]>([]);
   const [selectedSportIds, setSelectedSportIds] = useState<number[]>([]);
   const [sportCourtCounts, setSportCourtCounts] = useState<Record<number, number>>({});
   const [selectedId, setSelectedId] = useState<string>("");
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(shouldStartCreating);
   const [reloadKey, setReloadKey] = useState(0);
   const [loadedKey, setLoadedKey] = useState(-1);
   const loading = loadedKey !== reloadKey;
@@ -99,7 +101,19 @@ function PartnerVenueInfo() {
         setSports(coreSports);
         setError("");
         const next = list.find((v) => v.id === selectedId) ?? list[0] ?? null;
-        if (!creating) {
+        if (shouldStartCreating) {
+          setCreating(true);
+          setConfirmDelete(false);
+          setSelectedId("");
+          setName("");
+          setAddress("");
+          setAreaName("");
+          setCity("Da Nang");
+          setStatus("PENDING_REVIEW");
+          setSelectedSportIds(coreSports[0] ? [coreSports[0].id] : []);
+          setSportCourtCounts(coreSports[0] ? { [coreSports[0].id]: 1 } : {});
+          navigate(location.pathname, { replace: true });
+        } else if (!creating) {
           if (next) fillForm(next);
           else setSelectedId("");
         }
