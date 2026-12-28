@@ -82,7 +82,7 @@ test("editing an approved or rejected venue atomically returns it to review with
   const dialect = new PgDialect();
   const statusSql = dialect.sqlToQuery(values.status).sql;
   const whereSql = dialect.sqlToQuery(where).sql;
-  assert.match(statusSql, /CASE WHEN .*status.* IN \('ACTIVE', 'INACTIVE'\) AND .*suspended_at.* IS NULL THEN 'PENDING_REVIEW' ELSE .*status.* END/);
+  assert.match(statusSql, /CASE WHEN .*status.* IN \('ACTIVE', 'INACTIVE', 'CLOSED'\) AND .*suspended_at.* IS NULL THEN 'PENDING_REVIEW' ELSE .*status.* END/);
   assert.match(whereSql, /owner_user_id/);
   assert.deepEqual(Object.keys(values).sort(), ["name", "status"]);
 });

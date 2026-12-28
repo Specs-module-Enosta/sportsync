@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AppHeader } from "@/ui/components/AppHeader";
 import { Button } from "@/ui/components/Button";
 import {
+  ensureOwnerWeekSlots,
   formatVnd,
   formatVietnamTimeRange,
   getOwnerCourts,
@@ -44,6 +45,31 @@ function formatVietnamDate(dateStr: string): string {
   }).format(date);
 }
 
+function addVietnamDays(dateStr: string, offsetDays: number): string {
+  const date = new Date(`${dateStr}T12:00:00+07:00`);
+  if (!Number.isFinite(date.getTime())) return dateStr;
+  date.setUTCDate(date.getUTCDate() + offsetDays);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(date);
+}
+
+function formatCalendarDayLabel(dateStr: string, todayStr: string): { weekday: string; dayMonth: string } {
+  const date = new Date(`${dateStr}T12:00:00+07:00`);
+  if (!Number.isFinite(date.getTime())) return { weekday: "", dayMonth: dateStr };
+  const weekday =
+    dateStr === todayStr
+      ? "Hôm nay"
+      : new Intl.DateTimeFormat("vi-VN", {
+          weekday: "short",
+          timeZone: "Asia/Ho_Chi_Minh",
+        }).format(date);
+  const dayMonth = new Intl.DateTimeFormat("vi-VN", {
+    day: "2-digit",
+    month: "2-digit",
+    timeZone: "Asia/Ho_Chi_Minh",
+  }).format(date);
+  return { weekday, dayMonth };
+}
+
 function PartnerBookForGuest() {
   const navigate = useNavigate();
   const today = todayVietnamDate();
@@ -55,10 +81,12 @@ function PartnerBookForGuest() {
   const [loadError, setLoadError] = useState("");
   const loading = loadedKey !== reloadKey;
   const initialLoading = loading && courts.length === 0;
+  const ensuredRef = useRef(false);
 
   const [selectedVenueId, setSelectedVenueId] = useState("");
   const [selectedCourtId, setSelectedCourtId] = useState("");
   const [selectedDate, setSelectedDate] = useState("");
+  const [calendarOffset, setCalendarOffset] = useState(0);
   const [selectedSlotId, setSelectedSlotId] = useState("");
 
   const [guestName, setGuestName] = useState("");
@@ -75,7 +103,16 @@ function PartnerBookForGuest() {
 
   useEffect(() => {
     const controller = new AbortController();
-    getOwnerCourts(controller.signal)
+    const prepare = ensuredRef.current
+      ? Promise.resolve()
+      : ensureOwnerWeekSlots(controller.signal)
+          .then(() => {
+            ensuredRef.current = true;
+          })
+          .catch(() => undefined);
+
+    prepare
+      .then(() => getOwnerCourts(controller.signal))
       .then((list) => {
         if (controller.signal.aborted) return;
         setCourts(Array.isArray(list) ? list : []);
@@ -115,11 +152,25 @@ function PartnerBookForGuest() {
         .filter((slot) => slot.availability === "AVAILABLE" && Date.parse(slot.startsAt) > now)
         .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))
     : [];
+  const availableCountByDate = availableSlots.reduce<Record<string, number>>((acc, slot) => {
+    const day = vietnamDatePart(slot.startsAt);
+    acc[day] = (acc[day] ?? 0) + 1;
+    return acc;
+  }, {});
   const dateOptions = Array.from(new Set(availableSlots.map((slot) => vietnamDatePart(slot.startsAt))));
   const effectiveDate = /^\d{4}-\d{2}-\d{2}$/.test(selectedDate)
     ? selectedDate
     : dateOptions[0] ?? today;
+  const calendarDays = Array.from(
+    { length: Math.min(7, Math.max(1, 30 - calendarOffset)) },
+    (_, index) => addVietnamDays(today, calendarOffset + index),
+  );
   const daySlots = availableSlots.filter((slot) => vietnamDatePart(slot.startsAt) === effectiveDate);
+  const allDaySlots = selectedCourt
+    ? selectedCourt.slots
+        .filter((slot) => vietnamDatePart(slot.startsAt) === effectiveDate)
+        .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))
+    : [];
   const effectiveSlotId = daySlots.some((slot) => slot.id === selectedSlotId)
     ? selectedSlotId
     : daySlots[0]?.id ?? "";
@@ -295,7 +346,7 @@ function PartnerBookForGuest() {
           className="h-10 rounded-lg border border-solid border-[#dce6f2] bg-white px-3 text-body font-body text-[#5b6b82]"
           value={effectiveDate}
           onChange={(event) => handleDateChange(event.target.value)}
-          disabled={busy || availableSlots.length === 0}
+          disabled={busy || !selectedCourt}
         />
         <Button className="h-10" onClick={resetForm}>
           + Đặt sân hộ khách
@@ -394,6 +445,190 @@ function PartnerBookForGuest() {
             </div>
           </div>
         ) : (
+          <>
+            {selectedCourt && (
+              <section
+                aria-label="Lịch trống của sân"
+                className="flex w-full flex-col gap-4 rounded-lg border border-solid border-neutral-border bg-white px-6 py-5 mobile:px-4 mobile:py-4"
+              >
+                <div className="flex w-full flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-heading-3 font-heading-3 text-default-font">
+                      Lịch trống của sân · {selectedCourt.name}
+                    </h2>
+                    <p className="text-caption text-neutral-600">
+                      {selectedCourt.sport.name} · Chọn ngày trên lịch và bấm trực tiếp vào khung giờ trống để đặt hộ khách.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 text-caption">
+                    <span className="flex items-center gap-1.5">
+                      <span className="inline-block h-3 w-3 rounded-sm border border-success-400 bg-success-50" />
+                      Trống ({daySlots.length})
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="inline-block h-3 w-3 rounded-sm border border-brand-600 bg-brand-100" />
+                      Đang chọn
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="inline-block h-3 w-3 rounded-sm border border-neutral-300 bg-neutral-100" />
+                      Đã đặt / khóa
+                    </span>
+                  </div>
+                </div>
+
+                {venueCourts.length > 1 && (
+                  <div className="flex w-full flex-wrap items-center gap-2">
+                    {venueCourts.map((court) => {
+                      const isCurrent = court.id === effectiveCourtId;
+                      const courtFreeCount = court.slots.filter(
+                        (s) => s.availability === "AVAILABLE" && Date.parse(s.startsAt) > now,
+                      ).length;
+                      return (
+                        <button
+                          key={court.id}
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleCourtChange(court.id)}
+                          className={
+                            isCurrent
+                              ? "cursor-pointer rounded-full border border-brand-600 bg-brand-600 px-3.5 py-1.5 text-caption-bold text-white"
+                              : "cursor-pointer rounded-full border border-neutral-300 bg-white px-3.5 py-1.5 text-caption-bold text-default-font hover:border-brand-400"
+                          }
+                        >
+                          {court.name} ({courtFreeCount} trống)
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="flex w-full items-center justify-between gap-2">
+                  <span className="text-caption-bold text-neutral-700">
+                    Lịch 30 ngày tới (ngày {calendarOffset + 1}–{Math.min(30, calendarOffset + 7)} / 30)
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      variant="secondary"
+                      disabled={busy || calendarOffset === 0}
+                      onClick={() => setCalendarOffset((prev) => Math.max(0, prev - 7))}
+                    >
+                      ‹ 7 ngày trước
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      disabled={busy || calendarOffset + 7 >= 30}
+                      onClick={() => setCalendarOffset((prev) => Math.min(23, prev + 7))}
+                    >
+                      7 ngày sau ›
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="grid w-full grid-cols-7 gap-2 mobile:grid-cols-2">
+                  {calendarDays.map((dayStr) => {
+                    const { weekday, dayMonth } = formatCalendarDayLabel(dayStr, today);
+                    const freeCount = availableCountByDate[dayStr] ?? 0;
+                    const isSelectedDay = dayStr === effectiveDate;
+                    return (
+                      <button
+                        key={dayStr}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleDateChange(dayStr)}
+                        className={
+                          isSelectedDay
+                            ? "flex cursor-pointer flex-col items-center gap-1 rounded-lg border-2 border-brand-600 bg-brand-50 px-2 py-2.5 text-center"
+                            : "flex cursor-pointer flex-col items-center gap-1 rounded-lg border border-neutral-border bg-white px-2 py-2.5 text-center hover:border-brand-400"
+                        }
+                      >
+                        <span className="text-caption text-neutral-600">{weekday}</span>
+                        <span className="text-body-bold font-body-bold text-default-font">{dayMonth}</span>
+                        <span
+                          className={
+                            freeCount > 0
+                              ? "rounded-full bg-success-100 px-2 py-0.5 text-caption-bold text-success-800"
+                              : "rounded-full bg-neutral-100 px-2 py-0.5 text-caption text-neutral-500"
+                          }
+                        >
+                          {freeCount > 0 ? `${freeCount} trống` : "Hết trống"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {allDaySlots.length === 0 ? (
+                  <div className="flex w-full flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-4 py-4 text-body text-neutral-600">
+                    <span>
+                      Chưa có khung giờ nào được mở cho <strong>{selectedCourt.name}</strong> vào{" "}
+                      <strong>{formatVietnamDate(effectiveDate)}</strong>.
+                    </span>
+                    <Button
+                      variant="secondary"
+                      onClick={() => navigate("/doi-tac/lich-trong-bao-tri")}
+                    >
+                      Mở lịch khung giờ
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="grid w-full grid-cols-4 gap-2.5 tablet:grid-cols-3 mobile:grid-cols-2">
+                    {allDaySlots.map((slot) => {
+                      const isPast = Date.parse(slot.startsAt) <= now;
+                      const isSelectable = slot.availability === "AVAILABLE" && !isPast;
+                      const isPicked = isSelectable && slot.id === effectiveSlotId;
+                      const statusText =
+                        slot.availability === "BOOKED"
+                          ? "Đã đặt"
+                          : slot.availability === "LOCKED"
+                            ? "Đã khóa"
+                            : isPast
+                              ? "Đã qua giờ"
+                              : isPicked
+                                ? "Đang chọn"
+                                : "Trống";
+                      return (
+                        <button
+                          key={slot.id}
+                          type="button"
+                          disabled={busy || !isSelectable}
+                          onClick={() => handleSlotChange(slot.id)}
+                          className={
+                            isPicked
+                              ? "flex cursor-pointer flex-col items-start gap-1 rounded-lg border-2 border-brand-600 bg-brand-50 px-3.5 py-2.5 text-left"
+                              : isSelectable
+                                ? "flex cursor-pointer flex-col items-start gap-1 rounded-lg border border-success-300 bg-success-50/60 px-3.5 py-2.5 text-left hover:border-brand-500 hover:bg-brand-50/40"
+                                : "flex cursor-not-allowed flex-col items-start gap-1 rounded-lg border border-neutral-200 bg-neutral-100 px-3.5 py-2.5 text-left opacity-70"
+                          }
+                        >
+                          <div className="flex w-full items-center justify-between gap-2">
+                            <span className="text-body-bold font-body-bold text-default-font">
+                              {formatVietnamTimeRange(slot.startsAt, slot.endsAt)}
+                            </span>
+                            <span
+                              className={
+                                isPicked
+                                  ? "rounded bg-brand-600 px-1.5 py-0.5 text-caption-bold text-white"
+                                  : isSelectable
+                                    ? "rounded bg-success-100 px-1.5 py-0.5 text-caption-bold text-success-800"
+                                    : slot.availability === "LOCKED"
+                                      ? "rounded bg-warning-100 px-1.5 py-0.5 text-caption-bold text-warning-900"
+                                      : "rounded bg-neutral-200 px-1.5 py-0.5 text-caption text-neutral-700"
+                              }
+                            >
+                              {statusText}
+                            </span>
+                          </div>
+                          <span className="text-caption font-caption text-neutral-700">
+                            {formatVnd(slot.price)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            )}
+
           <section className="grid w-full grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] items-start gap-6 mobile:grid-cols-1 mobile:gap-4">
             <section className="grid min-w-[0px] grow shrink-0 basis-0 grid-cols-2 items-start gap-5 rounded-lg border border-solid border-neutral-border bg-white px-6 py-6 mobile:grid-cols-1 mobile:px-4 mobile:py-4">
               <div className="col-span-2 flex flex-wrap items-center justify-between gap-2 mobile:col-span-1">
@@ -492,7 +727,7 @@ function PartnerBookForGuest() {
                   min={today}
                   value={effectiveDate}
                   onChange={(event) => handleDateChange(event.target.value)}
-                  disabled={busy || availableSlots.length === 0}
+                  disabled={busy || !selectedCourt}
                 />
               </div>
 
@@ -700,6 +935,7 @@ function PartnerBookForGuest() {
               </SubframeCore.Popover.Root>
             </section>
           </section>
+          </>
         )}
       </main>
     </div>

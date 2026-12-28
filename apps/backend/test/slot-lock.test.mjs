@@ -4,7 +4,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
 import { courtBookings, courtSlots } from "../dist/db/schema/index.js";
 import {
-  lockCourtSlot, unlockCourtSlot,
+  lockCourtSlot, removeCourtSlot, unlockCourtSlot, updateCourtSlot,
 } from "../dist/modules/courts/courts.service.js";
 import { insertDirectBooking } from "../dist/modules/direct-bookings/direct-bookings.repository.js";
 import {
@@ -216,4 +216,19 @@ test("owner booking list adds a day range to the filter when a date is given", a
   const params = query.params.map((value) => (value instanceof Date ? value.toISOString() : value));
   assert.ok(params.includes(start.toISOString()));
   assert.ok(params.includes(end.toISOString()));
+});
+
+test("updating or deleting a locked slot is rejected with 409 until unlocked", async () => {
+  const locked = ownedSlot({ lockedAt: new Date(), lockReason: "Bảo trì" });
+  const db = {
+    select: () => ({ from: () => chain([locked]) }),
+  };
+  await assert.rejects(
+    updateCourtSlot(db, ownerId, courtId, slotId, { price: 150000 }),
+    rejectStatus(409),
+  );
+  await assert.rejects(
+    removeCourtSlot(db, ownerId, courtId, slotId),
+    rejectStatus(409),
+  );
 });

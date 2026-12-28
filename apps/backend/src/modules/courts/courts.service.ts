@@ -37,6 +37,7 @@ import {
   updateOwnerProfileById,
   updateSlotsPriceByIds,
   updateVenueById,
+  updateVenueStatusById,
 } from "./courts.repository.js";
 import type {
   autoGenerateWeekSlotsSchema,
@@ -47,10 +48,12 @@ import type {
   updateCourtSlotSchema,
   updateOwnerProfileSchema,
   updateVenueSchema,
+  updateVenueStatusSchema,
   createVenueSchema,
 } from "./courts.schema.js";
 
 type UpdateVenueInput = z.infer<typeof updateVenueSchema>;
+type UpdateVenueStatusInput = z.infer<typeof updateVenueStatusSchema>;
 type CreateVenueInput = z.infer<typeof createVenueSchema>;
 type CreateCourtInput = z.infer<typeof createCourtSchema>;
 type UpdateOwnerProfileInput = z.infer<typeof updateOwnerProfileSchema>;
@@ -185,6 +188,33 @@ export async function updateVenue(
     ...(input.city !== undefined ? { city: input.city } : {}),
     ...(coordinates ?? {}),
   });
+}
+
+export async function updateVenueStatus(
+  db: Db,
+  ownerUserId: string,
+  venueId: string,
+  input: UpdateVenueStatusInput,
+) {
+  const venue = await findOwnedVenue(db, venueId, ownerUserId);
+  if (!venue) {
+    throw new HTTPException(404, { message: "Venue not found" });
+  }
+  if (venue.suspendedAt !== null) {
+    throw new HTTPException(409, { message: "Venue is suspended by an administrator" });
+  }
+  if (input.status === "CLOSED") {
+    if (venue.status === "CLOSED") return venue;
+    if (venue.status !== "ACTIVE") {
+      throw new HTTPException(409, { message: "Only active venues can be closed" });
+    }
+  } else {
+    if (venue.status === "ACTIVE") return venue;
+    if (venue.status !== "CLOSED") {
+      throw new HTTPException(409, { message: "Only closed venues can be reopened by the owner" });
+    }
+  }
+  return updateVenueStatusById(db, venueId, ownerUserId, input.status);
 }
 
 export const listOwnerCourts = (db: Db, ownerUserId: string) => findOwnerCourts(db, ownerUserId);
@@ -359,6 +389,9 @@ export async function updateCourtSlot(
 ) {
   const existing = await findOwnedSlot(db, courtId, slotId, ownerUserId);
   if (!existing) throw new HTTPException(404, { message: "Court slot not found" });
+  if (existing.lockedAt) {
+    throw new HTTPException(409, { message: "Cannot modify a locked slot. Please unlock it first." });
+  }
   if (await hasActiveBookingForSlot(db, slotId)) {
     throw new HTTPException(409, { message: "Cannot modify a slot that has an active booking" });
   }
@@ -390,6 +423,9 @@ export async function removeCourtSlot(
 ) {
   const existing = await findOwnedSlot(db, courtId, slotId, ownerUserId);
   if (!existing) throw new HTTPException(404, { message: "Court slot not found" });
+  if (existing.lockedAt) {
+    throw new HTTPException(409, { message: "Cannot delete a locked slot. Please unlock it first." });
+  }
   if (await hasAnyBookingForSlot(db, slotId)) {
     throw new HTTPException(409, { message: "Cannot delete a slot that has booking history" });
   }
@@ -504,7 +540,7 @@ async function createSlotsFromSchedule(
       cursor += day.durationMinutes
     ) {
       const startsAt = new Date(`${dayStr}T${minutesToHhmm(cursor)}:00+07:00`);
-      const endsAt = new Date(`${dayStr}T${minutesToHhmm(cursor + day.durationMinutes)}:00+07:00`);
+      const endsAt = new Date(startsAt.getTime() + day.durationMinutes * 60_000);
       if (startsAt <= now) {
         skippedCount++;
         continue;
@@ -552,6 +588,64 @@ export async function autoGenerateWeekSlots(
     }
     return createSlotsFromSchedule(tx, courtId, startDate, input.days, validated.data, now);
   });
+}
+
+export const DEFAULT_30M_SCHEDULE: ScheduleInput = {
+  enabled: true,
+  days: [0, 1, 2, 3, 4, 5, 6].map((dayOfWeek) => ({
+    dayOfWeek,
+    openTime: "06:00",
+    closeTime: "23:00",
+    durationMinutes: 30,
+    price: 100000,
+  })),
+  closedDates: [],
+};
+
+export async function ensureOwnerWeekSlots(db: Db, ownerUserId: string, now = new Date()) {
+  const ownerCourts = await findOwnerCourts(db, ownerUserId);
+  const eligible = ownerCourts.filter(
+    (court) =>
+      court.status === "ACTIVE" &&
+      (court.venue.status === "ACTIVE" || court.venue.status === "PENDING_REVIEW"),
+  );
+  const startDate = vietnamDateString(now);
+  let courtsProcessed = 0;
+  let createdCount = 0;
+  let skippedCount = 0;
+
+  for (const court of eligible) {
+    try {
+      const result = await db.transaction(async (tx) => {
+        if (!(await lockOwnedActiveCourt(tx, court.id, ownerUserId))) return null;
+        const existing = await findCourtSchedule(tx, court.id);
+        let schedule: ScheduleInput = DEFAULT_30M_SCHEDULE;
+        if (existing?.enabled) {
+          const parsed = courtScheduleSchema.safeParse({
+            enabled: existing.enabled,
+            days: existing.days,
+            closedDates: existing.closedDates,
+          });
+          if (parsed.success && parsed.data.enabled) {
+            schedule = parsed.data;
+          } else {
+            await saveCourtSchedule(tx, court.id, DEFAULT_30M_SCHEDULE);
+          }
+        } else {
+          await saveCourtSchedule(tx, court.id, DEFAULT_30M_SCHEDULE);
+        }
+        return createSlotsFromSchedule(tx, court.id, startDate, 30, schedule, now);
+      });
+      if (result) {
+        courtsProcessed++;
+        createdCount += result.createdCount;
+        skippedCount += result.skippedCount;
+      }
+    } catch (error) {
+      console.error("ensureOwnerWeekSlots failed for court", court.id, error);
+    }
+  }
+  return { courtsProcessed, createdCount, skippedCount, startDate };
 }
 
 // Called only by the daily Worker cron. GET endpoints never generate availability.

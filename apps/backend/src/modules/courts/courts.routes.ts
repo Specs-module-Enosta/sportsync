@@ -15,10 +15,12 @@ import {
   patchCourtSlot,
   patchOwnerProfile,
   patchVenue,
+  patchVenueStatus,
   postVenue,
   postAutoGenerateWeekSlots,
   postCourt,
   postCourtSlots,
+  postEnsureOwnerWeekSlots,
   postLockCourtSlot,
   postRemoveCourtSlot,
   postUnlockCourtSlot,
@@ -38,8 +40,10 @@ courtsRoutes.get("/sports", getActiveSports);
 courtsRoutes.get("/venues", getOwnerVenues);
 courtsRoutes.post("/venues", postVenue);
 courtsRoutes.patch("/venues/:venueId", patchVenue);
+courtsRoutes.patch("/venues/:venueId/status", patchVenueStatus);
 courtsRoutes.delete("/venues/:venueId", deleteVenue);
 courtsRoutes.get("/owner", getOwnerCourts);
+courtsRoutes.post("/slots/ensure-week", postEnsureOwnerWeekSlots);
 courtsRoutes.post("/", postCourt);
 courtsRoutes.patch("/:courtId", patchCourt);
 courtsRoutes.delete("/:courtId", deleteCourt);

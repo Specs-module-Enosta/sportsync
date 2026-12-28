@@ -51,7 +51,7 @@ export default function SignUp() {
         displayName: trimmedName,
         phone: trimmedPhone,
       });
-      navigate(account.role === "VENUE_OWNER" ? "/doi-tac/thong-tin-cum-san" : "/kham-pha-doi", { replace: true });
+      navigate(account.role === "VENUE_OWNER" ? "/doi-tac/tong-quan" : "/kham-pha-doi", { replace: true });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Không thể tạo tài khoản. Vui lòng thử lại.");
     } finally {
