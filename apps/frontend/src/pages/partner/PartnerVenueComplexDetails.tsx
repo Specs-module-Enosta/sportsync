@@ -132,7 +132,12 @@ function PartnerVenueInfo() {
           <Button variant="secondary" onClick={() => navigate("/doi-tac/san-bang-gia")}>
             Quay lại Sân &amp; bảng giá
           </Button>
-          <Button onClick={startCreating}>+ Đăng ký cụm sân</Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={() => navigate("/doi-tac/them-san")}>
+              + Thêm sân con
+            </Button>
+            <Button onClick={startCreating}>+ Đăng ký cụm sân</Button>
+          </div>
         </div>
 
         {notice && (

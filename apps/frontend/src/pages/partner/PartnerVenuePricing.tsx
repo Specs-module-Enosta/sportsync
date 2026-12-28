@@ -168,9 +168,10 @@ function PartnerCourtsPricing() {
         <Button variant="secondary" onClick={() => navigate("/doi-tac/thong-tin-cum-san")}>
           Thông tin cụm sân
         </Button>
-        <Button onClick={() => navigate("/doi-tac/lich-trong-bao-tri")}>
+        <Button variant="secondary" onClick={() => navigate("/doi-tac/lich-trong-bao-tri")}>
           Khung giờ khả dụng
         </Button>
+        <Button onClick={() => navigate("/doi-tac/them-san")}>+ Thêm sân con</Button>
       </div>
 
       <main className="mx-auto flex w-full max-w-[1280px] flex-col items-start gap-5 px-8 py-7 mobile:px-4 mobile:py-5">
@@ -179,13 +180,13 @@ function PartnerCourtsPricing() {
             <h1 className="text-heading-2 font-heading-2 text-default-font">
               Sân con, môn thể thao &amp; giá thuê sân
             </h1>
-            <p className="text-body font-body text-neutral-600">
-              Quản lý sân con và cập nhật giá thuê cho các khung giờ khả dụng trên database.
-            </p>
           </div>
-          <Button variant="secondary" onClick={() => setReloadKey((k) => k + 1)}>
-            Làm mới
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => navigate("/doi-tac/them-san")}>+ Thêm sân con</Button>
+            <Button variant="secondary" onClick={() => setReloadKey((k) => k + 1)}>
+              Làm mới
+            </Button>
+          </div>
         </div>
 
         {notice && (
@@ -212,9 +213,12 @@ function PartnerCourtsPricing() {
             <p className="text-body text-neutral-700">
               Chưa có sân con nào thuộc tài khoản của bạn để quản lý.
             </p>
-            <Button variant="secondary" onClick={() => navigate("/doi-tac/thong-tin-cum-san")}>
-              Xem thông tin cụm sân
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => navigate("/doi-tac/them-san")}>+ Đăng ký sân con</Button>
+              <Button variant="secondary" onClick={() => navigate("/doi-tac/thong-tin-cum-san")}>
+                Xem thông tin cụm sân
+              </Button>
+            </div>
           </div>
         ) : (
           <>

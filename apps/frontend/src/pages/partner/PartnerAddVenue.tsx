@@ -6,6 +6,12 @@ import { AppHeader } from "@/ui/components/AppHeader";
 import { Button } from "@/ui/components/Button";
 import { createCourt, getActiveSports, getOwnerVenues, type ActiveSport, type OwnerVenue } from "@/lib/courts-api";
 
+const SPORT_META: Record<string, { label: string; hint: string; formats: string[] }> = {
+  BADMINTON: { label: "Cầu lông", hint: "Sân đánh đơn / đôi trong nhà", formats: ["1v1", "2v2"] },
+  PICKLEBALL: { label: "Pickleball", hint: "Sân Pickleball tiêu chuẩn", formats: ["1v1", "2v2"] },
+  FOOTBALL: { label: "Bóng đá", hint: "Sân cỏ nhân tạo 5 / 7 / 11 người", formats: ["5v5", "7v7", "11v11"] },
+};
+
 function PartnerAddCourt() {
   const navigate = useNavigate();
   const [sports, setSports] = useState<ActiveSport[]>([]);
@@ -14,10 +20,13 @@ function PartnerAddCourt() {
   const [sportId, setSportId] = useState("");
   const [name, setName] = useState("");
   const [surfaceType, setSurfaceType] = useState("");
+  const [matchFormats, setMatchFormats] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const selectedSport = sports.find((sport) => String(sport.id) === sportId);
+  const availableFormats = selectedSport ? SPORT_META[selectedSport.code]?.formats ?? [] : [];
 
   useEffect(() => {
     const controller = new AbortController();
@@ -43,10 +52,15 @@ function PartnerAddCourt() {
       setError("Vui lòng chọn cụm sân, môn thể thao và nhập tên sân.");
       return;
     }
+    if (availableFormats.length > 0 && matchFormats.length === 0) {
+      setError("Vui lòng chọn ít nhất một loại đấu.");
+      return;
+    }
     setSaving(true);
     try {
       await createCourt({
         venueId, sportId: Number(sportId), name: name.trim(),
+        ...(availableFormats.length > 0 ? { matchFormats } : {}),
         ...(surfaceType.trim() ? { surfaceType: surfaceType.trim() } : {}),
       });
       setNotice(`Đã thêm sân "${name.trim()}". Bạn có thể khai báo giá và khung giờ trống.`);
@@ -138,25 +152,65 @@ function PartnerAddCourt() {
             maxLength={80}
             type="text"
           />
-          <label
-            htmlFor="partner-add-sport"
-            className="text-body-bold font-body-bold text-default-font"
-          >
+          <span className="text-body-bold font-body-bold text-default-font">
             Môn thể thao *
-          </label>
-          <select
-            id="partner-add-sport"
-            className="grow shrink-0 basis-0 rounded-md border border-solid border-neutral-300 bg-white px-3 py-3 text-body font-body text-default-font outline-none"
-            value={sportId}
-            onChange={(e) => setSportId(e.target.value)}
-            required
+          </span>
+          <div
+            role="radiogroup"
+            aria-label="Chọn môn thể thao"
+            className="grid w-full grid-cols-3 gap-3 mobile:grid-cols-1"
           >
-            {sports.map((sport) => (
-              <option key={sport.id} value={sport.id}>
-                {sport.name}
-              </option>
-            ))}
-          </select>
+            {sports.map((sport) => {
+              const meta = SPORT_META[sport.code];
+              return (
+                <label
+                  key={sport.id}
+                  className="flex cursor-pointer flex-col items-start gap-1 rounded-xl border border-neutral-border bg-white p-3.5 text-left transition hover:border-neutral-400 hover:bg-neutral-50 has-[:checked]:border-[#1f5eff] has-[:checked]:bg-[#eff6ff] has-[:checked]:ring-1 has-[:checked]:ring-[#1f5eff] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-brand-600"
+                >
+                  <input
+                    type="radio"
+                    name="court-sport"
+                    value={sport.id}
+                    checked={String(sport.id) === sportId}
+                    onChange={() => {
+                      setSportId(String(sport.id));
+                      setMatchFormats([]);
+                      setError("");
+                    }}
+                    className="sr-only"
+                  />
+                  <span className="text-body-bold font-body-bold text-default-font">{meta?.label ?? sport.name}</span>
+                  {meta && <span className="text-caption text-neutral-600">{meta.hint}</span>}
+                </label>
+              );
+            })}
+          </div>
+          {availableFormats.length > 0 && (
+            <>
+              <span id="match-formats-label" className="text-body-bold font-body-bold text-default-font">
+                Loại đấu *
+              </span>
+              <fieldset aria-labelledby="match-formats-label" className="flex flex-wrap gap-3">
+                {availableFormats.map((format) => (
+                  <label key={format} className="flex cursor-pointer items-center gap-2 rounded-lg border border-neutral-border px-4 py-3 text-body text-default-font has-[:checked]:border-[#1f5eff] has-[:checked]:bg-[#eff6ff]">
+                    <input
+                      type="checkbox"
+                      value={format}
+                      checked={matchFormats.includes(format)}
+                      onChange={(event) => {
+                        setMatchFormats((current) => event.target.checked
+                          ? [...current, format]
+                          : current.filter((item) => item !== format));
+                        setError("");
+                      }}
+                      className="h-4 w-4 accent-[#1f5eff]"
+                    />
+                    {format.replace("v", " vs ")}
+                  </label>
+                ))}
+              </fieldset>
+            </>
+          )}
           <label htmlFor="new-court-venue"
             className="text-body-bold font-body-bold text-default-font"
           >

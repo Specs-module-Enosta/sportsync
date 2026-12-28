@@ -2,6 +2,7 @@ import { HTTPException } from "hono/http-exception";
 import type { z } from "zod";
 import { withDb, type Db, type Tx } from "../../db/client.js";
 import { courtScheduleSchema } from "./courts.schema.js";
+import { areMatchFormatsValid } from "./match-formats.js";
 import {
   deleteCourtSlotById,
   findCourtSchedule,
@@ -166,14 +167,19 @@ export async function createCourt(db: Db, ownerUserId: string, input: CreateCour
   if (!(await findOwnedVenue(db, input.venueId, ownerUserId))) {
     throw new HTTPException(404, { message: "Venue not found" });
   }
-  if (!(await findActiveSport(db, input.sportId))) {
+  const sport = await findActiveSport(db, input.sportId);
+  if (!sport) {
     throw new HTTPException(400, { message: "Sport is not active or does not exist" });
+  }
+  if (input.matchFormats?.length && !areMatchFormatsValid(sport.code, input.matchFormats)) {
+    throw new HTTPException(400, { message: "Invalid match formats for sport" });
   }
   return insertCourt(db, {
     venueId: input.venueId,
     sportId: input.sportId,
     name: input.name,
     surfaceType: input.surfaceType ?? null,
+    matchFormats: input.matchFormats ?? [],
     status: input.status,
   });
 }
@@ -184,16 +190,26 @@ export async function updateCourt(
   courtId: string,
   input: UpdateCourtInput,
 ) {
-  if (!(await findOwnedCourt(db, courtId, ownerUserId))) {
+  const court = await findOwnedCourt(db, courtId, ownerUserId);
+  if (!court) {
     throw new HTTPException(404, { message: "Court not found" });
   }
-  if (input.sportId !== undefined && !(await findActiveSport(db, input.sportId))) {
+  const sport = input.sportId !== undefined || input.matchFormats !== undefined
+    ? await findActiveSport(db, input.sportId ?? court.sportId) : null;
+  if ((input.sportId !== undefined || input.matchFormats !== undefined) && !sport) {
     throw new HTTPException(400, { message: "Sport is not active or does not exist" });
+  }
+  const formats = input.matchFormats ?? (input.sportId !== undefined && input.sportId !== court.sportId
+    ? [] : court.matchFormats);
+  if (formats.length && sport && !areMatchFormatsValid(sport.code, formats)) {
+    throw new HTTPException(400, { message: "Invalid match formats for sport" });
   }
   return updateCourtById(db, courtId, {
     ...(input.name !== undefined ? { name: input.name } : {}),
     ...(input.sportId !== undefined ? { sportId: input.sportId } : {}),
     ...(input.surfaceType !== undefined ? { surfaceType: input.surfaceType } : {}),
+    ...(input.matchFormats !== undefined || (input.sportId !== undefined && input.sportId !== court.sportId)
+      ? { matchFormats: formats } : {}),
     ...(input.status !== undefined ? { status: input.status } : {}),
   });
 }
