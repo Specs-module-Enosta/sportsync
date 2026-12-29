@@ -40,6 +40,10 @@ export const updateVenueSchema = z.strictObject({
   { message: "latitude and longitude must be provided together" },
 );
 
+export const updateVenueStatusSchema = z.strictObject({
+  status: z.enum(["ACTIVE", "CLOSED"]),
+});
+
 export const createCourtSchema = z.object({
   venueId: uuidSchema,
   sportId: z.coerce.number().int().min(1).max(32767),

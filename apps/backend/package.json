@@ -14,7 +14,7 @@
     "dev": "npm run build && node --env-file-if-exists=.env --watch dist/server.js",
     "dev:docker": "tsx watch src/server.ts",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
+    "db:migrate": "node --env-file-if-exists=.env src/db/sync-baseline-migrations.mjs && drizzle-kit migrate",
     "db:seed": "npm run db:seed:accounts && npm run db:seed:sports && npm run db:seed:settings && npm run db:seed:venues",
     "db:seed:accounts": "tsx --env-file-if-exists=.env src/db/seeds/accounts.ts",
     "db:seed:sports": "tsx --env-file-if-exists=.env src/db/seeds/sports.ts",
