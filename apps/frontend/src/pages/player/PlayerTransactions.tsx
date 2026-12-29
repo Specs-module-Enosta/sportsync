@@ -51,6 +51,8 @@ function transactionStatusLabel(status: string): string {
 function transactionTitle(transaction: WalletTransaction): string {
   const type = transaction.transactionType.toUpperCase();
   if (type === "TOPUP") return "Nạp tiền qua PayOS (VietQR)";
+  if (type === "DEPOSIT_PAYMENT") return "Thanh toán tiền cọc bằng ví";
+  if (type === "SETTLEMENT_PAYMENT") return "Thanh toán quyết toán bằng ví";
   if (type.includes("REFUND")) return "Hoàn tiền vào ví";
   return transaction.description?.trim() || `Giao dịch ${type}`;
 }

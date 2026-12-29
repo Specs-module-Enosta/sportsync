@@ -1,6 +1,6 @@
 {
-  "id": "596caa05-556c-4785-b21a-232647f746be",
-  "prevId": "931ac654-ce38-49bd-a313-84c283b98e1e",
+  "id": "3250f2fd-16f9-4478-8d78-9005ad4d1da0",
+  "prevId": "8d8ff137-130f-4dd2-a3f3-761fc9179783",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -407,6 +407,24 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "locked_at": {
+          "name": "locked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lock_reason": {
+          "name": "lock_reason",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "locked_by_user_id": {
+          "name": "locked_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -417,6 +435,19 @@
           "tableTo": "courts",
           "columnsFrom": [
             "court_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "court_slots_locked_by_user_id_users_id_fk": {
+          "name": "court_slots_locked_by_user_id_users_id_fk",
+          "tableFrom": "court_slots",
+          "tableTo": "users",
+          "columnsFrom": [
+            "locked_by_user_id"
           ],
           "columnsTo": [
             "id"
@@ -465,6 +496,13 @@
           "type": "varchar(50)",
           "primaryKey": false,
           "notNull": false
+        },
+        "match_formats": {
+          "name": "match_formats",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         },
         "status": {
           "name": "status",
@@ -550,6 +588,18 @@
           "notNull": true,
           "default": "'Da Nang'"
         },
+        "latitude": {
+          "name": "latitude",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "longitude": {
+          "name": "longitude",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
         "status": {
           "name": "status",
           "type": "varchar(20)",
@@ -580,6 +630,24 @@
           "type": "varchar(500)",
           "primaryKey": false,
           "notNull": false
+        },
+        "reviewed_at": {
+          "name": "reviewed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reviewed_by_user_id": {
+          "name": "reviewed_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "review_note": {
+          "name": "review_note",
+          "type": "varchar(500)",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -603,6 +671,19 @@
           "tableTo": "users",
           "columnsFrom": [
             "suspended_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "venues_reviewed_by_user_id_users_id_fk": {
+          "name": "venues_reviewed_by_user_id_users_id_fk",
+          "tableFrom": "venues",
+          "tableTo": "users",
+          "columnsFrom": [
+            "reviewed_by_user_id"
           ],
           "columnsTo": [
             "id"
@@ -1209,6 +1290,71 @@
           "name": "court_booking_id",
           "type": "uuid",
           "primaryKey": false,
+          "notNull": false
+        },
+        "location_type": {
+          "name": "location_type",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'PARTNER_VENUE'"
+        },
+        "sport_id": {
+          "name": "sport_id",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "location_name": {
+          "name": "location_name",
+          "type": "varchar(120)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "location_address": {
+          "name": "location_address",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "team_name": {
+          "name": "team_name",
+          "type": "varchar(120)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "play_type": {
+          "name": "play_type",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'FRIENDLY'"
+        },
+        "level": {
+          "name": "level",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'ANY'"
+        },
+        "starts_at": {
+          "name": "starts_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ends_at": {
+          "name": "ends_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
           "notNull": true
         },
         "min_players": {
@@ -1225,13 +1371,13 @@
         },
         "min_level": {
           "name": "min_level",
-          "type": "numeric(2, 1)",
+          "type": "numeric(3, 1)",
           "primaryKey": false,
           "notNull": true
         },
         "max_level": {
           "name": "max_level",
-          "type": "numeric(2, 1)",
+          "type": "numeric(3, 1)",
           "primaryKey": false,
           "notNull": true
         },
@@ -1336,6 +1482,19 @@
           "tableTo": "court_bookings",
           "columnsFrom": [
             "court_booking_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "match_rooms_sport_id_sports_id_fk": {
+          "name": "match_rooms_sport_id_sports_id_fk",
+          "tableFrom": "match_rooms",
+          "tableTo": "sports",
+          "columnsFrom": [
+            "sport_id"
           ],
           "columnsTo": [
             "id"
@@ -1605,6 +1764,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "method": {
+          "name": "method",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'PAYOS'"
         },
         "refunded_amount": {
           "name": "refunded_amount",
@@ -2432,7 +2598,7 @@
           "name": "to_wallet_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "initiated_by_user_id": {
           "name": "initiated_by_user_id",
@@ -2448,6 +2614,12 @@
         },
         "court_booking_id": {
           "name": "court_booking_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "match_payment_id": {
+          "name": "match_payment_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -2550,6 +2722,19 @@
           "tableTo": "court_bookings",
           "columnsFrom": [
             "court_booking_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "wallet_transactions_match_payment_id_match_payments_id_fk": {
+          "name": "wallet_transactions_match_payment_id_match_payments_id_fk",
+          "tableFrom": "wallet_transactions",
+          "tableTo": "match_payments",
+          "columnsFrom": [
+            "match_payment_id"
           ],
           "columnsTo": [
             "id"
@@ -3488,6 +3673,97 @@
           "tableTo": "users",
           "columnsFrom": [
             "handled_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.urgent_player_requests": {
+      "name": "urgent_player_requests",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "host_user_id": {
+          "name": "host_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "match_room_id": {
+          "name": "match_room_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "needed_players": {
+          "name": "needed_players",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "radius_km": {
+          "name": "radius_km",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'OPEN'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "closed_at": {
+          "name": "closed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "urgent_player_requests_host_user_id_users_id_fk": {
+          "name": "urgent_player_requests_host_user_id_users_id_fk",
+          "tableFrom": "urgent_player_requests",
+          "tableTo": "users",
+          "columnsFrom": [
+            "host_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "urgent_player_requests_match_room_id_match_rooms_id_fk": {
+          "name": "urgent_player_requests_match_room_id_match_rooms_id_fk",
+          "tableFrom": "urgent_player_requests",
+          "tableTo": "match_rooms",
+          "columnsFrom": [
+            "match_room_id"
           ],
           "columnsTo": [
             "id"

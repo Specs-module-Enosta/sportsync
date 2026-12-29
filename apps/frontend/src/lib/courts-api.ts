@@ -38,12 +38,14 @@ export interface OwnerCourtSlot {
   startsAt: string;
   endsAt: string;
   price: string;
+  lockedAt?: string | null;
+  lockReason?: string | null;
   booking: {
     id: string;
     status: string;
     matchRoom: { id: string; status: string } | null;
   } | null;
-  availability: "BOOKED" | "AVAILABLE";
+  availability: "BOOKED" | "AVAILABLE" | "LOCKED";
 }
 
 export interface OwnerCourt {
@@ -153,6 +155,13 @@ export function updateVenue(
   return request<OwnerVenue>(`/courts/venues/${encodeURIComponent(venueId)}`, "PATCH", payload);
 }
 
+export function updateVenueStatus(
+  venueId: string,
+  status: "ACTIVE" | "CLOSED",
+): Promise<OwnerVenue> {
+  return request<OwnerVenue>(`/courts/venues/${encodeURIComponent(venueId)}/status`, "PATCH", { status });
+}
+
 export function deleteVenue(venueId: string): Promise<{ id: string; name: string }> {
   return request<{ id: string; name: string }>(`/courts/venues/${encodeURIComponent(venueId)}`, "DELETE");
 }
@@ -209,6 +218,17 @@ export function getOwnerCourts(signal?: AbortSignal): Promise<OwnerCourt[]> {
   return request<OwnerCourt[]>("/courts/owner", "GET", undefined, signal);
 }
 
+export function ensureOwnerWeekSlots(
+  signal?: AbortSignal,
+): Promise<{ courtsProcessed: number; createdCount: number; skippedCount: number; startDate: string }> {
+  return request<{ courtsProcessed: number; createdCount: number; skippedCount: number; startDate: string }>(
+    "/courts/slots/ensure-week",
+    "POST",
+    {},
+    signal,
+  );
+}
+
 export function updateCourt(
   courtId: string,
   payload: {
@@ -248,6 +268,21 @@ export function updateCourtSlot(
 export function removeCourtSlot(courtId: string, slotId: string) {
   return request(
     `/courts/${encodeURIComponent(courtId)}/slots/${encodeURIComponent(slotId)}/remove`,
+    "POST",
+  );
+}
+
+export function lockCourtSlot(courtId: string, slotId: string, payload: { reason?: string } = {}) {
+  return request(
+    `/courts/${encodeURIComponent(courtId)}/slots/${encodeURIComponent(slotId)}/lock`,
+    "POST",
+    payload,
+  );
+}
+
+export function unlockCourtSlot(courtId: string, slotId: string) {
+  return request(
+    `/courts/${encodeURIComponent(courtId)}/slots/${encodeURIComponent(slotId)}/unlock`,
     "POST",
   );
 }

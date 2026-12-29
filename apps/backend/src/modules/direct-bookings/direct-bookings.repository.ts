@@ -10,7 +10,8 @@ export async function insertDirectBooking(db: Db, actorId: string, courtSlotId: 
     await tx.execute(sql`SELECT id FROM court_slots WHERE id = ${courtSlotId} FOR UPDATE`);
     const [slot] = await tx.select({
       id: courtSlots.id, startsAt: courtSlots.startsAt, endsAt: courtSlots.endsAt,
-      price: courtSlots.price, courtId: courts.id, courtName: courts.name,
+      price: courtSlots.price, lockedAt: courtSlots.lockedAt,
+      courtId: courts.id, courtName: courts.name,
       courtStatus: courts.status, venueId: venues.id, venueName: venues.name,
       venueStatus: venues.status, sportActive: sports.isActive, sportCode: sports.code,
     }).from(courtSlots)
@@ -19,7 +20,7 @@ export async function insertDirectBooking(db: Db, actorId: string, courtSlotId: 
       .innerJoin(sports, eq(sports.id, courts.sportId))
       .where(eq(courtSlots.id, courtSlotId));
     if (!slot) throw new HTTPException(404, { message: "Court slot not found" });
-    if (slot.venueStatus !== "ACTIVE" || slot.courtStatus !== "ACTIVE" ||
+    if (slot.venueStatus !== "ACTIVE" || slot.courtStatus !== "ACTIVE" || slot.lockedAt ||
       !slot.sportActive || !["BADMINTON", "PICKLEBALL", "FOOTBALL"].includes(slot.sportCode) ||
       slot.startsAt <= new Date()) {
       throw new HTTPException(409, { message: "Court slot is not available" });

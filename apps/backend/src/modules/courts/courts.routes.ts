@@ -15,11 +15,15 @@ import {
   patchCourtSlot,
   patchOwnerProfile,
   patchVenue,
+  patchVenueStatus,
   postVenue,
   postAutoGenerateWeekSlots,
   postCourt,
   postCourtSlots,
+  postEnsureOwnerWeekSlots,
+  postLockCourtSlot,
   postRemoveCourtSlot,
+  postUnlockCourtSlot,
   putCourtSchedule,
 } from "./courts.controller.js";
 
@@ -36,8 +40,10 @@ courtsRoutes.get("/sports", getActiveSports);
 courtsRoutes.get("/venues", getOwnerVenues);
 courtsRoutes.post("/venues", postVenue);
 courtsRoutes.patch("/venues/:venueId", patchVenue);
+courtsRoutes.patch("/venues/:venueId/status", patchVenueStatus);
 courtsRoutes.delete("/venues/:venueId", deleteVenue);
 courtsRoutes.get("/owner", getOwnerCourts);
+courtsRoutes.post("/slots/ensure-week", postEnsureOwnerWeekSlots);
 courtsRoutes.post("/", postCourt);
 courtsRoutes.patch("/:courtId", patchCourt);
 courtsRoutes.delete("/:courtId", deleteCourt);
@@ -48,3 +54,5 @@ courtsRoutes.post("/:courtId/slots", postCourtSlots);
 courtsRoutes.post("/:courtId/slots/auto-week", postAutoGenerateWeekSlots);
 courtsRoutes.patch("/:courtId/slots/:slotId", patchCourtSlot);
 courtsRoutes.post("/:courtId/slots/:slotId/remove", postRemoveCourtSlot);
+courtsRoutes.post("/:courtId/slots/:slotId/lock", postLockCourtSlot);
+courtsRoutes.post("/:courtId/slots/:slotId/unlock", postUnlockCourtSlot);

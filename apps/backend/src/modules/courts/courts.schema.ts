@@ -40,6 +40,10 @@ export const updateVenueSchema = z.strictObject({
   { message: "latitude and longitude must be provided together" },
 );
 
+export const updateVenueStatusSchema = z.strictObject({
+  status: z.enum(["ACTIVE", "CLOSED"]),
+});
+
 export const createCourtSchema = z.object({
   venueId: uuidSchema,
   sportId: z.coerce.number().int().min(1).max(32767),
@@ -81,6 +85,10 @@ export const updateCourtSlotSchema = z.object({
   (v) => v.startsAt !== undefined || v.endsAt !== undefined || v.price !== undefined,
   { message: "At least one slot field is required" },
 );
+
+export const courtSlotLockSchema = z.strictObject({
+  reason: z.string().trim().min(3).max(255).optional(),
+});
 
 export const batchUpdatePricingSchema = z.object({
   price: z.coerce.number().positive().max(9999999999.99),

@@ -10,9 +10,12 @@ import {
   createCourtSlots as createCourtSlotsService,
   deleteCourt as deleteCourtService,
   deleteVenue as deleteVenueService,
+  ensureOwnerWeekSlots as ensureOwnerWeekSlotsService,
   getCourtSchedule as getCourtScheduleService,
   getOwnerProfile as getOwnerProfileService,
   listActiveSports,
+  lockCourtSlot as lockCourtSlotService,
+  unlockCourtSlot as unlockCourtSlotService,
   listOwnerCourts,
   listOwnerVenues,
   removeCourtSlot as removeCourtSlotService,
@@ -21,6 +24,7 @@ import {
   updateCourtSlot as updateCourtSlotService,
   updateOwnerProfile as updateOwnerProfileService,
   updateVenue as updateVenueService,
+  updateVenueStatus as updateVenueStatusService,
 } from "./courts.service.js";
 import {
   autoGenerateWeekSlotsSchema,
@@ -29,10 +33,12 @@ import {
   createVenueSchema,
   createCourtSlotsSchema,
   courtScheduleSchema,
+  courtSlotLockSchema,
   updateCourtSchema,
   updateCourtSlotSchema,
   updateOwnerProfileSchema,
   updateVenueSchema,
+  updateVenueStatusSchema,
 } from "./courts.schema.js";
 
 export async function getOwnerProfile(c: Context<AppEnv>) {
@@ -78,6 +84,18 @@ export async function patchVenue(c: Context<AppEnv>) {
   const owner = c.get("authUser");
   const data = await withDb(c.env.DATABASE_URL, (db) =>
     updateVenueService(db, owner.id, parsedId.data, parsed.data),
+  );
+  return c.json({ data });
+}
+
+export async function patchVenueStatus(c: Context<AppEnv>) {
+  const parsedId = z.uuid().safeParse(c.req.param("venueId"));
+  if (!parsedId.success) return c.json({ error: "Invalid venue id" }, 400);
+  const parsed = updateVenueStatusSchema.safeParse(await c.req.json().catch(() => undefined));
+  if (!parsed.success) return c.json({ error: "Invalid request body", details: parsed.error.issues }, 400);
+  const owner = c.get("authUser");
+  const data = await withDb(c.env.DATABASE_URL, (db) =>
+    updateVenueStatusService(db, owner.id, parsedId.data, parsed.data),
   );
   return c.json({ data });
 }
@@ -168,6 +186,33 @@ export async function postRemoveCourtSlot(c: Context<AppEnv>) {
   return c.json({ data: deleted });
 }
 
+export async function postLockCourtSlot(c: Context<AppEnv>) {
+  const parsedCourtId = z.uuid().safeParse(c.req.param("courtId"));
+  const parsedSlotId = z.uuid().safeParse(c.req.param("slotId"));
+  if (!parsedCourtId.success || !parsedSlotId.success) {
+    return c.json({ error: "Invalid court or slot id" }, 400);
+  }
+  const body = await c.req.json().catch(() => ({}));
+  const parsed = courtSlotLockSchema.safeParse(body ?? {});
+  if (!parsed.success) return c.json({ error: "Invalid request body", details: parsed.error.issues }, 400);
+  const data = await withDb(c.env.DATABASE_URL, (db) =>
+    lockCourtSlotService(db, c.get("authUser").id, parsedCourtId.data, parsedSlotId.data, parsed.data),
+  );
+  return c.json({ data });
+}
+
+export async function postUnlockCourtSlot(c: Context<AppEnv>) {
+  const parsedCourtId = z.uuid().safeParse(c.req.param("courtId"));
+  const parsedSlotId = z.uuid().safeParse(c.req.param("slotId"));
+  if (!parsedCourtId.success || !parsedSlotId.success) {
+    return c.json({ error: "Invalid court or slot id" }, 400);
+  }
+  const data = await withDb(c.env.DATABASE_URL, (db) =>
+    unlockCourtSlotService(db, c.get("authUser").id, parsedCourtId.data, parsedSlotId.data),
+  );
+  return c.json({ data });
+}
+
 export async function patchCourtPricing(c: Context<AppEnv>) {
   const parsedCourtId = z.uuid().safeParse(c.req.param("courtId"));
   if (!parsedCourtId.success) return c.json({ error: "Invalid court id" }, 400);
@@ -190,6 +235,14 @@ export async function postAutoGenerateWeekSlots(c: Context<AppEnv>) {
     autoGenerateWeekSlotsService(db, owner.id, parsedCourtId.data, parsed.data),
   );
   return c.json({ data: result }, 201);
+}
+
+export async function postEnsureOwnerWeekSlots(c: Context<AppEnv>) {
+  const owner = c.get("authUser");
+  const data = await withDb(c.env.DATABASE_URL, (db) =>
+    ensureOwnerWeekSlotsService(db, owner.id),
+  );
+  return c.json({ data });
 }
 
 export async function getCourtSchedule(c: Context<AppEnv>) {

@@ -34,6 +34,7 @@ export interface Payment {
   id: string;
   status: string;
   amount: number;
+  method?: string | null;
   checkoutUrl?: string | null;
   qrCode?: string | null;
 }
@@ -370,8 +371,9 @@ export async function getOpenMatches(
   return data.matches.filter(match => match.status.toUpperCase() === "OPEN");
 }
 
-export async function getBookings(signal?: AbortSignal): Promise<Booking[]> {
-  const data = await request<{ bookings: Booking[] }>("/bookings", "GET", undefined, signal);
+export async function getBookings(signal?: AbortSignal, date?: string): Promise<Booking[]> {
+  const path = date ? `/bookings?date=${encodeURIComponent(date)}` : "/bookings";
+  const data = await request<{ bookings: Booking[] }>(path, "GET", undefined, signal);
   if (!Array.isArray(data.bookings) || data.bookings.some(booking =>
     !validUuid(booking?.id) || typeof booking.status !== "string" ||
     typeof booking.bookingType !== "string" ||
@@ -455,6 +457,16 @@ export async function cancelOwnerBooking(
 export async function issuePaymentLink(id: string): Promise<Payment> {
   const data = await request<{ payment: Payment }>(`/matches/${encodeURIComponent(id)}/payment-link`, "POST");
   if (!data.payment?.id || typeof data.payment.status !== "string") throw new Error("Liên kết thanh toán không hợp lệ.");
+  return data.payment;
+}
+
+export async function payWithWallet(id: string, kind: "DEPOSIT" | "SETTLEMENT"): Promise<Payment> {
+  const data = await request<{ payment: Payment }>(
+    `/matches/${encodeURIComponent(id)}/payments/wallet`, "POST", { kind },
+  );
+  if (!data.payment?.id || typeof data.payment.status !== "string" || typeof data.payment.amount !== "number") {
+    throw new Error("Xác nhận thanh toán bằng ví không hợp lệ.");
+  }
   return data.payment;
 }
 

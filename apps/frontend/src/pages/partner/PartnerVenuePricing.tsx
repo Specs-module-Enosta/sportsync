@@ -19,6 +19,12 @@ import {
 type CourtStatus = "ACTIVE" | "MAINTENANCE" | "INACTIVE";
 type StatusFilter = "ALL" | CourtStatus;
 
+const SPORT_MATCH_FORMATS: Record<string, string[]> = {
+  BADMINTON: ["1v1", "2v2"],
+  PICKLEBALL: ["1v1", "2v2"],
+  FOOTBALL: ["5v5", "7v7", "11v11"],
+};
+
 function normalizeCourtStatus(status: string): CourtStatus {
   if (status === "MAINTENANCE" || status === "INACTIVE") return status;
   return "ACTIVE";
@@ -64,6 +70,7 @@ function PartnerCourtsPricing() {
 
   const [courtName, setCourtName] = useState("");
   const [courtSportId, setCourtSportId] = useState<number>(0);
+  const [courtMatchFormats, setCourtMatchFormats] = useState<string[]>([]);
   const [surfaceType, setSurfaceType] = useState("");
   const [courtStatus, setCourtStatus] = useState<CourtStatus>("ACTIVE");
 
@@ -85,6 +92,7 @@ function PartnerCourtsPricing() {
     setSelectedCourtId(court.id);
     setCourtName(court.name);
     setCourtSportId(court.sport.id);
+    setCourtMatchFormats(court.matchFormats ?? []);
     setSurfaceType(court.surfaceType ?? "");
     setCourtStatus(normalizeCourtStatus(court.status));
     setConfirmDeleteCourt(false);
@@ -172,17 +180,26 @@ function PartnerCourtsPricing() {
     setStatusFilter("ALL");
   }
 
+  const editedSport = sports.find((s) => s.id === courtSportId);
+  const availableMatchFormats = editedSport ? SPORT_MATCH_FORMATS[editedSport.code] ?? [] : [];
+
   async function handleSaveCourt(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedCourt) return;
     setError("");
     setNotice("");
+    const validFormats = courtMatchFormats.filter((fmt) => availableMatchFormats.includes(fmt));
+    if (availableMatchFormats.length > 0 && validFormats.length === 0) {
+      setError("Vui lòng chọn ít nhất một loại đấu cho môn thể thao của sân.");
+      return;
+    }
     setSavingCourt(true);
     try {
       await updateCourt(selectedCourt.id, {
         name: courtName.trim(),
         sportId: courtSportId,
         surfaceType: surfaceType.trim() || null,
+        ...(availableMatchFormats.length > 0 ? { matchFormats: validFormats } : {}),
         status: courtStatus,
       });
       setNotice(`Đã cập nhật sân "${courtName.trim()}" vào cơ sở dữ liệu.`);
@@ -523,6 +540,31 @@ function PartnerCourtsPricing() {
 
               {selectedCourt ? (
                 <div className="flex min-w-0 flex-col gap-5">
+                  {selectedCourt.venue.status !== "ACTIVE" && (
+                    <div
+                      role="status"
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning-300 bg-warning-50 px-5 py-3.5 text-body text-warning-900"
+                    >
+                      <span>
+                        Cụm sân <strong>{selectedCourt.venue.name}</strong> đang ở trạng thái{" "}
+                        <strong>
+                          {selectedCourt.venue.status === "CLOSED"
+                            ? "Đang tạm đóng"
+                            : selectedCourt.venue.status === "PENDING_REVIEW"
+                              ? "Chờ quản trị viên duyệt"
+                              : "Tạm ngưng / Bị từ chối"}
+                        </strong>
+                        .{" "}
+                        {selectedCourt.venue.status === "CLOSED"
+                          ? "Người chơi sẽ không thấy sân cho đến khi bạn mở lại ở trang Tổng quan."
+                          : "Người chơi chỉ thấy và đặt được sân sau khi cụm sân được duyệt."}
+                      </span>
+                      <Button variant="secondary" onClick={() => navigate("/doi-tac/thong-tin-cum-san")}>
+                        Xem cụm sân
+                      </Button>
+                    </div>
+                  )}
+
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-border bg-white px-6 py-4 mobile:px-4">
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-caption text-neutral-600">
@@ -572,7 +614,16 @@ function PartnerCourtsPricing() {
                           <select
                             className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2.5 text-body"
                             value={courtSportId}
-                            onChange={(e) => setCourtSportId(Number(e.target.value))}
+                            onChange={(e) => {
+                              const nextSportId = Number(e.target.value);
+                              setCourtSportId(nextSportId);
+                              const nextSport = sports.find((s) => s.id === nextSportId);
+                              const allowed = nextSport ? SPORT_MATCH_FORMATS[nextSport.code] ?? [] : [];
+                              setCourtMatchFormats((prev) => {
+                                const kept = prev.filter((fmt) => allowed.includes(fmt));
+                                return kept.length > 0 ? kept : allowed.slice(0, 2);
+                              });
+                            }}
                           >
                             {sports.map((sport) => (
                               <option key={sport.id} value={sport.id}>
@@ -595,6 +646,43 @@ function PartnerCourtsPricing() {
                           </select>
                         </label>
                       </div>
+
+                      {availableMatchFormats.length > 0 && (
+                        <fieldset className="flex w-full flex-col gap-2">
+                          <legend className="text-body-bold text-default-font">
+                            Loại đấu hỗ trợ *
+                          </legend>
+                          <div className="flex flex-wrap gap-2">
+                            {availableMatchFormats.map((format) => {
+                              const checked = courtMatchFormats.includes(format);
+                              return (
+                                <label
+                                  key={format}
+                                  className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-caption-bold transition ${
+                                    checked
+                                      ? "border-[#1f5eff] bg-[#eff6ff] text-[#1f5eff]"
+                                      : "border-neutral-border bg-white text-default-font hover:bg-neutral-50"
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() =>
+                                      setCourtMatchFormats((current) =>
+                                        current.includes(format)
+                                          ? current.filter((item) => item !== format)
+                                          : [...current, format],
+                                      )
+                                    }
+                                    className="h-4 w-4 accent-[#1f5eff]"
+                                  />
+                                  <span>{format}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </fieldset>
+                      )}
 
                       <label className="flex w-full flex-col gap-1.5">
                         <span className="text-body-bold text-default-font">Loại mặt sân</span>

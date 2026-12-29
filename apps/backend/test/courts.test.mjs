@@ -52,6 +52,8 @@ const protectedEndpoints = [
   ["POST", `/courts/${SAMPLE_UUID}/slots/auto-week`],
   ["PATCH", `/courts/${SAMPLE_UUID}/slots/${SAMPLE_UUID}`],
   ["POST", `/courts/${SAMPLE_UUID}/slots/${SAMPLE_UUID}/remove`],
+  ["POST", `/courts/${SAMPLE_UUID}/slots/${SAMPLE_UUID}/lock`],
+  ["POST", `/courts/${SAMPLE_UUID}/slots/${SAMPLE_UUID}/unlock`],
 ];
 
 test("Node runtime: all venue & court management endpoints require authentication", async () => {

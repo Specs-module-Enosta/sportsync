@@ -5,7 +5,7 @@ import type { AppEnv } from "../../types.js";
 import {
   cancelMatch, cancelOwnerBooking, collectBookingPayment, createGuestBooking, createMatch, decideBooking,
   getBooking, getMatch, getRefunds, issuePaymentLink, issueSettlement, joinMatch, listBookings, listMatches,
-  listSlots, listSportConfigs, receiveWebhook, updateSportConfig, withdrawMatch,
+  listSlots, listSportConfigs, payMatchWithWallet, receiveWebhook, updateSportConfig, withdrawMatch,
 } from "./matches.controller.js";
 
 export const matchesRoutes = new Hono<AppEnv>();
@@ -15,6 +15,7 @@ matchesRoutes.post("/", createMatch);
 matchesRoutes.get("/:id", getMatch);
 matchesRoutes.post("/:id/join", joinMatch);
 matchesRoutes.post("/:id/payment-link", issuePaymentLink);
+matchesRoutes.post("/:id/payments/wallet", payMatchWithWallet);
 matchesRoutes.post("/:id/settlement", issueSettlement);
 matchesRoutes.post("/:id/withdraw", withdrawMatch);
 matchesRoutes.post("/:id/cancel", cancelMatch);

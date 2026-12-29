@@ -3,6 +3,7 @@ import { withDb } from "../client.js";
 import { courtSlots, courts, sports, users, venues } from "../schema/index.js";
 
 const OWNER_EMAIL = "owner@sportsync.dev";
+const REVIEWER_EMAIL = "admin@sportsync.dev";
 const SLOT_HOURS = [17, 18, 19, 20];
 const SLOT_DAYS = 7;
 const SLOT_DURATION_MINUTES = 60;
@@ -55,6 +56,7 @@ async function seedVenues(): Promise<void> {
   await withDb(process.env.DATABASE_URL, async (db) => {
     const [owner] = await db.select({ id: users.id }).from(users).where(eq(users.email, OWNER_EMAIL));
     if (!owner) throw new Error(`Seed owner ${OWNER_EMAIL} not found. Run db:seed:accounts first.`);
+    const [reviewer] = await db.select({ id: users.id }).from(users).where(eq(users.email, REVIEWER_EMAIL));
 
     const now = new Date();
     let insertedSlots = 0;
@@ -63,25 +65,30 @@ async function seedVenues(): Promise<void> {
         .where(eq(sports.code, fixture.sportCode));
       if (!sport) throw new Error(`Seed sport ${fixture.sportCode} not found. Run db:seed:sports first.`);
 
+      const venueValues = {
+        ownerUserId: owner.id,
+        name: fixture.name,
+        address: fixture.address,
+        areaName: fixture.areaName,
+        city: fixture.city,
+        latitude: fixture.latitude,
+        longitude: fixture.longitude,
+        status: "ACTIVE",
+        suspendedAt: null,
+        suspendedByUserId: null,
+        suspensionReason: null,
+        reviewedAt: now,
+        reviewedByUserId: reviewer?.id ?? null,
+        reviewNote: reviewer ? "Seed demo venue approved" : null,
+      };
+
       let [venue] = await db.select({ id: venues.id }).from(venues)
         .where(and(eq(venues.ownerUserId, owner.id), eq(venues.name, fixture.name)));
       if (!venue) {
-        [venue] = await db.insert(venues).values({
-          ownerUserId: owner.id,
-          name: fixture.name,
-          address: fixture.address,
-          areaName: fixture.areaName,
-          city: fixture.city,
-          latitude: fixture.latitude,
-          longitude: fixture.longitude,
-          status: "ACTIVE",
-        }).returning({ id: venues.id });
+        [venue] = await db.insert(venues).values(venueValues).returning({ id: venues.id });
         console.log(`created venue ${fixture.name} id=${venue.id}`);
       } else {
-        await db.update(venues).set({
-          address: fixture.address, areaName: fixture.areaName, city: fixture.city,
-          latitude: fixture.latitude, longitude: fixture.longitude, status: "ACTIVE",
-        }).where(eq(venues.id, venue.id));
+        await db.update(venues).set(venueValues).where(eq(venues.id, venue.id));
       }
 
       for (const courtFixture of fixture.courts) {
@@ -97,8 +104,11 @@ async function seedVenues(): Promise<void> {
           }).returning({ id: courts.id });
           console.log(`created court ${fixture.name} / ${courtFixture.name} id=${court.id}`);
         } else {
-          await db.update(courts).set({ status: "ACTIVE", sportId: sport.id })
-            .where(eq(courts.id, court.id));
+          await db.update(courts).set({
+            status: "ACTIVE",
+            sportId: sport.id,
+            surfaceType: courtFixture.surfaceType,
+          }).where(eq(courts.id, court.id));
         }
 
         for (let day = 0; day < SLOT_DAYS; day += 1) {

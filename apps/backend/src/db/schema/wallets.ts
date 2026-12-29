@@ -1,6 +1,7 @@
 import { bigint, integer, numeric, pgTable, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
 import { courtBookings } from "./bookings.js";
 import { matchParticipants, matchRooms } from "./matches.js";
+import { matchPayments } from "./payments.js";
 import { users } from "./users.js";
 
 export const wallets = pgTable("wallets", {
@@ -21,14 +22,13 @@ export const wallets = pgTable("wallets", {
 export const walletTransactions = pgTable("wallet_transactions", {
   id: uuid("id").primaryKey().defaultRandom(),
   fromWalletId: uuid("from_wallet_id").references(() => wallets.id),
-  toWalletId: uuid("to_wallet_id")
-    .notNull()
-    .references(() => wallets.id),
+  toWalletId: uuid("to_wallet_id").references(() => wallets.id),
   initiatedByUserId: uuid("initiated_by_user_id")
     .notNull()
     .references(() => users.id),
   matchParticipantId: uuid("match_participant_id").references(() => matchParticipants.id),
   courtBookingId: uuid("court_booking_id").references(() => courtBookings.id),
+  matchPaymentId: uuid("match_payment_id").references(() => matchPayments.id),
   transactionType: varchar("transaction_type", { length: 30 }).notNull(),
   amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
   status: varchar("status", { length: 20 }).notNull(),

@@ -1,14 +1,15 @@
 import { hash } from "bcryptjs";
 import { withDb } from "../client.js";
-import { users } from "../schema/index.js";
+import { users, wallets } from "../schema/index.js";
 
 const SEED_PASSWORD = "SportSync@123";
 const BCRYPT_COST = 12;
 
+const PLAYER_SEED_BALANCE = "10000000";
 const accounts = [
-  { email: "player@sportsync.dev", role: "PLAYER", displayName: "Người chơi mẫu", phone: "0900000001" },
-  { email: "owner@sportsync.dev", role: "VENUE_OWNER", displayName: "Chủ sân mẫu", phone: "0900000002" },
-  { email: "admin@sportsync.dev", role: "ADMIN", displayName: "Quản trị viên", phone: "0900000003" },
+  { email: "player@sportsync.dev", role: "PLAYER", displayName: "Người chơi mẫu", phone: "0900000001", walletBalance: PLAYER_SEED_BALANCE },
+  { email: "owner@sportsync.dev", role: "VENUE_OWNER", displayName: "Chủ sân mẫu", phone: "0900000002", walletBalance: "0" },
+  { email: "admin@sportsync.dev", role: "ADMIN", displayName: "Quản trị viên", phone: "0900000003", walletBalance: "0" },
 ] as const;
 
 async function seedAccounts(): Promise<void> {
@@ -36,6 +37,21 @@ async function seedAccounts(): Promise<void> {
           },
         })
         .returning({ id: users.id, email: users.email, role: users.role, status: users.status });
+
+      if (account.walletBalance !== "0") {
+        await db
+          .insert(wallets)
+          .values({ userId: seeded.id, walletType: "PERSONAL", balance: account.walletBalance })
+          .onConflictDoUpdate({
+            target: wallets.userId,
+            set: { balance: account.walletBalance, updatedAt: new Date() },
+          });
+      } else {
+        await db
+          .insert(wallets)
+          .values({ userId: seeded.id, walletType: "PERSONAL" })
+          .onConflictDoNothing({ target: wallets.userId });
+      }
 
       console.log(`seeded ${seeded.email} (${seeded.role}, ${seeded.status}) id=${seeded.id}`);
     }

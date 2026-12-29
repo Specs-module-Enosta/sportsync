@@ -18,10 +18,10 @@ import {
 
 const CORE_SPORT_CODES = ["BADMINTON", "PICKLEBALL", "FOOTBALL"] as const;
 
-const SPORT_META: Record<string, { label: string; hint: string }> = {
-  BADMINTON: { label: "Cầu lông", hint: "Đánh đơn, đánh đôi" },
-  PICKLEBALL: { label: "Pickleball", hint: "Sân tiêu chuẩn" },
-  FOOTBALL: { label: "Bóng đá", hint: "Sân 5 / 7 / 11 người" },
+const SPORT_META: Record<string, { label: string; hint: string; defaultFormats: string[] }> = {
+  BADMINTON: { label: "Cầu lông", hint: "Đánh đơn, đánh đôi", defaultFormats: ["1v1", "2v2"] },
+  PICKLEBALL: { label: "Pickleball", hint: "Sân tiêu chuẩn", defaultFormats: ["1v1", "2v2"] },
+  FOOTBALL: { label: "Bóng đá", hint: "Sân 5 / 7 / 11 người", defaultFormats: ["5v5", "7v7"] },
 };
 
 function selectCoreSports(list: ActiveSport[]): ActiveSport[] {
@@ -34,13 +34,13 @@ function selectCoreSports(list: ActiveSport[]): ActiveSport[] {
 function PartnerVenueInfo() {
   const navigate = useNavigate();
   const location = useLocation();
-  const shouldStartCreating = new URLSearchParams(location.search).get("create") === "1";
+  const openCreateOnLoad = new URLSearchParams(location.search).get("create") === "1";
   const [venues, setVenues] = useState<OwnerVenue[]>([]);
   const [sports, setSports] = useState<ActiveSport[]>([]);
   const [selectedSportIds, setSelectedSportIds] = useState<number[]>([]);
   const [sportCourtCounts, setSportCourtCounts] = useState<Record<number, number>>({});
   const [selectedId, setSelectedId] = useState<string>("");
-  const [creating, setCreating] = useState(shouldStartCreating);
+  const [creating, setCreating] = useState(openCreateOnLoad);
   const [reloadKey, setReloadKey] = useState(0);
   const [loadedKey, setLoadedKey] = useState(-1);
   const loading = loadedKey !== reloadKey;
@@ -108,19 +108,12 @@ function PartnerVenueInfo() {
         setSports(coreSports);
         setError("");
         const next = list.find((v) => v.id === selectedId) ?? list[0] ?? null;
-        if (shouldStartCreating) {
-          setCreating(true);
-          setConfirmDelete(false);
-          setSelectedId("");
-          setName("");
-          setAddress("");
-          setAreaName("");
-          setCity("Da Nang");
-          setStatus("PENDING_REVIEW");
-          setSelectedSportIds(coreSports[0] ? [coreSports[0].id] : []);
-          setSportCourtCounts(coreSports[0] ? { [coreSports[0].id]: 1 } : {});
-          navigate(location.pathname, { replace: true });
-        } else if (!creating) {
+        if (creating) {
+          if (selectedSportIds.length === 0 && coreSports[0]) {
+            setSelectedSportIds([coreSports[0].id]);
+            setSportCourtCounts({ [coreSports[0].id]: 1 });
+          }
+        } else {
           if (next) fillForm(next);
           else setSelectedId("");
         }
@@ -165,7 +158,8 @@ function PartnerVenueInfo() {
         for (const sid of selectedSportIds) {
           const sport = sports.find((item) => item.id === sid);
           if (!sport) continue;
-          const label = SPORT_META[sport.code]?.label ?? sport.name;
+          const meta = SPORT_META[sport.code];
+          const label = meta?.label ?? sport.name;
           selectedNames.push(label);
           const count = Math.max(1, Math.min(20, sportCourtCounts[sid] ?? 1));
           for (let index = 1; index <= count; index += 1) {
@@ -173,6 +167,7 @@ function PartnerVenueInfo() {
               venueId: created.id,
               sportId: sport.id,
               name: `${label} ${index}`,
+              ...(meta?.defaultFormats ? { matchFormats: meta.defaultFormats } : {}),
             });
             createdCourtCount += 1;
           }
@@ -371,9 +366,11 @@ function PartnerVenueInfo() {
                   Trạng thái:{" "}
                   {status === "ACTIVE"
                     ? "Đã duyệt"
-                    : status === "PENDING_REVIEW"
-                      ? "Chờ duyệt"
-                      : "Bị từ chối / tạm ngưng — lưu thay đổi để gửi duyệt lại"}
+                    : status === "CLOSED"
+                      ? "Đang tạm đóng (mở lại tại trang Tổng quan)"
+                      : status === "PENDING_REVIEW"
+                        ? "Chờ duyệt"
+                        : "Bị từ chối / tạm ngưng — lưu thay đổi để gửi duyệt lại"}
                 </p>
               </div>
 

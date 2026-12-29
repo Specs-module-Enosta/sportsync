@@ -10,7 +10,7 @@ const migrations = fileURLToPath(new URL("../src/db/migrations/", import.meta.ur
 const metadata = fileURLToPath(new URL("../src/db/migrations/meta/", import.meta.url));
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 
-test("baseline migration creates the profile and manual match location columns", () => {
+test("baseline migration creates the full schema including profile and match location columns", () => {
   const journal = readJson(`${metadata}_journal.json`);
   const files = readdirSync(migrations).filter((name) => name.endsWith(".sql")).sort();
   assert.deepEqual(files, journal.entries.map((entry) => `${entry.tag}.sql`).sort());
@@ -19,24 +19,36 @@ test("baseline migration creates the profile and manual match location columns",
       /DROP\s+(TABLE|SCHEMA|COLUMN)|TRUNCATE|DELETE\s+FROM/i);
   }
   const sql = readFileSync(`${migrations}0000_baseline.sql`, "utf8");
+  assert.doesNotMatch(sql,
+    /DROP\s+(TABLE|SCHEMA|COLUMN)|TRUNCATE|DELETE\s+FROM/i);
+  const walletSql = readFileSync(`${migrations}0001_wallet_payment.sql`, "utf8");
+  assert.doesNotMatch(walletSql,
+    /DROP\s+(TABLE|SCHEMA|COLUMN)|TRUNCATE|DELETE\s+FROM/i);
+  assert.match(walletSql, /ALTER TABLE "wallet_transactions" ALTER COLUMN "to_wallet_id" DROP NOT NULL/);
+  assert.match(walletSql, /ALTER TABLE "match_payments" ADD COLUMN "method" varchar\(20\) DEFAULT 'PAYOS' NOT NULL/);
+  assert.match(walletSql, /ALTER TABLE "wallet_transactions" ADD COLUMN "match_payment_id" uuid/);
   for (const column of ["display_name", "bio", "ready_to_play"]) {
     assert.match(sql, new RegExp(`"${column}"`));
   }
   for (const column of [
     "location_type", "sport_id", "location_name", "location_address", "starts_at", "ends_at",
+    "team_name", "description", "play_type", "level",
   ]) {
     assert.match(sql, new RegExp(`"${column}"`));
   }
   assert.match(sql, /"court_booking_id" uuid,\r?\n/);
 
-  const teamSql = readFileSync(`${migrations}0001_team_details.sql`, "utf8");
-  for (const column of ["team_name", "description", "play_type", "level"]) {
-    assert.match(teamSql, new RegExp(`ADD COLUMN "${column}"`));
-  }
-
-  assert.ok(journal.entries.length >= 2);
+  const formatSql = readFileSync(`${migrations}0002_venue_coordinates_and_match_formats.sql`, "utf8");
+  assert.match(formatSql, /ALTER TABLE "courts" ADD COLUMN "match_formats"/);
+  assert.match(formatSql, /ALTER TABLE "venues" ADD COLUMN "latitude" double precision/);
+  assert.match(formatSql, /ALTER TABLE "venues" ADD COLUMN "longitude" double precision/);
+  assert.equal(journal.entries.length, 3);
+  assert.deepEqual(journal.entries.map((entry) => entry.idx), [0, 1, 2]);
   assert.equal(journal.entries[0].tag, "0000_baseline");
-  assert.equal(journal.entries[1].tag, "0001_team_details");
+  assert.equal(journal.entries[1].tag, "0001_wallet_payment");
+  assert.equal(journal.entries[2].tag, "0002_venue_coordinates_and_match_formats");
+  const snapshots = readdirSync(metadata).filter((name) => name.endsWith("_snapshot.json")).sort();
+  assert.deepEqual(snapshots, ["0000_snapshot.json", "0001_snapshot.json", "0002_snapshot.json"]);
 
   const userColumns = getTableColumns(users);
   for (const [property, name, type, defaultValue] of [

@@ -7,6 +7,10 @@ export const openMatchesQuerySchema = z.strictObject({
   date: z.string().refine((value) => vietnamDay(value) !== null, "Invalid calendar date").optional(),
 });
 export type OpenMatchesQuery = z.infer<typeof openMatchesQuerySchema>;
+export const ownerBookingsQuerySchema = z.strictObject({
+  date: z.string().refine((value) => vietnamDay(value) !== null, "Invalid calendar date").optional(),
+});
+export type OwnerBookingsQuery = z.infer<typeof ownerBookingsQuerySchema>;
 const playerCounts = {
   minPlayers: z.number().int().min(1).max(100),
   maxPlayers: z.number().int().min(1).max(100),
@@ -59,6 +63,9 @@ export const cancelOwnerBookingSchema = z.strictObject({
   reason: z.string().trim().min(3).max(255),
   refund: bookingRefundRecordSchema.optional(),
 });
+export const walletPaymentSchema = z.object({
+  kind: z.enum(["DEPOSIT", "SETTLEMENT"]),
+}).strict();
 export const reasonSchema = z.object({ reason: z.string().trim().min(3).max(255) }).strict();
 export const decisionSchema = z.object({
   decision: z.enum(["APPROVED", "REJECTED"]),

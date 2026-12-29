@@ -11,13 +11,14 @@ import type {
   createGuestBookingSchema,
   createMatchSchema,
   OpenMatchesQuery,
+  OwnerBookingsQuery,
 } from "./matches.schema.js";
 import { vietnamDay } from "../public-venues/public-venues.schema.js";
 import {
   assertRole, availableSlots, cancelOwnerBooking, cancelRoom, collectOwnerBookingPayment, configureSport,
   createGuestBooking as createGuestBookingRecord, createRoom, decideRoomBooking, getOwnerBooking,
-  getOwnedPayment, getRoom, joinRoom, listRefunds, listSportConfigs, openRooms, ownerBookings, processDueRooms,
-  processRoom, recordPayment, savePaymentLink, withdrawRoom,
+  getOwnedPayment, getRoom, joinRoom, listRefunds, listSportConfigs, openRooms, ownerBookings, payWithWallet as payWithWalletRecord,
+  processDueRooms, processRoom, recordPayment, savePaymentLink, withdrawRoom,
 } from "./matches.repository.js";
 
 type Bindings = AppEnv["Bindings"];
@@ -74,6 +75,10 @@ export async function join(env: Bindings, actor: { id: string; role: string }, i
     return { ...result, paymentProviderUnavailable: true };
   }
 }
+export async function payWithWallet(env: Bindings, actor: { id: string; role: string }, id: string, kind: string) {
+  assertRole(actor.role, ["PLAYER"]);
+  return withDb(env.DATABASE_URL, (db) => payWithWalletRecord(db, id, actor.id, kind));
+}
 export async function link(env: Bindings, actor: { id: string; role: string }, id: string, kind: string) {
   assertRole(actor.role, ["PLAYER"]);
   if (kind === "SETTLEMENT") {
@@ -121,9 +126,11 @@ export const matches = (env: Bindings, filter: OpenMatchesQuery = {}) =>
       ...(day ? { start: day.start, end: day.end } : {}),
     });
   });
-export const bookings = (env: Bindings, actor: { id: string; role: string }) => {
+export const bookings = (env: Bindings, actor: { id: string; role: string }, filter: OwnerBookingsQuery = {}) => {
   assertRole(actor.role, ["VENUE_OWNER"]);
-  return withDb(env.DATABASE_URL, (db) => ownerBookings(db, actor.id));
+  const day = filter.date ? vietnamDay(filter.date)! : null;
+  return withDb(env.DATABASE_URL, (db) => ownerBookings(db, actor.id,
+    day ? { start: day.start, end: day.end } : undefined));
 };
 export const bookingDetails = (env: Bindings, actor: { id: string; role: string }, id: string) => {
   assertRole(actor.role, ["VENUE_OWNER"]);
