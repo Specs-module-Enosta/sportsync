@@ -18,7 +18,7 @@ Unified monorepo containing both the SportSync backend and frontend applications
 
 ## Quick Start (Docker Compose)
 
-1. Copy `apps/backend/.env.example` to `apps/backend/.env` and fill in `DATABASE_URL`, `AUTH_SECRET`, and PayOS sandbox keys.
+1. Copy `apps/backend/.env.example` to `apps/backend/.env` and fill in `DATABASE_URL`, `AUTH_SECRET`, PayOS sandbox keys, and `CLOUDINARY_URL` to enable venue image uploads.
 2. Start both services from the repository root:
 
 ```sh
@@ -29,6 +29,8 @@ docker compose up --build -d
 - Backend: http://localhost:3000 (health: http://localhost:3000/health)
 
 Stop both services with `docker compose down`.
+
+See [docs/notifications.md](docs/notifications.md) for the centralized notification and Firebase Cloud Messaging configuration.
 
 If frontend dependencies change while Docker Compose is already running, the named
 `frontend_node_modules` volume retains the old install. Run

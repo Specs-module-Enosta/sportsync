@@ -3,21 +3,25 @@ import { useNavigate } from "react-router-dom";
 import { AppHeader } from "@/ui/components/AppHeader";
 import { Button } from "@/ui/components/Button";
 import { currentUser, type AuthUser } from "@/lib/auth-api";
-import { getNotifications, markAllNotificationsRead, markNotificationRead, type AppNotification } from "@/lib/notifications-api";
+import {
+  getNotifications,
+  announceNotificationRefresh,
+  markAllNotificationsRead,
+  markNotificationRead,
+  notificationTarget,
+  type AppNotification,
+} from "@/lib/notifications-api";
 
-function destination(item: AppNotification, role?: AuthUser["role"]) {
-  if (item.type === "BOOKING_REQUEST") return "/doi-tac/quan-ly-luot-dat";
-  if (role === "VENUE_OWNER") return "/doi-tac/quan-ly-luot-dat";
-  if (item.matchRoomId) return `/nguoi-choi/chi-tiet-doi-cua-toi?matchId=${encodeURIComponent(item.matchRoomId)}`;
-  return "/nguoi-choi/trung-tam-thong-bao";
-}
+const REFRESH_EVENT = "sportsync:notifications-refresh";
 
 export default function PlayerNotificationCenter() {
   const navigate = useNavigate();
   const [account, setAccount] = React.useState<AuthUser | null>(null);
   const [items, setItems] = React.useState<AppNotification[]>([]);
   const [unreadCount, setUnreadCount] = React.useState(0);
+  const [nextCursor, setNextCursor] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
+  const [loadingMore, setLoadingMore] = React.useState(false);
   const [error, setError] = React.useState("");
   const headerMode = account?.role === "VENUE_OWNER" ? "partner" : "player";
 
@@ -25,9 +29,10 @@ export default function PlayerNotificationCenter() {
     setLoading(true);
     setError("");
     try {
-      const result = await getNotifications();
+      const result = await getNotifications({ limit: 30 });
       setItems(result.notifications);
       setUnreadCount(result.unreadCount);
+      setNextCursor(result.nextCursor);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Không thể tải thông báo.");
     } finally { setLoading(false); }
@@ -47,27 +52,51 @@ export default function PlayerNotificationCenter() {
   React.useEffect(() => {
     const onRefresh = () => { if (account) void load(); };
     const onVisible = () => { if (account && document.visibilityState === "visible") void load(); };
-    window.addEventListener("sportsync:notifications-refresh", onRefresh);
+    const interval = window.setInterval(onVisible, 30_000);
+    window.addEventListener(REFRESH_EVENT, onRefresh);
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
     return () => {
-      window.removeEventListener("sportsync:notifications-refresh", onRefresh);
+      window.clearInterval(interval);
+      window.removeEventListener(REFRESH_EVENT, onRefresh);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
     };
   }, [account, load]);
+
+  const loadMore = async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    setError("");
+    try {
+      const result = await getNotifications({ limit: 30, cursor: nextCursor });
+      setItems((current) => [...current, ...result.notifications.filter((item) =>
+        !current.some((existing) => existing.id === item.id))]);
+      setNextCursor(result.nextCursor);
+      setUnreadCount(result.unreadCount);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Không thể tải thêm thông báo."); }
+    finally { setLoadingMore(false); }
+  };
 
   const markAll = async () => {
     try {
       await markAllNotificationsRead();
       setItems((current) => current.map((item) => ({ ...item, readAt: item.readAt ?? new Date().toISOString() })));
       setUnreadCount(0);
+      announceNotificationRefresh();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Không thể cập nhật thông báo."); }
   };
 
   const openItem = async (item: AppNotification) => {
     if (!item.readAt) {
-      try { await markNotificationRead(item.id); } catch { /* Keep navigation available if marking read fails. */ }
+      try {
+        await markNotificationRead(item.id);
+        setItems((current) => current.map((row) => row.id === item.id ? { ...row, readAt: new Date().toISOString() } : row));
+        setUnreadCount((current) => Math.max(0, current - 1));
+        announceNotificationRefresh();
+      } catch (cause) { setError(cause instanceof Error ? cause.message : "Không thể cập nhật thông báo."); }
     }
-    navigate(destination(item, account?.role));
+    navigate(notificationTarget(item, account?.role));
   };
 
   return (
@@ -77,8 +106,9 @@ export default function PlayerNotificationCenter() {
         <header className="flex flex-wrap items-end gap-4">
           <div className="mr-auto">
             <h1 className="text-heading-1 font-heading-1 text-default-font">Thông báo</h1>
-            <p className="mt-2 text-body text-subtext-color">Cập nhật về trận đấu và yêu cầu đặt sân của bạn.</p>
+            <p className="mt-2 text-body text-subtext-color">Các cập nhật về tài khoản, giao dịch, trận đấu và đặt sân.</p>
           </div>
+          <Button variant="secondary" onClick={() => void load()} disabled={loading}>Làm mới</Button>
           <Button variant="secondary" disabled={!account || unreadCount === 0} onClick={() => void markAll()}>Đánh dấu đã đọc</Button>
         </header>
 
@@ -102,6 +132,7 @@ export default function PlayerNotificationCenter() {
             ))}
           </section>
         )}
+        {nextCursor && <Button variant="secondary" disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? "Đang tải…" : "Tải thêm"}</Button>}
       </main>
     </div>
   );

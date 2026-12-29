@@ -2,6 +2,7 @@ import { and, eq, isNull, lt, or } from "drizzle-orm";
 import { withDb } from "../../db/client.js";
 import { fcmDeviceTokens, notifications, users } from "../../db/schema/index.js";
 import type { AppEnv } from "../../types.js";
+import { localizeNotificationContent } from "./notifications.service.js";
 
 type Bindings = AppEnv["Bindings"];
 type PendingNotification = typeof notifications.$inferSelect;
@@ -84,10 +85,24 @@ async function sendToToken(env: Bindings, token: string, notification: PendingNo
     ? `/nguoi-choi/chi-tiet-doi-cua-toi?matchId=${encodeURIComponent(notification.matchRoomId)}`
     : "/nguoi-choi/trung-tam-thong-bao";
   const url = role === "ADMIN" || notification.type === "PAYMENT_RECONCILIATION"
-    ? "/quan-tri/thong-bao"
+    ? notification.type === "PAYMENT_RECONCILIATION" ? "/quan-tri/giao-dich-hoan-tien" : "/quan-tri/thong-bao"
     : role === "VENUE_OWNER" || notification.type === "BOOKING_REQUEST"
-    ? "/doi-tac/quan-ly-luot-dat"
+    ? notification.courtBookingId
+      ? `/doi-tac/chi-tiet-luot-dat?bookingId=${encodeURIComponent(notification.courtBookingId)}`
+      : "/doi-tac/quan-ly-luot-dat"
+    : notification.category === "WALLET" || notification.category === "PAYMENT" || notification.type === "TOPUP"
+    ? "/nguoi-choi/giao-dich-cua-toi"
+    : notification.courtBookingId
+    ? `/nguoi-choi/trang-thai-dat-san?bookingId=${encodeURIComponent(notification.courtBookingId)}`
     : matchUrl;
+  const targetUrl = notification.targetUrl?.startsWith("/") && !notification.targetUrl.startsWith("//") &&
+    !notification.targetUrl.includes("\\") ? notification.targetUrl : url;
+  const isFinancialNotification = ["PAYMENT", "WALLET"].includes(notification.category) ||
+    ["TOPUP", "REFUND", "PAYMENT_CONFIRMED", "SETTLEMENT_REQUIRED", "PAYMENT_RECONCILIATION"].includes(notification.type);
+  const localized = localizeNotificationContent(notification.type, notification.title, notification.body);
+  const pushBody = isFinancialNotification
+    ? "Có cập nhật giao dịch. Mở Sport Sync để xem chi tiết."
+    : localized.body;
   const tokenValue = await accessToken(env);
   const response = await fetch(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(config.projectId)}/messages:send`, {
     method: "POST",
@@ -95,11 +110,11 @@ async function sendToToken(env: Bindings, token: string, notification: PendingNo
     body: JSON.stringify({
       message: {
         token,
-        notification: { title: notification.title, body: notification.body },
+        notification: { title: localized.title, body: pushBody },
         data: {
           notificationId: notification.id,
           type: notification.type,
-          url,
+          url: targetUrl,
         },
         webpush: { headers: { TTL: "86400", Urgency: "normal" } },
       },

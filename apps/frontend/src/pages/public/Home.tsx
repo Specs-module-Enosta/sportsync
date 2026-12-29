@@ -205,6 +205,7 @@ function HomePage() {
                 {venues.slice(0, 2).map((venue) => (
                   <VenueCard
                     key={venue.id}
+                    image={venue.imageUrl ?? undefined}
                     name={venue.name}
                     location={`${venue.address}, ${venue.areaName}, ${venue.city}`}
                     reviews={`${venue.courtCount} sân`}

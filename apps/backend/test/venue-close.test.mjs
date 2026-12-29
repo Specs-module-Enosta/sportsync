@@ -28,7 +28,9 @@ function rejectStatus(status) {
 
 function mockDb(venue) {
   const updates = [];
+  const notifications = [];
   const db = {
+    transaction: (run) => run(db),
     select: () => ({
       from: () => ({
         where: () => ({
@@ -46,8 +48,16 @@ function mockDb(venue) {
         };
       },
     }),
+    insert: () => ({ values: (values) => {
+      notifications.push(values);
+      const query = {
+        onConflictDoNothing: () => query,
+        returning: async () => [{ id: "notification-id" }],
+      };
+      return query;
+    } }),
   };
-  return { db, updates };
+  return { db, updates, notifications };
 }
 
 test("owner can close an ACTIVE venue and reopen a CLOSED venue", async () => {
@@ -55,11 +65,13 @@ test("owner can close an ACTIVE venue and reopen a CLOSED venue", async () => {
   const closed = await updateVenueStatus(active.db, ownerId, venueId, { status: "CLOSED" });
   assert.equal(closed.status, "CLOSED");
   assert.deepEqual(active.updates, [{ status: "CLOSED" }]);
+  assert.match(active.notifications[0].title, /Cụm sân/);
 
   const reopenedMock = mockDb(ownedVenue({ status: "CLOSED" }));
   const reopened = await updateVenueStatus(reopenedMock.db, ownerId, venueId, { status: "ACTIVE" });
   assert.equal(reopened.status, "ACTIVE");
   assert.deepEqual(reopenedMock.updates, [{ status: "ACTIVE" }]);
+  assert.match(reopenedMock.notifications[0].title, /Cụm sân/);
 });
 
 test("owner cannot close or reopen PENDING_REVIEW, INACTIVE, or admin-suspended venues", async () => {

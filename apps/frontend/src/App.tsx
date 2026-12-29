@@ -7,7 +7,6 @@ import OwnerGuard from "./pages/partner/OwnerGuard";
 import VenueSetupGuard from "./pages/partner/VenueSetupGuard";
 import AdminGuard from "./pages/admin/AdminGuard";
 import CreateTeamGuard from "./pages/public/CreateTeamGuard";
-import { ToastHost } from "./ui/components/Toast";
 import { APP_NAME } from "./config.js";
 import { getPublicSettings, type PublicSettings } from "./lib/public-settings-api";
 
@@ -108,7 +107,6 @@ export default function App() {
         </Routes>
       </Suspense>
       {!isAdminRoute && <SupportFooter settings={settings} />}
-      <ToastHost />
     </>
   );
 }

@@ -149,7 +149,8 @@ test("venue and child courts are created in one transaction and invalid sports c
   assert.equal(venue.status, "ACTIVE");
   assert.equal(writes[0].table, venues);
   assert.equal(writes.filter((write) => write.table === courts).length, 3);
-  assert.ok(writes.slice(1).every((write) => write.values.venueId === id));
+  assert.ok(writes.filter((write) => write.table === courts).every((write) => write.values.venueId === id));
+  assert.ok(writes.some((write) => write.values.type === "VENUE_CREATED"));
   writes.length = 0;
   await assert.rejects(createVenue(db, id, { ...input, courts: [{ sportId: 1, count: 2, matchFormats: ["5v5"] }] }), { status: 400 });
   assert.equal(writes.length, 0);
@@ -169,12 +170,17 @@ test("venue hours use Vietnam local time, allow 24:00 boundaries and reject cros
 
 test("both direct bookings and team creation reject slots outside venue hours before writes", async () => {
   const slot = {
-    id, startsAt: new Date("2099-01-01T06:00:00+07:00"), endsAt: new Date("2099-01-01T07:00:00+07:00"),
+    id, courtId: id, venueId: id, startsAt: new Date("2099-01-01T06:00:00+07:00"),
+    endsAt: new Date("2099-01-01T07:00:00+07:00"),
     courtStatus: "ACTIVE", venueStatus: "ACTIVE", lockedAt: null,
     openTime: "08:00", closeTime: "22:00", price: "100000",
     sportActive: true, sportCode: "BADMINTON",
   };
-  const chain = { innerJoin: () => chain, where: async () => [slot] };
+  const rows = [slot];
+  const chain = {
+    innerJoin: () => chain, where: () => chain, orderBy: () => chain,
+    for: async () => [], then: (resolve, reject) => Promise.resolve(rows).then(resolve, reject),
+  };
   let writes = 0;
   const tx = { execute: async () => {}, select: () => ({ from: () => chain }),
     insert: () => { writes++; throw new Error("Unexpected insert"); } };

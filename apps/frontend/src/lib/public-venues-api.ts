@@ -15,6 +15,7 @@ export interface PublicVenue {
   city: string;
   latitude: number | null;
   longitude: number | null;
+  imageUrl: string | null;
   courtCount: number;
   availableSlotCount: number;
   minPrice: number;
@@ -101,6 +102,10 @@ function parseVenue(value: unknown): PublicVenue {
     throw new Error("Dữ liệu sân đối tác không hợp lệ.");
   }
   const { latitude, longitude } = value;
+  const imageUrl = value.imageUrl;
+  if (imageUrl !== null && imageUrl !== undefined && typeof imageUrl !== "string") {
+    throw new Error("Dá»¯ liá»‡u sÃ¢n Ä‘á»‘i tÃ¡c khÃ´ng há»£p lá»‡.");
+  }
   const validLatitude = latitude === null || latitude === undefined ||
     (typeof latitude === "number" && Number.isFinite(latitude) && latitude >= -90 && latitude <= 90);
   const validLongitude = longitude === null || longitude === undefined ||
@@ -112,6 +117,7 @@ function parseVenue(value: unknown): PublicVenue {
     ...(value as unknown as PublicVenue),
     latitude: typeof latitude === "number" ? latitude : null,
     longitude: typeof longitude === "number" ? longitude : null,
+    imageUrl: typeof imageUrl === "string" ? imageUrl : null,
   };
 }
 

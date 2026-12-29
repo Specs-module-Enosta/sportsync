@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { AppHeader } from "@/ui/components/AppHeader";
+import type { AppHeaderMode } from "@/ui/components/AppHeader";
+import { cachedUserRole, currentUser } from "@/lib/auth-api";
 import { Badge } from "@/ui/components/Badge";
 import { formatVnd } from "@/lib/courts-api";
 import { validUuid } from "@/lib/matches-api";
@@ -73,6 +75,9 @@ function buildCourtGroups(slots: PublicVenueSlot[]): CourtGroup[] {
 
 function VenueDetails() {
   const location = useLocation();
+  const [headerMode, setHeaderMode] = useState<AppHeaderMode>(() =>
+    cachedUserRole() === "PLAYER" ? "player" : "guest",
+  );
   const params = new URLSearchParams(location.search);
   const id = params.get("id");
   const requestedDate = params.get("date");
@@ -89,6 +94,18 @@ function VenueDetails() {
   const [booking, setBooking] = useState(false);
   const [bookingError, setBookingError] = useState("");
   const [bookedId, setBookedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    currentUser(controller.signal)
+      .then((user) => {
+        if (!controller.signal.aborted && user.role === "PLAYER") setHeaderMode("player");
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setHeaderMode("guest");
+      });
+    return () => controller.abort();
+  }, []);
 
   const slot: PublicVenueSlot | undefined = venue?.slots.find((item) => item.id === selected);
 
@@ -182,7 +199,7 @@ function VenueDetails() {
 
   return (
     <div className="flex min-h-full w-full flex-col bg-page-background">
-      <AppHeader mode="guest" />
+      <AppHeader mode={headerMode} />
       <main className="mx-auto w-full max-w-[1280px] px-10 py-8 mobile:px-4 mobile:py-5">
         <nav aria-label="Đường dẫn" className="mb-5 text-caption text-subtext-color">
           <Link to="/san-doi-tac" className="underline focus-visible:outline-2">

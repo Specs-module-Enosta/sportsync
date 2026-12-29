@@ -11,13 +11,23 @@ export const notifications = pgTable("notifications", {
   matchRoomId: uuid("match_room_id").references(() => matchRooms.id),
   courtBookingId: uuid("court_booking_id").references(() => courtBookings.id),
   type: varchar("type", { length: 40 }).notNull(),
+  category: varchar("category", { length: 40 }).notNull().default("SYSTEM"),
+  entityType: varchar("entity_type", { length: 40 }),
+  entityId: varchar("entity_id", { length: 120 }),
+  targetUrl: varchar("target_url", { length: 512 }),
+  dedupeKey: varchar("dedupe_key", { length: 180 }),
   title: varchar("title", { length: 160 }).notNull(),
   body: text("body").notNull(),
   readAt: timestamp("read_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   pushClaimedAt: timestamp("push_claimed_at", { withTimezone: true }),
   pushSentAt: timestamp("push_sent_at", { withTimezone: true }),
-}, (table) => [index("notifications_push_pending_idx").on(table.pushSentAt, table.pushClaimedAt)]);
+}, (table) => [
+  index("notifications_push_pending_idx").on(table.pushSentAt, table.pushClaimedAt),
+  index("notifications_user_created_idx").on(table.userId, table.createdAt),
+  index("notifications_user_unread_idx").on(table.userId, table.readAt, table.createdAt),
+  uniqueIndex("notifications_dedupe_key_unique").on(table.dedupeKey),
+]);
 
 export const fcmDeviceTokens = pgTable("fcm_device_tokens", {
   id: uuid("id").primaryKey().defaultRandom(),

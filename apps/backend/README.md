@@ -35,6 +35,8 @@ Databases created with the old migration history must be reset before applying t
 
 ### Environment variables
 
+Venue cover image uploads use the backend-only `CLOUDINARY_URL` credential. Set it in the backend `.env` for local development and as a Cloudflare Worker secret (`wrangler secret put CLOUDINARY_URL --env staging` / `--env production`) for deployed environments. Owners can upload JPEG, PNG, or WebP images up to 5 MB; Cloudinary URLs are returned by public venue discovery and shown on venue cards.
+
 | Name | Required | Description |
 |---|---|---|
 | `DATABASE_URL` | For `/health/ready` and database-backed user routes, including `/users/me/profile` | Neon connection string; when missing, those endpoints return 503 (`Database not configured` or `database: "not_configured"`) |

@@ -11,10 +11,23 @@ const tokenSchema = z.object({
   deviceLabel: z.string().trim().max(120).optional(),
 });
 const idSchema = z.string().uuid();
+const listSchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+  cursor: idSchema.optional(),
+});
 function userId(c: C) { return c.get("authUser").id; }
 
 export async function list(c: C) {
-  return c.json(await withDb(c.env.DATABASE_URL, (db) => repository.listForUser(db, userId(c))));
+  const input = listSchema.safeParse(Object.fromEntries(new URL(c.req.url).searchParams));
+  if (!input.success) throw new HTTPException(400, { message: "Invalid notification query" });
+  const result = await withDb(c.env.DATABASE_URL, (db) => repository.listForUser(db, userId(c), input.data));
+  if (result.invalidCursor) throw new HTTPException(400, { message: "Invalid notification cursor" });
+  return c.json(result);
+}
+
+export async function unreadCount(c: C) {
+  const count = await withDb(c.env.DATABASE_URL, (db) => repository.unreadCountForUser(db, userId(c)));
+  return c.json({ unreadCount: count });
 }
 
 export async function registerToken(c: C) {

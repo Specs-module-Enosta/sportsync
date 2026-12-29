@@ -12,12 +12,14 @@ import {
   users,
   venues,
 } from "../../db/schema/index.js";
+import { createNotification, createNotifications } from "../notifications/notifications.service.js";
 import { isWithinVenueHours } from "./venue-hours.js";
 
 export const venueFields = {
   id: venues.id, name: venues.name, address: venues.address,
   areaName: venues.areaName, city: venues.city,
   latitude: venues.latitude, longitude: venues.longitude,
+  imageUrl: venues.imageUrl,
   status: venues.status, createdAt: venues.createdAt,
   openTime: venues.openTime, closeTime: venues.closeTime,
 };
@@ -29,6 +31,21 @@ export const adminVenueFields = {
   reviewedAt: venues.reviewedAt,
   reviewNote: venues.reviewNote,
 };
+
+async function notifyVenueReviewAdmins(tx: Tx, venue: { id: string; name: string }, eventKey: string) {
+  const admins = await tx.select({ id: users.id }).from(users).where(eq(users.role, "ADMIN"));
+  await createNotifications(tx, admins.map((admin) => ({
+    userId: admin.id,
+    type: "VENUE_REVIEW_REQUEST",
+    category: "VENUE" as const,
+    title: "Có cụm sân chờ xét duyệt",
+    body: `${venue.name} cần được xét duyệt thông tin.`,
+    entityType: "VENUE",
+    entityId: venue.id,
+    targetUrl: "/quan-tri/san-doi-tac",
+    dedupeKey: `venue:review-request:${eventKey}:${admin.id}`,
+  })));
+}
 
 export async function findOwnerProfile(db: Db, ownerUserId: string) {
   const [owner] = await db
@@ -72,17 +89,35 @@ export async function updateOwnerProfileById(
   return updated;
 }
 
-export async function insertVenue(db: Db | Tx, ownerUserId: string, input: {
+export async function insertVenue(tx: Tx, ownerUserId: string, input: {
   name: string; address: string; areaName: string; city: string;
   latitude?: number; longitude?: number;
   openTime: string; closeTime: string;
+  imageUrl?: string; imagePublicId?: string;
+  courtCount?: number;
 }) {
-  const [venue] = await db.insert(venues).values({
+  const [venue] = await tx.insert(venues).values({
     name: input.name, address: input.address, areaName: input.areaName, city: input.city,
     latitude: input.latitude ?? null, longitude: input.longitude ?? null,
+    imageUrl: input.imageUrl ?? null, imagePublicId: input.imagePublicId ?? null,
     openTime: input.openTime, closeTime: input.closeTime,
-    ownerUserId, status: "ACTIVE", reviewedAt: new Date(), reviewNote: "Tự động duyệt khi đăng ký",
+    ownerUserId, status: "ACTIVE", reviewedAt: new Date(), reviewNote: "Auto-approved on registration",
   }).returning(venueFields);
+  if (venue) {
+    await createNotification(tx, {
+      userId: ownerUserId,
+      type: "VENUE_CREATED",
+      category: "VENUE",
+      title: "Cụm sân đã được tạo",
+      body: input.courtCount
+        ? `Cụm sân ${venue.name} đã sẵn sàng hoạt động cùng ${input.courtCount} sân con.`
+        : `Cụm sân ${venue.name} đã sẵn sàng hoạt động.`,
+      entityType: "VENUE",
+      entityId: venue.id,
+      targetUrl: "/doi-tac/thong-tin-cum-san",
+      dedupeKey: `venue:created:${venue.id}`,
+    });
+  }
   return venue;
 }
 
@@ -107,12 +142,17 @@ export async function findVenuesForAdmin(db: Db, status: string, search = "") {
 export async function decidePendingVenue(db: Db, venueId: string, status: "ACTIVE" | "INACTIVE",
   actorId?: string, reason?: string) {
   return db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT id FROM venues WHERE id = ${venueId} FOR UPDATE`);
+    const [pending] = await tx.select({ id: venues.id, name: venues.name, ownerUserId: venues.ownerUserId })
+      .from(venues).where(and(eq(venues.id, venueId), eq(venues.status, "PENDING_REVIEW")));
+    if (!pending) return undefined;
+    const reviewedAt = new Date();
     const [venue] = await tx.update(venues).set({
       status,
       suspendedAt: null,
       suspendedByUserId: null,
       suspensionReason: null,
-      reviewedAt: new Date(),
+      reviewedAt,
       reviewedByUserId: actorId ?? null,
       reviewNote: reason?.trim() || null,
     }).where(and(eq(venues.id, venueId), eq(venues.status, "PENDING_REVIEW")))
@@ -124,6 +164,22 @@ export async function decidePendingVenue(db: Db, venueId: string, status: "ACTIV
         entityId: venueId,
         action: status === "ACTIVE" ? "VENUE_APPROVED" : "VENUE_REJECTED",
         note: reason?.trim() || null,
+      });
+    }
+    if (venue) {
+      const approved = status === "ACTIVE";
+      await createNotification(tx, {
+        userId: pending.ownerUserId,
+        type: approved ? "VENUE_APPROVED" : "VENUE_REJECTED",
+        category: "VENUE",
+        title: approved ? "Cụm sân đã được duyệt" : "Cụm sân cần cập nhật",
+        body: approved
+          ? `Cụm sân ${pending.name} đã được duyệt và có thể hoạt động.`
+          : `Cụm sân ${pending.name} chưa được duyệt.${reason?.trim() ? ` Lý do: ${reason.trim()}` : " Vui lòng xem lại thông tin và gửi lại."}`,
+        entityType: "VENUE",
+        entityId: pending.id,
+        targetUrl: "/doi-tac/thong-tin-cum-san",
+        dedupeKey: `venue:review:${pending.id}:${reviewedAt.toISOString()}`,
       });
     }
     return venue;
@@ -157,18 +213,29 @@ export async function updateVenueById(
   ownerUserId: string,
   values: Partial<typeof venues.$inferInsert>,
 ) {
-  const conditions = [eq(venues.id, venueId), eq(venues.ownerUserId, ownerUserId)];
-  if (values.openTime !== undefined || values.closeTime !== undefined) {
-    // Rechecked by PostgreSQL after a concurrent update acquires the row lock.
-    conditions.push(sql`coalesce(${values.openTime ?? null}, ${venues.openTime}) <
-      coalesce(${values.closeTime ?? null}, ${venues.closeTime})`);
-  }
-  const [venue] = await db
-    .update(venues)
-    .set(values)
-    .where(and(...conditions))
-    .returning(venueFields);
-  return venue;
+  return db.transaction(async (tx) => {
+    const conditions = [eq(venues.id, venueId), eq(venues.ownerUserId, ownerUserId)];
+    if (values.openTime !== undefined || values.closeTime !== undefined) {
+      conditions.push(sql`coalesce(${values.openTime ?? null}, ${venues.openTime}) <
+        coalesce(${values.closeTime ?? null}, ${venues.closeTime})`);
+    }
+    const [venue] = await tx.update(venues).set(values)
+      .where(and(...conditions)).returning(venueFields);
+    if (venue) {
+      await createNotification(tx, {
+        userId: ownerUserId,
+        type: "VENUE_UPDATED",
+        category: "VENUE",
+        title: "Đã lưu thay đổi cụm sân",
+        body: `Thông tin cụm sân ${venue.name} đã được cập nhật thành công.`,
+        entityType: "VENUE",
+        entityId: venue.id,
+        targetUrl: "/doi-tac/thong-tin-cum-san",
+        dedupeKey: `venue:updated:${venue.id}:${crypto.randomUUID()}`,
+      });
+    }
+    return venue;
+  });
 }
 
 export async function updateVenueStatusById(
@@ -177,15 +244,35 @@ export async function updateVenueStatusById(
   ownerUserId: string,
   status: "ACTIVE" | "CLOSED",
 ) {
-  const [venue] = await db
-    .update(venues)
-    .set({ status })
-    .where(and(eq(venues.id, venueId), eq(venues.ownerUserId, ownerUserId)))
-    .returning(venueFields);
-  return venue;
+  return db.transaction(async (tx) => {
+    const [venue] = await tx.update(venues)
+      .set({ status })
+      .where(and(eq(venues.id, venueId), eq(venues.ownerUserId, ownerUserId)))
+      .returning(venueFields);
+    if (venue) {
+      await createNotification(tx, {
+        userId: ownerUserId,
+        type: status === "CLOSED" ? "VENUE_CLOSED" : "VENUE_REOPENED",
+        category: "VENUE",
+        title: status === "CLOSED" ? "Cụm sân đã tạm đóng" : "Cụm sân đã mở cửa trở lại",
+        body: status === "CLOSED"
+          ? `Cụm sân ${venue.name} đã được tạm đóng.`
+          : `Cụm sân ${venue.name} đã hoạt động trở lại.`,
+        entityType: "VENUE",
+        entityId: venue.id,
+        targetUrl: "/doi-tac/thong-tin-cum-san",
+        dedupeKey: `venue:status:${venue.id}:${status}:${crypto.randomUUID()}`,
+      });
+    }
+    return venue;
+  });
 }
 
-export async function findOwnerCourts(db: Db, ownerUserId: string) {
+export async function findOwnerCourts(
+  db: Db,
+  ownerUserId: string,
+  range?: { from?: Date; toExclusive?: Date },
+) {
   const rows = await db.select({
     courtId: courts.id,
     courtName: courts.name,
@@ -216,7 +303,11 @@ export async function findOwnerCourts(db: Db, ownerUserId: string) {
   }).from(courts)
     .innerJoin(venues, eq(courts.venueId, venues.id))
     .innerJoin(sports, eq(courts.sportId, sports.id))
-    .leftJoin(courtSlots, eq(courtSlots.courtId, courts.id))
+    .leftJoin(courtSlots, and(
+      eq(courtSlots.courtId, courts.id),
+      ...(range?.from ? [gte(courtSlots.startsAt, range.from)] : []),
+      ...(range?.toExclusive ? [lt(courtSlots.startsAt, range.toExclusive)] : []),
+    ))
     .leftJoin(courtBookings, and(
       eq(courtBookings.courtSlotId, courtSlots.id),
       ne(courtBookings.status, "CANCELLED"),
@@ -233,6 +324,7 @@ export async function findOwnerCourts(db: Db, ownerUserId: string) {
     sport: { id: number; code: string; name: string };
     slots: Array<Record<string, unknown>>;
   }>();
+  const slotIdsByCourt = new Map<string, Set<string>>();
   for (const row of rows) {
     let court = byCourt.get(row.courtId);
     if (!court) {
@@ -257,7 +349,14 @@ export async function findOwnerCourts(db: Db, ownerUserId: string) {
       };
       byCourt.set(row.courtId, court);
     }
-    if (row.slotId && !court.slots.some((slot) => slot.id === row.slotId)) {
+    if (row.slotId) {
+      let slotIds = slotIdsByCourt.get(row.courtId);
+      if (!slotIds) {
+        slotIds = new Set();
+        slotIdsByCourt.set(row.courtId, slotIds);
+      }
+      if (slotIds.has(row.slotId)) continue;
+      slotIds.add(row.slotId);
       court.slots.push({
         id: row.slotId,
         startsAt: row.startsAt,
@@ -284,6 +383,7 @@ export async function findOwnedVenue(db: Db | Tx, venueId: string, ownerUserId: 
     id: venues.id, name: venues.name, address: venues.address,
     areaName: venues.areaName, city: venues.city,
     latitude: venues.latitude, longitude: venues.longitude,
+    imageUrl: venues.imageUrl, imagePublicId: venues.imagePublicId,
     status: venues.status, suspendedAt: venues.suspendedAt,
     createdAt: venues.createdAt,
     openTime: venues.openTime, closeTime: venues.closeTime,
@@ -304,7 +404,7 @@ export async function insertCourt(db: Db | Tx, values: typeof courts.$inferInser
 }
 
 export async function updateCourtById(
-  db: Db,
+  db: Db | Tx,
   courtId: string,
   values: Partial<typeof courts.$inferInsert>,
 ) {
@@ -317,7 +417,8 @@ export async function updateCourtById(
 }
 
 export async function findOwnedCourt(db: Db | Tx, courtId: string, ownerUserId: string) {
-  const [court] = await db.select({ id: courts.id, sportId: courts.sportId, matchFormats: courts.matchFormats,
+  const [court] = await db.select({ id: courts.id, name: courts.name, venueName: venues.name,
+    sportId: courts.sportId, matchFormats: courts.matchFormats,
     openTime: venues.openTime, closeTime: venues.closeTime }).from(courts)
     .innerJoin(venues, eq(courts.venueId, venues.id))
     .where(and(eq(courts.id, courtId), eq(venues.ownerUserId, ownerUserId))).limit(1);

@@ -1,6 +1,6 @@
 {
-  "id": "562c68d2-fa0b-4c35-ac72-797a5563e8f1",
-  "prevId": "3991953a-16ca-478d-929e-9b9b03620b83",
+  "id": "26603c7b-383b-4e23-8030-9876d665f08e",
+  "prevId": "01c49bcb-4575-494f-89a3-6b36e493df52",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -861,12 +861,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "match_room_id": {
-          "name": "match_room_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "booked_by_user_id": {
           "name": "booked_by_user_id",
           "type": "uuid",
@@ -955,21 +949,6 @@
           ],
           "isUnique": true,
           "where": "\"court_bookings\".\"status\" IN ('PENDING_APPROVAL', 'APPROVED', 'CONFIRMED')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "court_bookings_match_room_idx": {
-          "name": "court_bookings_match_room_idx",
-          "columns": [
-            {
-              "expression": "match_room_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -3063,6 +3042,37 @@
           "primaryKey": false,
           "notNull": true
         },
+        "category": {
+          "name": "category",
+          "type": "varchar(40)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'SYSTEM'"
+        },
+        "entity_type": {
+          "name": "entity_type",
+          "type": "varchar(40)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "entity_id": {
+          "name": "entity_id",
+          "type": "varchar(120)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "target_url": {
+          "name": "target_url",
+          "type": "varchar(512)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "dedupe_key": {
+          "name": "dedupe_key",
+          "type": "varchar(180)",
+          "primaryKey": false,
+          "notNull": false
+        },
         "title": {
           "name": "title",
           "type": "varchar(160)",
@@ -3119,6 +3129,69 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "notifications_user_created_idx": {
+          "name": "notifications_user_created_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "notifications_user_unread_idx": {
+          "name": "notifications_user_unread_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "read_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "notifications_dedupe_key_unique": {
+          "name": "notifications_dedupe_key_unique",
+          "columns": [
+            {
+              "expression": "dedupe_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
           "concurrently": false,
           "method": "btree",
           "with": {}

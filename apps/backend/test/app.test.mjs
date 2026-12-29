@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { createAdaptorServer } from "@hono/node-server"
 import { app } from "../dist/app.js";
+import { users } from "../dist/db/schema/users.js";
 import worker from "../dist/worker.js";
 import { signUpSchema } from "../dist/modules/auth/auth.schema.js";
 import { createAccount } from "../dist/modules/auth/auth.repository.js";
@@ -178,9 +179,10 @@ test("signup permits only player and venue owner roles, defaulting legacy client
 test("signup persists the validated venue owner role and an active account", async () => {
   let values;
   const db = {
-    insert: () => ({
+    transaction: (run) => run(db),
+    insert: (table) => ({
       values: (data) => {
-        values = data;
+        if (table === users) values = data;
         return { onConflictDoNothing: () => ({ returning: async () => [data] }) };
       },
     }),
