@@ -50,6 +50,13 @@
       "when": 1798527000000,
       "tag": "venue/0006_restore_match_room_team_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798528000000,
+      "tag": "player/0007_restore_match_room_columns",
+      "breakpoints": true
     }
   ]
 }

@@ -51,8 +51,8 @@ test("baseline migration creates the full schema including profile and match loc
   assert.match(completionSql, /ADD COLUMN IF NOT EXISTS "open_time" varchar\(5\) DEFAULT '00:00' NOT NULL/);
   assert.match(completionSql, /ADD COLUMN IF NOT EXISTS "close_time" varchar\(5\) DEFAULT '24:00' NOT NULL/);
   assert.match(completionSql, /IF NOT EXISTS \([\s\S]*users_username_unique/);
-  assert.equal(journal.entries.length, 7);
-  assert.deepEqual(journal.entries.map((entry) => entry.idx), [0, 1, 2, 3, 4, 5, 6]);
+  assert.equal(journal.entries.length, 8);
+  assert.deepEqual(journal.entries.map((entry) => entry.idx), [0, 1, 2, 3, 4, 5, 6, 7]);
   assert.equal(journal.entries[0].tag, "0000_baseline");
   assert.equal(journal.entries[1].tag, "player/0001_wallet_payment");
   assert.equal(journal.entries[2].tag, "venue/0002_venue_coordinates_and_match_formats");
@@ -60,9 +60,21 @@ test("baseline migration creates the full schema including profile and match loc
   assert.equal(journal.entries[4].tag, "system/0004_account_venue_completion");
   assert.equal(journal.entries[5].tag, "venue/0005_venue_images_and_match_room");
   assert.equal(journal.entries[6].tag, "venue/0006_restore_match_room_team_columns");
+  assert.equal(journal.entries[7].tag, "player/0007_restore_match_room_columns");
   const teamColumnsSql = readFileSync(`${migrations}venue/0006_restore_match_room_team_columns.sql`, "utf8");
   for (const column of ["team_name", "description", "play_type", "level"]) {
     assert.match(teamColumnsSql, new RegExp(`ADD COLUMN IF NOT EXISTS "${column}"`));
+  }
+  const roomColumnsSql = readFileSync(`${migrations}player/0007_restore_match_room_columns.sql`, "utf8");
+  for (const column of [
+    "host_user_id", "court_booking_id", "location_type", "sport_id", "location_name", "location_address",
+    "starts_at", "ends_at", "min_players", "max_players", "min_level", "max_level", "cutoff_at",
+    "deposit_amount", "court_price", "status",
+  ]) {
+    assert.match(roomColumnsSql, new RegExp(`ADD COLUMN IF NOT EXISTS "${column}"`));
+  }
+  for (const column of ["match_room_id", "user_id", "status", "hold_expires_at"]) {
+    assert.match(roomColumnsSql, new RegExp(`ADD COLUMN IF NOT EXISTS "${column}"`));
   }
   const snapshots = readdirSync(metadata).filter((name) => name.endsWith("_snapshot.json")).sort();
   assert.deepEqual(snapshots, ["0000_snapshot.json", "0001_snapshot.json", "0002_snapshot.json", "0003_snapshot.json", "0004_snapshot.json", "0005_snapshot.json"]);
