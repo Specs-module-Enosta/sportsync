@@ -29,6 +29,13 @@
       "when": 1798473764204,
       "tag": "0003_account_venue_completion",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798517807000,
+      "tag": "0004_venue_images",
+      "breakpoints": true
     }
   ]
 }

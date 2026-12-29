@@ -135,6 +135,13 @@ export const calendarDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
     return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
   }, "Invalid calendar date");
 
+export const ownerCourtsQuerySchema = z.strictObject({
+  from: calendarDateSchema.optional(),
+  to: calendarDateSchema.optional(),
+}).refine((value) => !value.from || !value.to || value.from <= value.to, {
+  message: "from must not be after to",
+});
+
 export const courtScheduleSchema = z.strictObject({
   enabled: z.boolean(),
   days: z.array(z.strictObject({

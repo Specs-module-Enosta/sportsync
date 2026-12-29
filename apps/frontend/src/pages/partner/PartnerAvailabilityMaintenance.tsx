@@ -159,16 +159,16 @@ function PartnerAvailabilityMaintenance() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const prepare = ensuredRef.current
-      ? Promise.resolve()
-      : ensureOwnerWeekSlots(controller.signal)
-          .then(() => {
-            ensuredRef.current = true;
-          })
-          .catch(() => undefined);
-
-    prepare
-      .then(() => getOwnerCourts(controller.signal))
+    const dates = view === "day"
+      ? [anchorDate, anchorDate]
+      : view === "week"
+        ? [getWeekDates(anchorDate)[0]!, getWeekDates(anchorDate)[6]!]
+        : (() => {
+            const cells = getMonthGridDates(anchorDate);
+            return [cells[0]!.dateStr, cells[cells.length - 1]!.dateStr];
+          })();
+    const range = { from: dates[0], to: dates[1] };
+    getOwnerCourts(controller.signal, range)
       .then((list) => {
         if (controller.signal.aborted) return;
         setCourts(list);
@@ -181,8 +181,19 @@ function PartnerAvailabilityMaintenance() {
       .finally(() => {
         if (!controller.signal.aborted) setLoadedKey(reloadKey);
       });
+    if (!ensuredRef.current) {
+      void ensureOwnerWeekSlots(controller.signal)
+        .then(() => {
+          ensuredRef.current = true;
+          return getOwnerCourts(controller.signal, range);
+        })
+        .then((list) => {
+          if (!controller.signal.aborted) setCourts(list);
+        })
+        .catch(() => undefined);
+    }
     return () => controller.abort();
-  }, [reloadKey]);
+  }, [reloadKey, anchorDate, view]);
 
   // Distinct venues & sports owned by this partner
   const venues = Array.from(

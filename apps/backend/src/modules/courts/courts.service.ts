@@ -146,6 +146,7 @@ export async function createVenue(
   db: Db,
   ownerUserId: string,
   input: CreateVenueInput,
+  image?: { imageUrl: string; imagePublicId: string },
 ) {
   const coordinates = input.latitude !== undefined && input.longitude !== undefined
     ? { latitude: input.latitude, longitude: input.longitude }
@@ -166,6 +167,7 @@ export async function createVenue(
       city: input.city,
       openTime: input.openTime,
       closeTime: input.closeTime,
+      ...image,
       ...(coordinates ?? {}),
     });
     if (!venue) throw new HTTPException(500, { message: "Không thể đăng ký cụm sân." });
@@ -183,11 +185,17 @@ export async function updateVenue(
   db: Db,
   ownerUserId: string,
   venueId: string,
-  input: UpdateVenueInput,
+  input: UpdateVenueInput | { imageUrl: string; imagePublicId: string },
 ) {
   const venue = await findOwnedVenue(db, venueId, ownerUserId);
   if (!venue) {
     throw new HTTPException(404, { message: "Venue not found" });
+  }
+  const previousImagePublicId = "imageUrl" in input ? venue.imagePublicId : null;
+  if ("imageUrl" in input) {
+    const updated = await updateVenueById(db, venueId, ownerUserId, input);
+    if (!updated) throw new HTTPException(404, { message: "Venue not found" });
+    return { ...updated, previousImagePublicId };
   }
   if ((input.closeTime ?? venue.closeTime) <= (input.openTime ?? venue.openTime)) {
     throw new HTTPException(400, { message: "Giờ đóng cửa phải sau giờ mở cửa." });
@@ -245,7 +253,14 @@ export async function updateVenueStatus(
   return updateVenueStatusById(db, venueId, ownerUserId, input.status);
 }
 
-export const listOwnerCourts = (db: Db, ownerUserId: string) => findOwnerCourts(db, ownerUserId);
+export const listOwnerCourts = (
+  db: Db,
+  ownerUserId: string,
+  range?: { from?: string; to?: string },
+) => findOwnerCourts(db, ownerUserId, range ? {
+  ...(range.from ? { from: new Date(`${range.from}T00:00:00+07:00`) } : {}),
+  ...(range.to ? { toExclusive: new Date(new Date(`${range.to}T00:00:00+07:00`).getTime() + 86_400_000) } : {}),
+} : undefined);
 
 export async function getCourtSchedule(db: Db, ownerUserId: string, courtId: string) {
   if (!(await findOwnedCourt(db, courtId, ownerUserId))) {
@@ -344,7 +359,8 @@ export async function deleteCourt(db: Db, ownerUserId: string, courtId: string) 
 }
 
 export async function deleteVenue(db: Db, ownerUserId: string, venueId: string) {
-  if (!(await findOwnedVenue(db, venueId, ownerUserId))) {
+  const venue = await findOwnedVenue(db, venueId, ownerUserId);
+  if (!venue) {
     throw new HTTPException(404, { message: "Venue not found" });
   }
   if (await hasAnyBookingForVenue(db, venueId)) {
@@ -373,7 +389,7 @@ export async function deleteVenue(db: Db, ownerUserId: string, venueId: string) 
     }
     const deleted = await deleteVenueCascade(tx, venueId, ownerUserId);
     if (!deleted) throw new HTTPException(404, { message: "Venue not found" });
-    return deleted;
+    return { ...deleted, imagePublicId: venue.imagePublicId };
   });
 }
 

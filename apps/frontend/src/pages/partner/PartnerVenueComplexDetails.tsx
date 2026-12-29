@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AppHeader } from "@/ui/components/AppHeader";
 import { Button } from "@/ui/components/Button";
@@ -13,6 +13,7 @@ import {
   getOwnerVenues,
   resolveVenueLocation,
   updateVenue,
+  uploadVenueImage,
   type ActiveSport,
   type OwnerVenue,
 } from "@/lib/courts-api";
@@ -55,6 +56,9 @@ function PartnerVenueInfo() {
   const [latitude, setLatitude] = useState<number | null>(null);
   const [longitude, setLongitude] = useState<number | null>(null);
   const [status, setStatus] = useState("PENDING_REVIEW");
+  const [venueImage, setVenueImage] = useState<File | null>(null);
+  const imagePreview = useMemo(() => venueImage ? URL.createObjectURL(venueImage) : null, [venueImage]);
+  useEffect(() => () => { if (imagePreview) URL.revokeObjectURL(imagePreview); }, [imagePreview]);
 
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -91,6 +95,7 @@ function PartnerVenueInfo() {
     setLatitude(venue.latitude ?? null);
     setLongitude(venue.longitude ?? null);
     setStatus(venue.status);
+    setVenueImage(null);
   }
 
   function changeLocationQuery(query: string) {
@@ -229,7 +234,7 @@ function PartnerVenueInfo() {
           return { sportId: sid, count: sportCourtCounts[sid]!,
             matchFormats: SPORT_META[sport.code]?.defaultFormats };
         });
-        const created = await createVenue({ ...fields, courts });
+        const created = await createVenue({ ...fields, courts }, venueImage ?? undefined);
         const createdCourtCount = courts.reduce((sum, court) => sum + court.count, 0);
         showToast(
           createdCourtCount > 0
@@ -241,7 +246,8 @@ function PartnerVenueInfo() {
         });
         return;
       } else {
-        const updated = await updateVenue(selectedId, fields);
+        let updated = await updateVenue(selectedId, fields);
+        if (venueImage) updated = await uploadVenueImage(selectedId, venueImage);
         setSelectedId(updated.id);
         setNotice(
           `Đã cập nhật cụm sân "${updated.name}".`,
@@ -341,6 +347,26 @@ function PartnerVenueInfo() {
               <h2 className="text-heading-3 font-heading-3 text-default-font">
                 {creating ? "Đăng ký cụm sân mới" : "Chỉnh sửa thông tin cụm sân"}
               </h2>
+              <label className="flex w-full flex-col gap-2 text-body-bold text-default-font">
+                <span>Venue cover image (JPEG, PNG, WebP; max 5 MB)</span>
+                <input type="file" accept="image/jpeg,image/png,image/webp"
+                  className="w-full cursor-pointer rounded-lg border border-neutral-300 bg-white text-sm text-neutral-600 file:mr-4 file:cursor-pointer file:rounded-l-lg file:border-0 file:border-r file:border-neutral-300 file:bg-brand-50 file:px-4 file:py-3 file:text-sm file:font-semibold file:text-brand-700 hover:file:bg-brand-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
+                  onChange={(event) => {
+                  const next = event.target.files?.[0] ?? null;
+                  if (next && next.size > 5 * 1024 * 1024) {
+                    setError("Image must be 5 MB or smaller.");
+                    event.target.value = "";
+                    setVenueImage(null);
+                    return;
+                  }
+                  setError("");
+                  setVenueImage(next);
+                }} />
+              </label>
+              {(imagePreview || (!venueImage && !creating && venues.find((item) => item.id === selectedId)?.imageUrl)) && (
+                <img src={imagePreview ?? venues.find((item) => item.id === selectedId)?.imageUrl ?? ""}
+                  alt="Venue image preview" className="h-48 w-full max-w-md rounded-lg object-cover" />
+              )}
               <fieldset className="grid w-full grid-cols-2 gap-4 mobile:grid-cols-1">
                 <legend className="mb-2 font-semibold">Giờ hoạt động của cụm sân (giờ Việt Nam)</legend>
                 <label className="flex flex-col gap-2">Giờ mở cửa

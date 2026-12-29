@@ -9,6 +9,7 @@ import {
   getOwnerCourts,
   getOwnerProfile,
   getOwnerVenues,
+  todayVietnamDate,
   updateOwnerProfile,
   type OwnerCourt,
   type OwnerProfile,
@@ -46,7 +47,7 @@ function PartnerOwnerProfileContent() {
     Promise.all([
       getOwnerProfile(controller.signal),
       getOwnerVenues(controller.signal),
-      getOwnerCourts(controller.signal),
+      getOwnerCourts(controller.signal, { from: todayVietnamDate(), to: todayVietnamDate() }),
     ])
       .then(([ownerData, venueList, courtList]) => {
         setProfile(ownerData);

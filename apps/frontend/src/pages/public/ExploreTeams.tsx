@@ -4,6 +4,7 @@ import { AppHeader } from "@/ui/components/AppHeader";
 import { Badge } from "@/ui/components/Badge";
 import { VenueCard } from "@/ui/components/VenueCard";
 import { formatVnd } from "@/lib/courts-api";
+import { sportBannerImage } from "@/lib/guest-format";
 import { formatVietnamDateTime, getOpenMatches, type OpenMatch } from "@/lib/matches-api";
 import {
   getPublicVenues,
@@ -187,30 +188,38 @@ export default function ExploreTeams() {
 
   const urgentMatches = matches.slice(0, 3);
   const formattedToday = today.split("-").reverse().join("/");
+  const bannerSport = SPORT_CARDS.find((item) => item.code === selectedSport) ?? SPORT_CARDS[0];
 
   return (
     <div className="flex min-h-full w-full flex-col items-start bg-[#f7f9fc] font-['Be_Vietnam_Pro']">
       <AppHeader mode="player" />
       <main className="mx-auto flex w-full max-w-[1280px] flex-col items-start gap-14 px-10 py-9 mobile:gap-9 mobile:px-4 mobile:py-5">
         <section className="relative flex min-h-[400px] w-full flex-col items-start justify-center overflow-hidden rounded-[32px] bg-[#0b1120] px-14 py-12 mobile:min-h-[360px] mobile:px-6 mobile:py-8">
+          <img
+            key={bannerSport.code}
+            src={bannerSport.image}
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none absolute right-0 top-0 h-full w-[38%] rounded-r-[32px] object-cover mobile:relative mobile:order-last mobile:mt-6 mobile:h-[150px] mobile:w-full mobile:rounded-2xl"
+          />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -right-12 -top-20 h-[430px] w-[430px] rounded-full border border-solid border-[#19c5d94d] mobile:hidden"
+            className="pointer-events-none absolute -right-12 -top-20 z-[1] h-[430px] w-[430px] rounded-full border border-solid border-[#19c5d94d] mobile:hidden"
           />
-          <span className="rounded-full border border-white/15 bg-white/5 px-4 py-2 text-[14px] font-[600] leading-[20px] text-[#74e6f4]">
+          <span className="relative z-10 rounded-full border border-white/15 bg-white/5 px-4 py-2 text-[14px] font-[600] leading-[20px] text-[#74e6f4]">
             Cộng đồng thể thao Đà Nẵng · Kết nối trực tiếp
           </span>
-          <h1 className="mt-7 max-w-[760px] text-[58px] font-[800] leading-[60.32px] tracking-tight text-white mobile:text-[36px] mobile:leading-[41px]">
+          <h1 className="relative z-10 mt-7 w-[65%] max-w-[760px] text-[58px] font-[800] leading-[60.32px] tracking-tight text-white mobile:w-full mobile:text-[36px] mobile:leading-[41px]">
             Thêm một trận hay. Thêm vài người bạn mới.
           </h1>
-          <p className="mt-6 max-w-[720px] text-[18px] font-[400] leading-[28px] text-[#d2d9e5] mobile:text-[16px]">
+          <p className="relative z-10 mt-6 w-[65%] max-w-[720px] text-[18px] font-[400] leading-[28px] text-[#d2d9e5] mobile:w-full mobile:text-[16px]">
             Tìm đội cầu lông, Pickleball và bóng đá quanh thành phố. Chỉ hiển thị đội đang mở
             và sân đối tác đã được xác minh.
           </p>
 
           <form
             onSubmit={handleSearchSubmit}
-            className="mt-8 flex w-full max-w-[850px] items-center gap-3 mobile:flex-col mobile:items-stretch"
+            className="relative z-10 mt-8 flex w-[65%] max-w-[850px] items-center gap-3 mobile:w-full mobile:flex-col mobile:items-stretch"
             aria-label="Tìm kiếm sân hoặc đội tại Đà Nẵng"
           >
             <div className="flex h-[60px] min-w-0 flex-1 items-center gap-3 rounded-2xl bg-white px-5">
@@ -239,7 +248,7 @@ export default function ExploreTeams() {
           </form>
 
           <div
-            className="mt-5 flex flex-wrap items-center gap-3"
+            className="relative z-10 mt-5 flex w-[65%] flex-wrap items-center gap-3 mobile:w-full"
             data-layer-name="Quick Entry Actions"
           >
             <Link
@@ -770,6 +779,7 @@ export default function ExploreTeams() {
                 <li key={venue.id} className="flex flex-col">
                   <VenueCard
                     className="h-full cursor-default hover:shadow-sm [&>div:first-child]:bg-neutral-100"
+                    image={venue.imageUrl ?? undefined}
                     name={venue.name}
                     location={`${venue.address}, ${venue.areaName}, ${venue.city}`}
                     reviews={`${venue.courtCount} sân`}
@@ -791,21 +801,24 @@ export default function ExploreTeams() {
           )}
         </section>
 
-        <section className="flex w-full items-center justify-between rounded-[28px] bg-[#0b1120] px-8 py-8 text-white mobile:flex-col mobile:items-start mobile:gap-4">
-          <div className="flex flex-col items-start">
-            <h2 className="text-[24px] font-[700] leading-[32px] text-white">
-              Một cộng đồng tốt bắt đầu từ một buổi chơi vui.
-            </h2>
-            <p className="mt-2 text-[14px] font-[400] leading-[20px] text-[#d2d9e5]">
-              Hẹn sân, chia sẻ chi phí rõ ràng và gặp thêm người cùng đam mê tại Đà Nẵng.
-            </p>
+        <section className="flex w-full flex-col gap-6 rounded-[28px] bg-[#0b1120] px-8 py-8 text-white mobile:px-5 mobile:py-6">
+          <div className="flex w-full items-center justify-between gap-6 mobile:flex-col mobile:items-start">
+            <div className="flex min-w-0 flex-1 flex-col items-start">
+              <h2 className="text-[24px] font-[700] leading-[32px] text-white">
+                Một cộng đồng tốt bắt đầu từ một buổi chơi vui.
+              </h2>
+              <p className="mt-2 text-[14px] font-[400] leading-[20px] text-[#d2d9e5]">
+                Hẹn sân, chia sẻ chi phí rõ ràng và gặp thêm người cùng đam mê tại Đà Nẵng.
+              </p>
+            </div>
+            <Link
+              to="/tao-doi-1-thong-tin-doi"
+              className="shrink-0 rounded-xl bg-[#2888f0] px-5 py-3 text-[14px] font-[700] leading-[20px] text-white transition hover:bg-[#175bd8] focus-visible:outline-2 focus-visible:outline-white"
+            >
+              Tạo đội của bạn
+            </Link>
           </div>
-          <Link
-            to="/tao-doi-1-thong-tin-doi"
-            className="shrink-0 rounded-xl bg-[#2888f0] px-5 py-3 text-[14px] font-[700] leading-[20px] text-white transition hover:bg-[#175bd8] focus-visible:outline-2 focus-visible:outline-white"
-          >
-            Tạo đội của bạn
-          </Link>
+          <img key={bannerSport.code} src={sportBannerImage(bannerSport.code)} alt="" aria-hidden="true" className="h-[180px] w-full rounded-2xl object-cover mobile:h-[150px]" />
         </section>
       </main>
     </div>
