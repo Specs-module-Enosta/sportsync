@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   check,
+  integer,
   numeric,
   pgTable,
   smallint,
@@ -17,7 +18,9 @@ export const users = pgTable(
   "users",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    email: varchar("email", { length: 255 }).notNull().unique(),
+    email: varchar("email", { length: 255 }).unique(),
+    username: varchar("username", { length: 30 }).unique(),
+    authVersion: integer("auth_version").notNull().default(0),
     passwordHash: varchar("password_hash", { length: 255 }).notNull(),
     phone: varchar("phone", { length: 20 }).unique(),
     displayName: varchar("display_name", { length: 80 }).notNull().default(""),

@@ -42,15 +42,24 @@ test("baseline migration creates the full schema including profile and match loc
   assert.match(formatSql, /ALTER TABLE "courts" ADD COLUMN "match_formats"/);
   assert.match(formatSql, /ALTER TABLE "venues" ADD COLUMN "latitude" double precision/);
   assert.match(formatSql, /ALTER TABLE "venues" ADD COLUMN "longitude" double precision/);
-  assert.equal(journal.entries.length, 3);
-  assert.deepEqual(journal.entries.map((entry) => entry.idx), [0, 1, 2]);
+  const completionSql = readFileSync(`${migrations}0003_account_venue_completion.sql`, "utf8");
+  assert.match(completionSql, /ALTER COLUMN "email" DROP NOT NULL/);
+  assert.match(completionSql, /ADD COLUMN "username"/);
+  assert.match(completionSql, /ADD COLUMN "auth_version" integer DEFAULT 0 NOT NULL/);
+  assert.match(completionSql, /ADD COLUMN "open_time" varchar\(5\) DEFAULT '00:00' NOT NULL/);
+  assert.match(completionSql, /ADD COLUMN "close_time" varchar\(5\) DEFAULT '24:00' NOT NULL/);
+  assert.equal(journal.entries.length, 4);
+  assert.deepEqual(journal.entries.map((entry) => entry.idx), [0, 1, 2, 3]);
   assert.equal(journal.entries[0].tag, "0000_baseline");
   assert.equal(journal.entries[1].tag, "0001_wallet_payment");
   assert.equal(journal.entries[2].tag, "0002_venue_coordinates_and_match_formats");
+  assert.equal(journal.entries[3].tag, "0003_account_venue_completion");
   const snapshots = readdirSync(metadata).filter((name) => name.endsWith("_snapshot.json")).sort();
-  assert.deepEqual(snapshots, ["0000_snapshot.json", "0001_snapshot.json", "0002_snapshot.json"]);
+  assert.deepEqual(snapshots, ["0000_snapshot.json", "0001_snapshot.json", "0002_snapshot.json", "0003_snapshot.json"]);
 
   const userColumns = getTableColumns(users);
+  assert.equal(userColumns.email.notNull, false);
+  assert.equal(userColumns.username.isUnique, true);
   for (const [property, name, type, defaultValue] of [
     ["displayName", "display_name", "string", ""],
     ["bio", "bio", "string", ""],

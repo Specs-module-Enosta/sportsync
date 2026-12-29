@@ -2,7 +2,7 @@ const API_BASE = (import.meta.env.VITE_API_URL || "/api").replace(/\/$/, "");
 
 export interface AdminPlayer {
   id: string;
-  email: string;
+  email: string | null;
   displayName: string;
   phone: string | null;
   role: string;
@@ -243,7 +243,7 @@ export interface AdminVenueRecord {
   suspensionReason: string | null;
   reviewedAt: string | null;
   reviewNote: string | null;
-  ownerEmail: string;
+  ownerEmail: string | null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -278,17 +278,6 @@ function PartnerCourtsPricing() {
   return (
     <div className="flex h-full min-h-screen w-full flex-col items-start bg-[#f2f7fd]">
       <AppHeader mode="partner" />
-      <div className="flex w-full items-center justify-end gap-3 bg-white px-8 py-3 mobile:flex-wrap mobile:justify-start mobile:px-4">
-        <Button variant="secondary" onClick={() => navigate("/doi-tac/thong-tin-cum-san")}>
-          Thông tin cụm sân
-        </Button>
-        <Button variant="secondary" onClick={() => navigate("/doi-tac/them-san")}>
-          + Thêm sân con
-        </Button>
-        <Button onClick={() => navigate("/doi-tac/lich-trong-bao-tri")}>
-          Lịch trống &amp; bảo trì
-        </Button>
-      </div>
 
       <main className="mx-auto flex w-full max-w-[1280px] flex-col items-start gap-5 px-8 py-7 mobile:px-4 mobile:py-5">
         <div className="flex w-full flex-wrap items-center justify-between gap-3">
@@ -299,9 +288,6 @@ function PartnerCourtsPricing() {
           </div>
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => navigate("/doi-tac/them-san")}>+ Thêm sân con</Button>
-            <Button variant="secondary" onClick={() => setReloadKey((k) => k + 1)}>
-              Làm mới
-            </Button>
           </div>
         </div>
 

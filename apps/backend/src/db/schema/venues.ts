@@ -14,6 +14,8 @@ export const venues = pgTable("venues", {
   latitude: doublePrecision("latitude"),
   longitude: doublePrecision("longitude"),
   status: varchar("status", { length: 20 }).notNull(),
+  openTime: varchar("open_time", { length: 5 }).notNull().default("00:00"),
+  closeTime: varchar("close_time", { length: 5 }).notNull().default("24:00"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   suspendedAt: timestamp("suspended_at", { withTimezone: true }),
   suspendedByUserId: uuid("suspended_by_user_id").references(() => users.id),

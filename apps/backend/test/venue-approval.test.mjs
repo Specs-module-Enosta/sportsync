@@ -12,9 +12,9 @@ import { updateVenueById } from "../dist/modules/courts/courts.repository.js";
 import { availableSlots, createRoom } from "../dist/modules/matches/matches.repository.js";
 
 const uuid = "11111111-1111-4111-8111-111111111111";
-const input = { name: "Court House", address: "1 Main St", areaName: "Center", city: "Da Nang" };
+const input = { name: "Court House", address: "1 Main St", areaName: "Center", city: "Da Nang", openTime: "00:00", closeTime: "24:00" };
 
-test("venue creation requires only identity fields; owner cannot submit a status", () => {
+test("venue creation requires identity and opening hours; owner cannot submit a status", () => {
   assert.deepEqual(createVenueSchema.parse(input), input);
   for (const body of [{ ...input, status: "ACTIVE" }, { ...input, address: " " }, {}]) {
     assert.equal(createVenueSchema.safeParse(body).success, false);
@@ -48,43 +48,44 @@ test("admin decision validates status and a nonblank rejection reason", () => {
   assert.equal(venueDecisionSchema.safeParse({ decision: "APPROVED" }).success, true);
 });
 
-test("owner registration stores authenticated owner and pending status, not client status", async () => {
+test("owner registration automatically approves a valid venue with authenticated owner", async () => {
   let saved;
   const db = { insert: () => ({ values: (value) => {
     saved = value;
     return { returning: async () => [{ id: uuid, ...value }] };
   } }) };
+  db.transaction = (run) => run(db);
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => Response.json([{ lat: "16.05", lon: "108.2" }]);
   try {
     const result = await createVenue(db, uuid, input);
     assert.equal(saved.ownerUserId, uuid);
-    assert.equal(saved.status, "PENDING_REVIEW");
+    assert.equal(saved.status, "ACTIVE");
     assert.equal(saved.latitude, 16.05);
     assert.equal(saved.longitude, 108.2);
-    assert.equal(result.status, "PENDING_REVIEW");
+    assert.equal(result.status, "ACTIVE");
+    assert.equal(result.openTime, "00:00");
+    assert.equal(result.closeTime, "24:00");
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test("editing an approved or rejected venue atomically returns it to review without touching bookings", async () => {
+test("editing a venue keeps its status and suspension unchanged without touching bookings", async () => {
   let values;
   let where;
   const db = { update: () => ({ set: (value) => {
     values = value;
     return { where: (condition) => {
       where = condition;
-      return { returning: async () => [{ id: uuid, status: "PENDING_REVIEW" }] };
+      return { returning: async () => [{ id: uuid, status: "ACTIVE" }] };
     } };
   } }) };
   await updateVenueById(db, uuid, uuid, { name: "New name" });
   const dialect = new PgDialect();
-  const statusSql = dialect.sqlToQuery(values.status).sql;
   const whereSql = dialect.sqlToQuery(where).sql;
-  assert.match(statusSql, /CASE WHEN .*status.* IN \('ACTIVE', 'INACTIVE', 'CLOSED'\) AND .*suspended_at.* IS NULL THEN 'PENDING_REVIEW' ELSE .*status.* END/);
   assert.match(whereSql, /owner_user_id/);
-  assert.deepEqual(Object.keys(values).sort(), ["name", "status"]);
+  assert.deepEqual(values, { name: "New name" });
 });
 
 test("admin decision is conditional on PENDING_REVIEW and maps outcomes", async () => {

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AppHeader } from "@/ui/components/AppHeader";
 import { Button } from "@/ui/components/Button";
-import { formatVnd } from "@/lib/courts-api";
+import { formatVnd, getOwnerVenues } from "@/lib/courts-api";
 import {
   bookingPaymentMethodLabel,
   bookingPaymentStatusLabel,
@@ -28,6 +28,7 @@ function formatBookingTime(booking: Booking): string {
 function PartnerBookingManagement() {
   const navigate = useNavigate();
   const [bookings, setBookings] = useState<Booking[]>([]);
+  const [hasVenues, setHasVenues] = useState(false);
   const [filter, setFilter] = useState<FilterStatus>("ALL");
   const [search, setSearch] = useState("");
   const [date, setDate] = useState("");
@@ -40,6 +41,9 @@ function PartnerBookingManagement() {
 
   useEffect(() => {
     const controller = new AbortController();
+    getOwnerVenues(controller.signal).then((venues) => {
+      if (!controller.signal.aborted) setHasVenues(venues.length > 0);
+    }).catch(() => { /* Keep venue tools hidden when venue access cannot be confirmed. */ });
     getBookings(controller.signal, date || undefined)
       .then((list) => {
         setBookings(list);
@@ -116,23 +120,14 @@ function PartnerBookingManagement() {
 
   return (
     <div className="flex h-full min-h-screen w-full flex-col items-start bg-[#f2f7fd]">
-      <AppHeader mode="partner" />
-      <div className="flex w-full items-center justify-end gap-3 bg-white px-8 py-3 mobile:flex-wrap mobile:justify-start mobile:px-4">
-        <Button variant="secondary" onClick={() => navigate("/doi-tac/tong-quan")}>
-          Về tổng quan sân
-        </Button>
-        <Button variant="secondary" onClick={() => navigate("/doi-tac/san-bang-gia")}>
-          Sân &amp; bảng giá
-        </Button>
-        <Button onClick={() => navigate("/doi-tac/dat-san-ho-khach")}>+ Đặt sân hộ khách</Button>
-      </div>
+      <AppHeader mode="partner" hasVenues={hasVenues} />
 
       <main className="mx-auto flex w-full max-w-[1280px] flex-col items-start gap-5 px-8 py-7 mobile:px-4 mobile:py-5">
         <div className="flex w-full flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-heading-2 font-heading-2 text-default-font">Quản lý lượt đặt</h1>
             <p className="text-body font-body text-neutral-600">
-              Theo dõi lượt đặt đội chờ duyệt, đặt trực tiếp chưa thu tiền và lượt đặt hộ khách.
+              Theo dõi lượt đặt đội chờ duyệt và đặt trực tiếp chưa thu tiền.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

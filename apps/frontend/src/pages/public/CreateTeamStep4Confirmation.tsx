@@ -122,6 +122,7 @@ function CreateTeamStep4Confirm() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy || created) return;
     if (!location || !finance || finance.depositsExceedCourtPrice) {
       setInvalid("Thông tin quỹ chung chưa hợp lệ. Hãy quay lại bước 2 hoặc bước 3 để kiểm tra.");
       return;

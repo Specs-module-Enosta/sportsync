@@ -3,7 +3,7 @@ import { requireAuth } from "../../middlewares/auth.js";
 import { requireTrustedOrigin } from "../../middlewares/trusted-origin.js";
 import type { AppEnv } from "../../types.js";
 import {
-  cancelMatch, cancelOwnerBooking, collectBookingPayment, createGuestBooking, createMatch, decideBooking,
+  cancelMatch, cancelOwnerBooking, collectBookingPayment, createMatch, decideBooking,
   getBooking, getMatch, getRefunds, issuePaymentLink, issueSettlement, joinMatch, listBookings, listMatches,
   listSlots, listSportConfigs, payMatchWithWallet, receiveWebhook, updateSportConfig, withdrawMatch,
 } from "./matches.controller.js";
@@ -24,7 +24,6 @@ matchesRoutes.get("/:id/refunds", getRefunds);
 export const bookingDecisionRoutes = new Hono<AppEnv>();
 bookingDecisionRoutes.use("*", requireAuth, requireTrustedOrigin);
 bookingDecisionRoutes.get("/", listBookings);
-bookingDecisionRoutes.post("/guest", createGuestBooking);
 bookingDecisionRoutes.get("/:id", getBooking);
 bookingDecisionRoutes.post("/:id/decision", decideBooking);
 bookingDecisionRoutes.post("/:id/payment", collectBookingPayment);
