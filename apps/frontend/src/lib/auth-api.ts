@@ -62,17 +62,11 @@ function checkedUser(value: unknown): AuthUser {
   return value as AuthUser;
 }
 
-<<<<<<< HEAD
-export async function signIn(email: string, password: string): Promise<AuthUser> {
-  const response = await authRequest<{ user: unknown }>("signIn", "POST", { email, password });
+export async function signIn(identifier: string, password: string): Promise<AuthUser> {
+  const response = await authRequest<{ user: unknown }>("signIn", "POST", { identifier, password });
   const user = checkedUser(response.user);
   cacheUserRole(user);
   return user;
-=======
-export async function signIn(identifier: string, password: string): Promise<AuthUser> {
-  const response = await authRequest<{ user: unknown }>("signIn", "POST", { identifier, password });
-  return checkedUser(response.user);
->>>>>>> b184dca0cee2eac2479dab2a99e29b57913d3221
 }
 
 export async function signUp(

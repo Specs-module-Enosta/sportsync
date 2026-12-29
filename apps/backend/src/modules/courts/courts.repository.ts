@@ -18,6 +18,7 @@ export const venueFields = {
   id: venues.id, name: venues.name, address: venues.address,
   areaName: venues.areaName, city: venues.city,
   latitude: venues.latitude, longitude: venues.longitude,
+  imageUrl: venues.imageUrl,
   status: venues.status, createdAt: venues.createdAt,
   openTime: venues.openTime, closeTime: venues.closeTime,
 };
@@ -76,10 +77,12 @@ export async function insertVenue(db: Db | Tx, ownerUserId: string, input: {
   name: string; address: string; areaName: string; city: string;
   latitude?: number; longitude?: number;
   openTime: string; closeTime: string;
+  imageUrl?: string; imagePublicId?: string;
 }) {
   const [venue] = await db.insert(venues).values({
     name: input.name, address: input.address, areaName: input.areaName, city: input.city,
     latitude: input.latitude ?? null, longitude: input.longitude ?? null,
+    imageUrl: input.imageUrl ?? null, imagePublicId: input.imagePublicId ?? null,
     openTime: input.openTime, closeTime: input.closeTime,
     ownerUserId, status: "ACTIVE", reviewedAt: new Date(), reviewNote: "Tự động duyệt khi đăng ký",
   }).returning(venueFields);
@@ -300,6 +303,7 @@ export async function findOwnedVenue(db: Db | Tx, venueId: string, ownerUserId: 
     id: venues.id, name: venues.name, address: venues.address,
     areaName: venues.areaName, city: venues.city,
     latitude: venues.latitude, longitude: venues.longitude,
+    imageUrl: venues.imageUrl, imagePublicId: venues.imagePublicId,
     status: venues.status, suspendedAt: venues.suspendedAt,
     createdAt: venues.createdAt,
     openTime: venues.openTime, closeTime: venues.closeTime,

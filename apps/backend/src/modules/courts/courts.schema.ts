@@ -7,8 +7,6 @@ const matchFormatsSchema = z.array(z.enum(["1v1", "2v2", "5v5", "7v7", "11v11"])
 
 const latitudeSchema = z.number().finite().min(-90).max(90);
 const longitudeSchema = z.number().finite().min(-180).max(180);
-<<<<<<< HEAD
-=======
 const openTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const closeTimeSchema = z.string().regex(/^(([01]\d|2[0-3]):[0-5]\d|24:00)$/);
 
@@ -17,7 +15,6 @@ export const resolveVenueLocationSchema = z.union([
   z.strictObject({ latitude: latitudeSchema, longitude: longitudeSchema }),
 ]);
 
->>>>>>> b184dca0cee2eac2479dab2a99e29b57913d3221
 export const createVenueSchema = z.strictObject({
   name: z.string().trim().min(1).max(120),
   address: z.string().trim().min(1).max(500),

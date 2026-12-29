@@ -151,6 +151,7 @@ export default function PartnerVenues() {
               <li key={venue.id}>
                 <VenueCard
                   className="h-full cursor-default hover:shadow-sm [&>div:first-child]:bg-neutral-100"
+                  image={venue.imageUrl ?? undefined}
                   name={venue.name}
                   location={`${venue.address}, ${venue.areaName}, ${venue.city}`}
                   reviews={`${venue.courtCount} sân`}

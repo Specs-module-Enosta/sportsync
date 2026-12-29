@@ -779,6 +779,7 @@ export default function ExploreTeams() {
                 <li key={venue.id} className="flex flex-col">
                   <VenueCard
                     className="h-full cursor-default hover:shadow-sm [&>div:first-child]:bg-neutral-100"
+                    image={venue.imageUrl ?? undefined}
                     name={venue.name}
                     location={`${venue.address}, ${venue.areaName}, ${venue.city}`}
                     reviews={`${venue.courtCount} sân`}
