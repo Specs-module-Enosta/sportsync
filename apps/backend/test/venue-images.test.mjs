@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { HTTPException } from "hono/http-exception";
-import { deleteVenueImage, uploadVenueImage } from "../dist/modules/courts/cloudinary.service.js";
+import { deleteVenueImage, uploadVenueImage } from "../dist/modules/venue/courts/cloudinary.service.js";
 
 const cloudinaryUrl = "cloudinary://test-key:test-secret@demo-cloud";
 

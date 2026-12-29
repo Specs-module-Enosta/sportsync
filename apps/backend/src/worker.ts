@@ -1,7 +1,7 @@
 import { app } from "./app.js";
-import { generateScheduledCourtSlots } from "./modules/courts/courts.service.js";
-import { closeDue } from "./modules/matches/matches.service.js";
-import { dispatchPendingNotifications } from "./modules/notifications/fcm.service.js";
+import { generateScheduledCourtSlots } from "./modules/venue/courts/courts.service.js";
+import { closeDue } from "./modules/player/matches/matches.service.js";
+import { dispatchPendingNotifications } from "./modules/system/notifications/fcm.service.js";
 import type { AppEnv } from "./types.js";
 
 export const DAILY_SLOT_GENERATION_CRON = "10 17 * * *"; // 00:10 Asia/Ho_Chi_Minh

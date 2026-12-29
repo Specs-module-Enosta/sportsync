@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createNotification, createNotifications, localizeNotificationContent } from "../dist/modules/notifications/notifications.service.js";
+import { createNotification, createNotifications, localizeNotificationContent } from "../dist/modules/system/notifications/notifications.service.js";
 
 function recordingTransaction(result = [{ id: "notification-id" }]) {
   const recorded = { insertCalls: 0, values: undefined, conflict: undefined };

@@ -18,14 +18,14 @@ async function isMigrationAlreadyAppliedInSchema(client, tag) {
     const res = await client.query(`SELECT to_regclass('public.venues') AS tbl`);
     return Boolean(res.rows[0]?.tbl);
   }
-  if (tag === "0001_wallet_payment") {
+  if (tag === "player/0001_wallet_payment") {
     const [hasMethod, hasMatchPaymentId] = await Promise.all([
       hasColumn(client, "match_payments", "method"),
       hasColumn(client, "wallet_transactions", "match_payment_id"),
     ]);
     return hasMethod && hasMatchPaymentId;
   }
-  if (tag === "0002_venue_coordinates_and_match_formats") {
+  if (tag === "venue/0002_venue_coordinates_and_match_formats") {
     const [hasFormats, hasLat, hasLng] = await Promise.all([
       hasColumn(client, "courts", "match_formats"),
       hasColumn(client, "venues", "latitude"),

@@ -5,8 +5,8 @@ import worker from "../dist/worker.js";
 import {
   playerCheckinSchema, playerSkillLevelSchema, playerSosCreateSchema, playerSportCodeSchema,
   playerTeamsQuerySchema,
-} from "../dist/modules/player/player.schema.js";
-import * as service from "../dist/modules/player/player.service.js";
+} from "../dist/modules/player/player/player.schema.js";
+import * as service from "../dist/modules/player/player/player.service.js";
 
 const uuid = "11111111-1111-4111-8111-111111111111";
 const secret = "s".repeat(32);

@@ -16,10 +16,10 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=.env src/db/sync-baseline-migrations.mjs && drizzle-kit migrate",
     "db:seed": "npm run db:seed:accounts && npm run db:seed:sports && npm run db:seed:settings && npm run db:seed:venues",
-    "db:seed:accounts": "tsx --env-file-if-exists=.env src/db/seeds/accounts.ts",
-    "db:seed:sports": "tsx --env-file-if-exists=.env src/db/seeds/sports.ts",
-    "db:seed:settings": "tsx --env-file-if-exists=.env src/db/seeds/platform-settings.ts",
-    "db:seed:venues": "tsx --env-file-if-exists=.env src/db/seeds/venues.ts",
+    "db:seed:accounts": "tsx --env-file-if-exists=.env src/db/seeds/system/accounts.ts",
+    "db:seed:sports": "tsx --env-file-if-exists=.env src/db/seeds/public/sports.ts",
+    "db:seed:settings": "tsx --env-file-if-exists=.env src/db/seeds/system/platform-settings.ts",
+    "db:seed:venues": "tsx --env-file-if-exists=.env src/db/seeds/venue/venues.ts",
     "dev:node": "tsx watch --env-file=.env src/server.ts"
   },
   "devDependencies": {

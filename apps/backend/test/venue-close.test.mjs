@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { HTTPException } from "hono/http-exception";
-import { updateVenueStatus } from "../dist/modules/courts/courts.service.js";
+import { updateVenueStatus } from "../dist/modules/venue/courts/courts.service.js";
 
 const ownerId = "11111111-1111-4111-8111-111111111111";
 const venueId = "22222222-2222-4222-8222-222222222222";

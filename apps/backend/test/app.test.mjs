@@ -3,10 +3,10 @@ import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { createAdaptorServer } from "@hono/node-server"
 import { app } from "../dist/app.js";
-import { users } from "../dist/db/schema/users.js";
+import { users } from "../dist/db/schema/system/users.js";
 import worker from "../dist/worker.js";
-import { signUpSchema } from "../dist/modules/auth/auth.schema.js";
-import { createAccount } from "../dist/modules/auth/auth.repository.js";
+import { signUpSchema } from "../dist/modules/system/auth/auth.schema.js";
+import { createAccount } from "../dist/modules/system/auth/auth.repository.js";
 
 let server;
 let baseUrl;

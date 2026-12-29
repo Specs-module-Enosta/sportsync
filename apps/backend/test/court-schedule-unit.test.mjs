@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { courtSchedules, courtSlots, courts } from "../dist/db/schema/index.js";
 import {
   autoGenerateWeekSlots, generateCourtSlotsForScheduledCourts, getCourtSchedule, putCourtSchedule,
-} from "../dist/modules/courts/courts.service.js";
+} from "../dist/modules/venue/courts/courts.service.js";
 import worker, {
   DAILY_SLOT_GENERATION_CRON, runScheduledJobs,
 } from "../dist/worker.js";

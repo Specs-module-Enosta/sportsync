@@ -5,12 +5,12 @@ import { HTTPException } from "hono/http-exception";
 import worker from "../dist/worker.js";
 import { app } from "../dist/app.js";
 import { bookingManualEvents } from "../dist/db/schema/index.js";
-import { createGuestBookingSchema } from "../dist/modules/matches/matches.schema.js";
-import { createGuestBooking as createGuestBookingService } from "../dist/modules/matches/matches.service.js";
+import { createGuestBookingSchema } from "../dist/modules/player/matches/matches.schema.js";
+import { createGuestBooking as createGuestBookingService } from "../dist/modules/player/matches/matches.service.js";
 import {
   createGuestBooking as createGuestBookingRecord,
   ownerBookings,
-} from "../dist/modules/matches/matches.repository.js";
+} from "../dist/modules/player/matches/matches.repository.js";
 
 const actorId = "11111111-1111-4111-8111-111111111111";
 const otherUserId = "22222222-2222-4222-8222-222222222222";

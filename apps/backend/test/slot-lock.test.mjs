@@ -5,11 +5,11 @@ import { HTTPException } from "hono/http-exception";
 import { courtBookings, courtSlots } from "../dist/db/schema/index.js";
 import {
   lockCourtSlot, removeCourtSlot, unlockCourtSlot, updateCourtSlot,
-} from "../dist/modules/courts/courts.service.js";
-import { insertDirectBooking } from "../dist/modules/direct-bookings/direct-bookings.repository.js";
+} from "../dist/modules/venue/courts/courts.service.js";
+import { insertDirectBooking } from "../dist/modules/venue/direct-bookings/direct-bookings.repository.js";
 import {
   createGuestBooking as createGuestBookingRecord, ownerBookings,
-} from "../dist/modules/matches/matches.repository.js";
+} from "../dist/modules/player/matches/matches.repository.js";
 
 const ownerId = "11111111-1111-4111-8111-111111111111";
 const courtId = "22222222-2222-4222-8222-222222222222";

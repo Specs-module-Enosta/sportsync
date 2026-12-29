@@ -1,8 +1,8 @@
 import type { Context } from "hono";
 import { getSignedCookie } from "hono/cookie";
 import { withDb } from "../db/client.js";
-import { SESSION_COOKIE } from "../modules/auth/auth.constants.js";
-import { getActiveAuthUser, parseSessionValue, requireAuthSecret } from "../modules/auth/auth.service.js";
+import { SESSION_COOKIE } from "../modules/system/auth/auth.constants.js";
+import { getActiveAuthUser, parseSessionValue, requireAuthSecret } from "../modules/system/auth/auth.service.js";
 import type { AppEnv } from "../types.js";
 
 /** Sets authUser when a valid session cookie exists; never blocks the request. */

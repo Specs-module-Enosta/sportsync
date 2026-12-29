@@ -13,14 +13,14 @@ import {
   periodBounds,
   periodKeyForVietnamInstant,
   statementCode,
-} from "../dist/modules/revenue/revenue.policy.js";
+} from "../dist/modules/venue/revenue/revenue.policy.js";
 import {
   adminResolveSchema,
   adminStatementQuerySchema,
   partnerConfirmSchema,
   partnerDisputeSchema,
   revenueOverviewQuerySchema,
-} from "../dist/modules/revenue/revenue.schema.js";
+} from "../dist/modules/venue/revenue/revenue.schema.js";
 import {
   aggregateVenueRevenue,
   confirmStatement,
@@ -28,14 +28,14 @@ import {
   insertStatementIfAbsent,
   listAdminStatements,
   resolveStatement,
-} from "../dist/modules/revenue/revenue.repository.js";
+} from "../dist/modules/venue/revenue/revenue.repository.js";
 import {
   confirmRevenueStatement,
   disputeRevenueStatement,
   getRevenueOverview,
   listAdminRevenueStatements,
   resolveRevenueStatement,
-} from "../dist/modules/revenue/revenue.service.js";
+} from "../dist/modules/venue/revenue/revenue.service.js";
 
 const actorId = "11111111-1111-4111-8111-111111111111";
 const otherUserId = "22222222-2222-4222-8222-222222222222";

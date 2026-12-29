@@ -3,8 +3,8 @@ import { test } from "node:test";
 import { app } from "../dist/app.js";
 import worker from "../dist/worker.js";
 import { decodeLocationCode, parseLocationCode } from "../dist/location-code.js";
-import { resolveVenueLocation } from "../dist/modules/courts/venue-location.service.js";
-import { resolveVenueLocationSchema } from "../dist/modules/courts/courts.schema.js";
+import { resolveVenueLocation } from "../dist/modules/venue/courts/venue-location.service.js";
+import { resolveVenueLocationSchema } from "../dist/modules/venue/courts/courts.schema.js";
 
 test("Open Location Code decoding follows the spec and supports short codes with locality", () => {
   const full = decodeLocationCode("8FVC9G8F+6W");
