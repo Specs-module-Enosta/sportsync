@@ -19,6 +19,7 @@ import { directBookingRoutes } from "./modules/direct-bookings/direct-bookings.r
 import { adminRoutes, reputationAppealRoutes, violationReportRoutes } from "./modules/admin/admin.routes.js";
 import { reviewsRoutes } from "./modules/reviews/reviews.routes.js";
 import { playerRoutes } from "./modules/player/player.routes.js";
+import { chatRoutes } from "./modules/chat/chat.routes.js";
 import type { AppEnv } from "./types.js";
 
 export const app = new Hono<AppEnv>();
@@ -63,6 +64,7 @@ app.route("/admin", adminRoutes);
 app.route("/reports", violationReportRoutes);
 app.route("/reputation", reputationAppealRoutes);
 app.route("/reviews", reviewsRoutes);
+app.route("/players/teams", chatRoutes);
 app.route("/players", playerRoutes);
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));

@@ -255,6 +255,11 @@ export function MatchFlow({ mode }: { mode: Mode }) {
                     <textarea id="cancel-reason" maxLength={255} value={cancelReason} onChange={event => setCancelReason(event.target.value)} className="rounded-lg border border-neutral-300 p-3" />
                     <button type="button" disabled={busy || loading} onClick={cancel} className="self-start rounded-lg border border-error-100 px-5 py-3 text-error-700 disabled:opacity-50">Hủy toàn bộ đội</button>
                   </div>}
+                  {mode === "detail" && (isHost || ["HOLD", "PAID"].includes(participant?.status.toUpperCase() ?? "")) && (
+                    <Link className="rounded-xl border border-brand-600 px-5 py-3 text-center font-semibold text-brand-700 focus-visible:outline-2 focus-visible:outline-brand-600" to={`/nguoi-choi/nhom-chat-doi?matchId=${matchId}`}>
+                      Nhóm chat đội
+                    </Link>
+                  )}
                   {mode !== "detail" && <Link className="text-sm text-brand-700 underline" to={`/nguoi-choi/chi-tiet-doi-cua-toi?matchId=${matchId}`}>Xem trạng thái đội của tôi</Link>}
                 </section>
                 <aside className="flex flex-col gap-4 rounded-2xl border border-neutral-200 bg-white p-6">

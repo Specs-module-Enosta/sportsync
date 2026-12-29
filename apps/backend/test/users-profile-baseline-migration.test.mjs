@@ -42,13 +42,17 @@ test("baseline migration creates the full schema including profile and match loc
   assert.match(formatSql, /ALTER TABLE "courts" ADD COLUMN "match_formats"/);
   assert.match(formatSql, /ALTER TABLE "venues" ADD COLUMN "latitude" double precision/);
   assert.match(formatSql, /ALTER TABLE "venues" ADD COLUMN "longitude" double precision/);
-  assert.equal(journal.entries.length, 3);
-  assert.deepEqual(journal.entries.map((entry) => entry.idx), [0, 1, 2]);
+  const chatSql = readFileSync(`${migrations}0003_brief_fat_cobra.sql`, "utf8");
+  assert.match(chatSql, /CREATE TABLE "team_messages"/);
+  assert.match(chatSql, /CREATE TABLE "team_chat_reads"/);
+  assert.equal(journal.entries.length, 4);
+  assert.deepEqual(journal.entries.map((entry) => entry.idx), [0, 1, 2, 3]);
   assert.equal(journal.entries[0].tag, "0000_baseline");
   assert.equal(journal.entries[1].tag, "0001_wallet_payment");
   assert.equal(journal.entries[2].tag, "0002_venue_coordinates_and_match_formats");
+  assert.equal(journal.entries[3].tag, "0003_brief_fat_cobra");
   const snapshots = readdirSync(metadata).filter((name) => name.endsWith("_snapshot.json")).sort();
-  assert.deepEqual(snapshots, ["0000_snapshot.json", "0001_snapshot.json", "0002_snapshot.json"]);
+  assert.deepEqual(snapshots, ["0000_snapshot.json", "0001_snapshot.json", "0002_snapshot.json", "0003_snapshot.json"]);
 
   const userColumns = getTableColumns(users);
   for (const [property, name, type, defaultValue] of [

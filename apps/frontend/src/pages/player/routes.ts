@@ -15,6 +15,7 @@ export const routes: PageRoute[] = [
   { path: "/nguoi-choi/ho-so-ca-nhan", title: "Người chơi - Hồ sơ cá nhân", Component: lazy(() => import("./PlayerProfile")) },
   { path: "/nguoi-choi/chinh-sua-ho-so", title: "Người chơi - Chỉnh sửa hồ sơ", Component: lazy(() => import("./PlayerEditProfile")) },
   { path: "/nguoi-choi/diem-danh-qr", title: "Người chơi - Điểm danh QR", Component: lazy(() => import("./PlayerQrCheckIn")) },
+  { path: "/nguoi-choi/nhom-chat-doi", title: "Người chơi - Nhóm chat đội", Component: lazy(() => import("./PlayerTeamChat")) },
   { path: "/nguoi-choi/quan-ly-doi", title: "Đội trưởng - Quản lý đội", Component: lazy(() => import("./TeamCaptainManagement")) },
   { path: "/nguoi-choi/dang-tim-nguoi-gap-sos", title: "Đăng tìm người gấp SOS", Component: lazy(() => import("./PostUrgentPlayerRequest")) },
   { path: "/nguoi-choi/trang-thai-hoan-tien", title: "Đội trưởng - Trạng thái hoàn tiền", Component: lazy(() => import("./TeamCaptainRefundStatus")) },

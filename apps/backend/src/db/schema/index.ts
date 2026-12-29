@@ -1,6 +1,7 @@
 import { relations } from "drizzle-orm";
 import { adminAuditLog, platformSettings, reputationAppeals, violationReports } from "./admin.js";
 import { bookingManualEvents, courtBookings } from "./bookings.js";
+import { teamChatReads, teamMessages } from "./chat.js";
 import {
   matchAttendance,
   matchParticipants,
@@ -28,6 +29,7 @@ export * from "./wallets.js";
 export * from "./notifications.js";
 export * from "./admin.js";
 export * from "./player.js";
+export * from "./chat.js";
 
 export const usersRelations = relations(users, ({ many, one }) => ({
   playerSportProfiles: many(playerSportProfiles),
@@ -146,6 +148,8 @@ export const matchRoomsRelations = relations(matchRooms, ({ many, one }) => ({
   matchPayments: many(matchPayments),
   matchRefunds: many(matchRefunds),
   auditEntries: many(matchAuditLog),
+  teamMessages: many(teamMessages),
+  teamChatReads: many(teamChatReads),
 }));
 
 export const matchParticipantsRelations = relations(matchParticipants, ({ many, one }) => ({
@@ -341,6 +345,28 @@ export const notificationsRelations = relations(notifications, ({ one }) => ({
 export const fcmDeviceTokensRelations = relations(fcmDeviceTokens, ({ one }) => ({
   user: one(users, {
     fields: [fcmDeviceTokens.userId],
+    references: [users.id],
+  }),
+}));
+
+export const teamMessagesRelations = relations(teamMessages, ({ one }) => ({
+  matchRoom: one(matchRooms, {
+    fields: [teamMessages.matchRoomId],
+    references: [matchRooms.id],
+  }),
+  senderUser: one(users, {
+    fields: [teamMessages.senderUserId],
+    references: [users.id],
+  }),
+}));
+
+export const teamChatReadsRelations = relations(teamChatReads, ({ one }) => ({
+  matchRoom: one(matchRooms, {
+    fields: [teamChatReads.matchRoomId],
+    references: [matchRooms.id],
+  }),
+  user: one(users, {
+    fields: [teamChatReads.userId],
     references: [users.id],
   }),
 }));
