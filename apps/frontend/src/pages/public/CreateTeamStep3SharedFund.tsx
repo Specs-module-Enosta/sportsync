@@ -49,9 +49,7 @@ function CreateTeamStep3SharedFund() {
     return () => controller.abort();
   }, [location, configRevision]);
 
-  const courtPrice = location
-    ? (location.locationType === "MANUAL" ? location.courtPrice : location.price)
-    : 0;
+  const courtPrice = location ? location.price : 0;
   const finance = location && config
     ? computeTeamFinance({
         courtPrice,
