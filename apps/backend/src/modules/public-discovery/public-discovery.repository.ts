@@ -216,7 +216,7 @@ function mapTeamRow(row: RawTeamRow): PublicTeam {
   };
 }
 
-export function publicTeamsStatement(input: PublicTeamQuery, now: Date) {
+export function publicTeamsStatement(input: PublicTeamQuery, now: Date, viewerId?: string) {
   return sql`
     WITH ${activePlayersCte(now)}
     SELECT ${teamPublicColumns}
@@ -224,6 +224,9 @@ export function publicTeamsStatement(input: PublicTeamQuery, now: Date) {
     WHERE ${teamPublicConditions(now)}
       AND coalesce(active.active_players, 0) < ${matchRooms.maxPlayers}
       ${input.sport ? sql`AND ${sports.code} = ${input.sport}` : sql``}
+      ${viewerId ? sql`AND NOT EXISTS (SELECT 1 FROM match_participants p
+        WHERE p.match_room_id = ${matchRooms.id} AND p.user_id = ${viewerId}
+        AND (p.status = 'PAID' OR (p.status = 'HOLD' AND p.hold_expires_at > ${now})))` : sql``}
       ${input.search ? sql`AND (
         position(lower(${input.search}) in lower(${sports.name})) > 0
         OR position(lower(${input.search}) in lower(${venues.name})) > 0
@@ -292,8 +295,9 @@ export function publicTeamContributionsStatement(id: string) {
   `;
 }
 
-export async function findPublicTeams(db: Db, input: PublicTeamQuery, now: Date): Promise<PublicTeam[]> {
-  const result = await db.execute(publicTeamsStatement(input, now));
+export async function findPublicTeams(db: Db, input: PublicTeamQuery, now: Date,
+  viewerId?: string): Promise<PublicTeam[]> {
+  const result = await db.execute(publicTeamsStatement(input, now, viewerId));
   return (result.rows as RawTeamRow[]).map(mapTeamRow);
 }
 

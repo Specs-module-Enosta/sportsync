@@ -2,7 +2,7 @@ import { HTTPException } from "hono/http-exception";
 import type { z } from "zod";
 import { withDb } from "../../db/client.js";
 import type { AppEnv } from "../../types.js";
-import { createPaymentLink } from "./payos.js";
+import { createPaymentLink, getPaymentRequest } from "./payos.js";
 import { recordTopupPayment } from "../wallets/wallets.repository.js";
 import { getAppliedSettings } from "../settings/settings.service.js";
 import type {
@@ -18,7 +18,7 @@ import {
   assertRole, availableSlots, cancelOwnerBooking, cancelRoom, collectOwnerBookingPayment, configureSport,
   createGuestBooking as createGuestBookingRecord, createRoom, decideRoomBooking, getOwnerBooking,
   getOwnedPayment, getRoom, joinRoom, listRefunds, listSportConfigs, openRooms, ownerBookings, payWithWallet as payWithWalletRecord,
-  processDueRooms, processRoom, recordPayment, savePaymentLink, withdrawRoom,
+  processDueRooms, processRoom, recordPayment, savePaymentLink, syncCandidatePayments, withdrawRoom,
 } from "./matches.repository.js";
 
 type Bindings = AppEnv["Bindings"];
@@ -87,11 +87,34 @@ export async function link(env: Bindings, actor: { id: string; role: string }, i
   const payment = await withDb(env.DATABASE_URL, (db) => getOwnedPayment(db, id, actor.id, kind));
   return { payment: await attachLink(env, payment) };
 }
-export const details = (env: Bindings, actorId: string, id: string) =>
-  withDb(env.DATABASE_URL, async (db) => {
+/**
+ * Server-side reconciliation for environments where the PayOS webhook cannot
+ * reach the backend (local runs): ask PayOS's merchant API for the order status
+ * and pass a confirmed PAID order through the same idempotent path as the webhook.
+ * The client never supplies the paid status, amount, or reference.
+ */
+async function syncRoomPayments(env: Bindings, roomId: string) {
+  const candidates = await withDb(env.DATABASE_URL, (db) => syncCandidatePayments(db, roomId));
+  for (const candidate of candidates) {
+    try {
+      const provider = await getPaymentRequest(paymentConfig(env), candidate.orderCode);
+      if (!provider.paid) continue;
+      await withDb(env.DATABASE_URL, (db) => recordPayment(db, {
+        orderCode: provider.orderCode, amount: provider.amount,
+        currency: "VND", paymentLinkId: provider.paymentLinkId, reference: provider.reference,
+      }));
+    } catch {
+      // Keep serving the stored state; the signed webhook or a later check can settle it.
+    }
+  }
+}
+export async function details(env: Bindings, actorId: string, id: string) {
+  await syncRoomPayments(env, id);
+  return withDb(env.DATABASE_URL, async (db) => {
     await processRoom(db, id);
     return getRoom(db, id, actorId);
   });
+}
 export const withdraw = (env: Bindings, actorId: string, id: string) =>
   withDb(env.DATABASE_URL, async (db) => {
     const settings = await getAppliedSettings(db);
@@ -118,12 +141,13 @@ export async function configure(env: Bindings, actor: { id: string; role: string
 }
 export const slots = (env: Bindings) =>
   withDb(env.DATABASE_URL, (db) => availableSlots(db));
-export const matches = (env: Bindings, filter: OpenMatchesQuery = {}) =>
+export const matches = (env: Bindings, filter: OpenMatchesQuery = {}, viewerId?: string) =>
   withDb(env.DATABASE_URL, (db) => {
     const day = filter.date ? vietnamDay(filter.date)! : null;
     return openRooms(db, new Date(), {
       sport: filter.sport,
       ...(day ? { start: day.start, end: day.end } : {}),
+      ...(viewerId ? { viewerId } : {}),
     });
   });
 export const bookings = (env: Bindings, actor: { id: string; role: string }, filter: OwnerBookingsQuery = {}) => {

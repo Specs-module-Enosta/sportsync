@@ -5,6 +5,24 @@ import { SESSION_COOKIE } from "../modules/auth/auth.constants.js";
 import { getActiveAuthUser, parseSessionValue, requireAuthSecret } from "../modules/auth/auth.service.js";
 import type { AppEnv } from "../types.js";
 
+/** Sets authUser when a valid session cookie exists; never blocks the request. */
+export async function optionalAuth(c: Context<AppEnv>, next: () => Promise<void>) {
+  try {
+    const secret = requireAuthSecret(c.env.AUTH_SECRET);
+    const signedSession = await getSignedCookie(c, secret, SESSION_COOKIE);
+    const session = signedSession ? parseSessionValue(signedSession) : null;
+    if (session && c.env.DATABASE_URL) {
+      const user = await withDb(c.env.DATABASE_URL, (db) => getActiveAuthUser(db, session.userId));
+      if (user && (session.authVersion ?? 0) === user.authVersion) {
+        c.set("authUser", { id: user.id, role: user.role, email: user.email, username: user.username, phone: user.phone });
+      }
+    }
+  } catch {
+    // Public endpoints stay reachable without an authenticated session.
+  }
+  await next();
+}
+
 export async function requireAuth(c: Context<AppEnv>, next: () => Promise<void>) {
   let secret: string;
   try {

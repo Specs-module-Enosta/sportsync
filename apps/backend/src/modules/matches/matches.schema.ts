@@ -24,10 +24,12 @@ const teamDetails = {
   level: z.enum(["BEGINNER", "INTERMEDIATE", "ADVANCED", "ANY"]).optional(),
 };
 export const createPartnerMatchSchema = z.strictObject({
-  courtSlotId: z.uuid(),
+  courtSlotId: z.uuid().optional(),
+  courtSlotIds: z.array(z.uuid()).min(1).max(6).optional(),
   ...teamDetails,
   ...playerCounts,
-}).refine(validPlayerCounts);
+}).refine(validPlayerCounts)
+  .refine((value) => Boolean(value.courtSlotId) || Boolean(value.courtSlotIds?.length));
 export const createManualMatchSchema = z.strictObject({
   locationType: z.literal("MANUAL"),
   sportCode: z.enum(["FOOTBALL", "PICKLEBALL", "BADMINTON"]),
