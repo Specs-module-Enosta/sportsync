@@ -1,16 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AppHeader } from "@/ui/components/AppHeader";
 import { Button } from "@/ui/components/Button";
 import { LocationPicker } from "@/ui/components/VenueMap";
+import { showToast } from "@/lib/toast";
 import {
-  createCourt,
   createVenue,
   deleteVenue,
   getActiveSports,
   getOwnerVenues,
+  resolveVenueLocation,
   updateVenue,
   type ActiveSport,
   type OwnerVenue,
@@ -48,7 +49,9 @@ function PartnerVenueInfo() {
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
   const [areaName, setAreaName] = useState("");
-  const [city, setCity] = useState("Da Nang");
+  const [city, setCity] = useState("");
+  const [openTime, setOpenTime] = useState("00:00");
+  const [closeTime, setCloseTime] = useState("24:00");
   const [latitude, setLatitude] = useState<number | null>(null);
   const [longitude, setLongitude] = useState<number | null>(null);
   const [status, setStatus] = useState("PENDING_REVIEW");
@@ -58,35 +61,88 @@ function PartnerVenueInfo() {
   const [deleting, setDeleting] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [locationError, setLocationError] = useState("");
+  const [resolvingLocation, setResolvingLocation] = useState(false);
+  const [resolvedQuery, setResolvedQuery] = useState("");
+  const locationRequest = useRef<AbortController | null>(null);
+  const locationResolved = resolvedQuery === address.trim() && Boolean(areaName && city) &&
+    latitude !== null && longitude !== null;
+
+  useEffect(() => () => locationRequest.current?.abort(), []);
 
   function fillForm(venue: OwnerVenue) {
+    locationRequest.current?.abort();
+    locationRequest.current = null;
+    setResolvingLocation(false);
+    setLocationError("");
     setCreating(false);
     setConfirmDelete(false);
     setSelectedId(venue.id);
     setName(venue.name);
-    setAddress(venue.address);
+    const normalizedAddress = venue.address.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/đ/g, "d");
+    const query = [venue.address, ...[venue.areaName, venue.city].filter((part) =>
+      !normalizedAddress.includes(part.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/đ/g, "d")))].join(", ");
+    setAddress(query);
+    setResolvedQuery(venue.latitude !== null && venue.longitude !== null ? query : "");
     setAreaName(venue.areaName);
     setCity(venue.city);
+    setOpenTime(venue.openTime);
+    setCloseTime(venue.closeTime);
     setLatitude(venue.latitude ?? null);
     setLongitude(venue.longitude ?? null);
     setStatus(venue.status);
   }
 
-  function startCreating() {
-    setCreating(true);
-    setConfirmDelete(false);
-    setSelectedId("");
-    setName("");
-    setAddress("");
-    setAreaName("");
-    setCity("Da Nang");
+  function changeLocationQuery(query: string) {
+    locationRequest.current?.abort();
+    locationRequest.current = null;
+    setResolvingLocation(false);
+    setAddress(query);
+    setResolvedQuery("");
     setLatitude(null);
     setLongitude(null);
-    setStatus("PENDING_REVIEW");
-    setSelectedSportIds(sports[0] ? [sports[0].id] : []);
-    setSportCourtCounts(sports[0] ? { [sports[0].id]: 1 } : {});
-    setError("");
-    setNotice("");
+    setAreaName("");
+    setCity("");
+    setLocationError("");
+  }
+
+  async function locate(input: { query: string } | { latitude: number; longitude: number }): Promise<boolean> {
+    if ("query" in input && input.query.trim().length < 3) {
+      setLocationError("Vui lòng nhập địa chỉ đầy đủ hoặc Plus Code kèm khu vực/thành phố.");
+      return false;
+    }
+    locationRequest.current?.abort();
+    const controller = new AbortController();
+    locationRequest.current = controller;
+    setResolvingLocation(true);
+    setResolvedQuery("");
+    setLocationError("");
+    try {
+      const place = await resolveVenueLocation(input, controller.signal);
+      if (controller.signal.aborted || locationRequest.current !== controller) return false;
+      setAddress(place.address);
+      setResolvedQuery(place.address);
+      setAreaName(place.areaName);
+      setCity(place.city);
+      setLatitude(place.latitude);
+      setLongitude(place.longitude);
+      setError("");
+      return true;
+    } catch (cause: unknown) {
+      if (!controller.signal.aborted && locationRequest.current === controller) {
+        if (!("query" in input)) {
+          setLatitude(null);
+          setLongitude(null);
+        }
+        setLocationError(cause instanceof Error ? cause.message : "Không thể định vị địa điểm. Vui lòng thử lại.");
+      }
+      return false;
+    } finally {
+      if (locationRequest.current === controller) {
+        locationRequest.current = null;
+        setResolvingLocation(false);
+      }
+    }
   }
 
   function toggleSportSelection(id: number) {
@@ -131,15 +187,29 @@ function PartnerVenueInfo() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (saving || deleting || resolvingLocation) return;
     if (!creating && !selectedId) return;
     setError("");
     setNotice("");
-    if (!name.trim() || !address.trim() || !areaName.trim()) {
-      setError("Vui lòng nhập đầy đủ tên cụm sân, địa chỉ và khu vực.");
+    if (!name.trim() || !address.trim()) {
+      setError("Vui lòng nhập tên cụm sân và địa điểm trên bản đồ.");
       return;
     }
     if (creating && sports.length > 0 && selectedSportIds.length === 0) {
       setError("Vui lòng chọn ít nhất 1 môn thể thao cho cụm sân.");
+      return;
+    }
+    if (closeTime <= openTime) {
+      setError("Giờ đóng cửa phải sau giờ mở cửa."); return;
+    }
+    if (creating && selectedSportIds.some((id) =>
+      !Number.isInteger(sportCourtCounts[id]) || sportCourtCounts[id]! < 1 || sportCourtCounts[id]! > 100)) {
+      setError("Số sân con phải là số nguyên từ 1 đến 100 cho mỗi môn."); return;
+    }
+    if (!locationResolved) {
+      if (await locate({ query: address.trim() })) {
+        setNotice("Đã định vị địa điểm. Hãy kiểm tra ghim trên bản đồ rồi bấm lưu để xác nhận.");
+      }
       return;
     }
     setSaving(true);
@@ -148,42 +218,33 @@ function PartnerVenueInfo() {
         name: name.trim(),
         address: address.trim(),
         areaName: areaName.trim(),
-        city: city.trim() || "Da Nang",
+        city: city.trim(),
+        openTime,
+        closeTime,
         ...(latitude !== null && longitude !== null ? { latitude, longitude } : {}),
       };
       if (creating) {
-        const created = await createVenue(fields);
-        let createdCourtCount = 0;
-        const selectedNames: string[] = [];
-        for (const sid of selectedSportIds) {
-          const sport = sports.find((item) => item.id === sid);
-          if (!sport) continue;
-          const meta = SPORT_META[sport.code];
-          const label = meta?.label ?? sport.name;
-          selectedNames.push(label);
-          const count = Math.max(1, Math.min(20, sportCourtCounts[sid] ?? 1));
-          for (let index = 1; index <= count; index += 1) {
-            await createCourt({
-              venueId: created.id,
-              sportId: sport.id,
-              name: `${label} ${index}`,
-              ...(meta?.defaultFormats ? { matchFormats: meta.defaultFormats } : {}),
-            });
-            createdCourtCount += 1;
-          }
-        }
-        setCreating(false);
-        setSelectedId(created.id);
-        setNotice(
+        const courts = selectedSportIds.map((sid) => {
+          const sport = sports.find((item) => item.id === sid)!;
+          return { sportId: sid, count: sportCourtCounts[sid]!,
+            matchFormats: SPORT_META[sport.code]?.defaultFormats };
+        });
+        const created = await createVenue({ ...fields, courts });
+        const createdCourtCount = courts.reduce((sum, court) => sum + court.count, 0);
+        showToast(
           createdCourtCount > 0
-            ? `Đã gửi đăng ký cụm sân "${created.name}" kèm ${createdCourtCount} sân con (${selectedNames.join(", ")}). Chờ quản trị viên duyệt trước khi nhận đặt chỗ.`
-            : `Đã gửi đăng ký cụm sân "${created.name}". Chờ quản trị viên duyệt trước khi nhận đặt chỗ.`,
+            ? `Đã đăng ký và tự động duyệt cụm sân "${created.name}" kèm ${createdCourtCount} sân con.`
+            : `Đã đăng ký và tự động duyệt cụm sân "${created.name}".`,
         );
+        navigate("/doi-tac/them-san", {
+          state: { venueId: created.id, sportId: selectedSportIds[0] ? String(selectedSportIds[0]) : "" },
+        });
+        return;
       } else {
         const updated = await updateVenue(selectedId, fields);
         setSelectedId(updated.id);
         setNotice(
-          `Đã cập nhật cụm sân "${updated.name}". Chờ quản trị viên duyệt trước khi nhận đặt chỗ.`,
+          `Đã cập nhật cụm sân "${updated.name}".`,
         );
       }
       setReloadKey((k) => k + 1);
@@ -195,7 +256,7 @@ function PartnerVenueInfo() {
   }
 
   async function handleDeleteVenue() {
-    if (creating || !selectedId || deleting) return;
+    if (creating || !selectedId || deleting || resolvingLocation) return;
     setError("");
     setNotice("");
     setDeleting(true);
@@ -216,18 +277,7 @@ function PartnerVenueInfo() {
 
   return (
     <div className="flex h-full min-h-screen w-full flex-col items-start bg-[#f2f7fd]">
-      <AppHeader mode="partner" />
-      <div className="flex w-full items-center justify-end gap-3 bg-white px-8 py-3 mobile:flex-wrap mobile:justify-start mobile:px-4">
-        <Button variant="secondary" onClick={() => navigate("/doi-tac/tong-quan")}>
-          Tổng quan
-        </Button>
-        <Button variant="secondary" onClick={() => navigate("/doi-tac/san-bang-gia")}>
-          Sân con &amp; bảng giá
-        </Button>
-        <Button onClick={() => navigate("/doi-tac/lich-trong-bao-tri")}>
-          Khung giờ khả dụng
-        </Button>
-      </div>
+      <AppHeader mode="partner" hasVenues={venues.length > 0} />
 
       <main className="mx-auto flex w-full max-w-[1024px] flex-col items-start gap-5 px-8 py-7 mobile:px-4">
         <div className="flex w-full flex-wrap items-center justify-between gap-3">
@@ -236,17 +286,8 @@ function PartnerVenueInfo() {
               Quản lý thông tin cụm sân
             </h1>
             <p className="text-body font-body text-neutral-600">
-              Đăng ký cụm sân hoặc cập nhật thông tin. Thay đổi cụm sân đã duyệt sẽ cần duyệt lại.
+              Đăng ký cụm sân được tự động duyệt. Giờ hoạt động áp dụng cho toàn bộ sân con.
             </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" onClick={() => navigate("/doi-tac/san-bang-gia")}>
-              Quay lại Sân &amp; bảng giá
-            </Button>
-            <Button variant="secondary" onClick={() => navigate("/doi-tac/them-san")}>
-              + Thêm sân con
-            </Button>
-            <Button onClick={startCreating}>+ Đăng ký cụm sân</Button>
           </div>
         </div>
 
@@ -271,7 +312,7 @@ function PartnerVenueInfo() {
           </div>
         ) : venues.length === 0 && !creating ? (
           <div className="w-full rounded-lg border border-neutral-border bg-white p-6 text-body text-neutral-600">
-            Bạn chưa có cụm sân. Chọn “+ Đăng ký cụm sân” để khai báo và gửi quản trị viên duyệt.
+            Bạn chưa có cụm sân. Đăng ký cụm sân mới từ trang Tổng quan để bắt đầu.
           </div>
         ) : (
           <>
@@ -300,6 +341,21 @@ function PartnerVenueInfo() {
               <h2 className="text-heading-3 font-heading-3 text-default-font">
                 {creating ? "Đăng ký cụm sân mới" : "Chỉnh sửa thông tin cụm sân"}
               </h2>
+              <fieldset className="grid w-full grid-cols-2 gap-4 mobile:grid-cols-1">
+                <legend className="mb-2 font-semibold">Giờ hoạt động của cụm sân (giờ Việt Nam)</legend>
+                <label className="flex flex-col gap-2">Giờ mở cửa
+                  <input type="text" required pattern="([01][0-9]|2[0-3]):[0-5][0-9]" maxLength={5}
+                    placeholder="00:00" value={openTime} onChange={(event) => setOpenTime(event.target.value)}
+                    className="rounded-md border border-neutral-300 px-3 py-2.5" />
+                  <span className="text-caption text-neutral-600">Định dạng 24 giờ HH:mm, ví dụ 00:00 hoặc 18:30.</span>
+                </label>
+                <label className="flex flex-col gap-2">Giờ đóng cửa
+                  <input type="text" required pattern="(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)" maxLength={5}
+                    placeholder="24:00" value={closeTime} onChange={(event) => setCloseTime(event.target.value)}
+                    className="rounded-md border border-neutral-300 px-3 py-2.5" />
+                  <span className="text-caption text-neutral-600">HH:mm; nhập 24:00 nếu mở đến hết ngày. Ngoài giờ sẽ khóa trên lịch.</span>
+                </label>
+              </fieldset>
 
               <label className="flex w-full flex-col gap-1.5">
                 <span className="text-body-bold font-body-bold text-default-font">
@@ -314,55 +370,42 @@ function PartnerVenueInfo() {
                 />
               </label>
 
-              <label className="flex w-full flex-col gap-1.5">
-                <span className="text-body-bold font-body-bold text-default-font">
-                  Địa chỉ chi tiết *
-                </span>
-                <input
-                  className="w-full rounded-md border border-neutral-300 px-3 py-2.5 text-body text-default-font"
-                  value={address}
-                  onChange={(e) => {
-                    setAddress(e.target.value);
-                    setLatitude(null);
-                    setLongitude(null);
-                  }}
-                  placeholder="Số nhà, đường, phường"
-                  required
-                />
-              </label>
-
-              <div className="grid w-full grid-cols-3 gap-4 mobile:grid-cols-1">
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-body-bold font-body-bold text-default-font">
-                    Quận / Khu vực *
-                  </span>
+              <div className="flex w-full flex-col gap-2">
+                <label htmlFor="venue-location" className="text-body-bold font-body-bold text-default-font">
+                  Địa điểm trên bản đồ *
+                </label>
+                <div className="flex w-full items-start gap-3 mobile:flex-col">
                   <input
-                    className="w-full rounded-md border border-neutral-300 px-3 py-2.5 text-body text-default-font"
-                    value={areaName}
-                    onChange={(e) => {
-                      setAreaName(e.target.value);
-                      setLatitude(null);
-                      setLongitude(null);
+                    id="venue-location"
+                    className="min-w-0 flex-1 rounded-md border border-neutral-300 px-3 py-2.5 text-body text-default-font mobile:w-full"
+                    value={address}
+                    onChange={(event) => changeLocationQuery(event.target.value)}
+                    onBlur={() => {
+                      if (address.trim() && !locationResolved && !resolvingLocation && !saving && !deleting) {
+                        void locate({ query: address.trim() });
+                      }
                     }}
-                    placeholder="VD: Hải Châu"
+                    placeholder="VD: 3658+HF Hải Châu, Đà Nẵng, Việt Nam"
+                    maxLength={500}
                     required
+                    disabled={saving || deleting}
+                    aria-invalid={Boolean(locationError)}
+                    aria-describedby="venue-location-status"
                   />
-                </label>
+                  <Button type="button" variant="secondary" disabled={resolvingLocation || saving || deleting || !address.trim()}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => void locate({ query: address.trim() })}>
+                    {resolvingLocation ? "Đang định vị…" : "Tìm trên bản đồ"}
+                  </Button>
+                </div>
+                <p id="venue-location-status" role={locationError ? "alert" : "status"} className={`text-caption ${locationError ? "text-error-700" : "text-neutral-600"}`}>
+                  {locationError || (resolvingLocation ? "Đang xác định địa điểm…"
+                    : locationResolved ? `Đã định vị · ${areaName}, ${city}. Vui lòng kiểm tra ghim trên bản đồ.`
+                      : "Chưa xác nhận vị trí. Nhập địa điểm hoặc bấm lên bản đồ để chọn.")}
+                </p>
+              </div>
 
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-body-bold font-body-bold text-default-font">Thành phố</span>
-                  <input
-                    className="w-full rounded-md border border-neutral-300 px-3 py-2.5 text-body text-default-font"
-                    value={city}
-                    onChange={(e) => {
-                      setCity(e.target.value);
-                      setLatitude(null);
-                      setLongitude(null);
-                    }}
-                  />
-                </label>
-
-                <p className="self-end pb-2 text-body text-neutral-600" role="status">
+              {!creating && <p className="text-body text-neutral-600" role="status">
                   Trạng thái:{" "}
                   {status === "ACTIVE"
                     ? "Đã duyệt"
@@ -370,29 +413,26 @@ function PartnerVenueInfo() {
                       ? "Đang tạm đóng (mở lại tại trang Tổng quan)"
                       : status === "PENDING_REVIEW"
                         ? "Chờ duyệt"
-                        : "Bị từ chối / tạm ngưng — lưu thay đổi để gửi duyệt lại"}
-                </p>
-              </div>
+                        : "Bị từ chối / tạm ngưng — liên hệ quản trị viên"}
+              </p>}
 
               <div className="flex w-full flex-col gap-2">
                 <span className="text-body-bold font-body-bold text-default-font">
                   Vị trí trên bản đồ
                 </span>
-                <p className="text-caption text-neutral-600">
-                  Chỉ cần nhập địa chỉ: hệ thống tự định vị khi đăng ký. Sân chỉ hiện trên bản đồ
-                  sau khi quản trị viên duyệt. Nếu vị trí chưa chính xác, bấm lên bản đồ để chỉnh ghim.
-                </p>
                 <LocationPicker
                   value={latitude !== null && longitude !== null ? { lat: latitude, lng: longitude } : null}
                   onChange={(next) => {
+                    if (saving || deleting || resolvingLocation) return;
                     setLatitude(next.lat);
                     setLongitude(next.lng);
+                    void locate({ latitude: next.lat, longitude: next.lng });
                   }}
                 />
                 <p className="text-caption text-neutral-600" role="status">
                   {latitude !== null && longitude !== null
                     ? `Tọa độ đã chọn: ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`
-                    : "Hệ thống sẽ tự định vị theo địa chỉ khi lưu."}
+                    : "Chưa có ghim được xác nhận."}
                 </p>
               </div>
 
@@ -440,10 +480,12 @@ function PartnerVenueInfo() {
                               <input
                                 type="number"
                                 min={1}
-                                max={20}
-                                value={count}
+                                max={100}
+                                step={1}
+                                required
+                                value={Number.isNaN(count) ? "" : count}
                                 onChange={(e) => {
-                                  const next = Math.max(1, Math.min(20, Number(e.target.value) || 1));
+                                  const next = e.target.value === "" ? NaN : Number(e.target.value);
                                   setSportCourtCounts((prev) => ({ ...prev, [sport.id]: next }));
                                 }}
                                 className="w-20 rounded-md border border-neutral-300 bg-white px-2 py-1 text-center text-body"
@@ -458,7 +500,7 @@ function PartnerVenueInfo() {
               )}
 
               <div className="flex w-full flex-wrap items-center justify-between gap-3 pt-2">
-                <Button type="submit" disabled={saving || deleting}>
+                <Button type="submit" disabled={saving || deleting || resolvingLocation}>
                   {saving
                     ? "Đang lưu..."
                     : creating

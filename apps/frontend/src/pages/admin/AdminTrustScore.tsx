@@ -134,8 +134,8 @@ export default function AdminTrustScore() {
                 {data.players.map((player) => (
                   <div key={player.id} className="flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl border border-neutral-200 bg-white px-4 py-3 shadow-sm">
                     <div className="flex flex-col">
-                      <span className="text-body-bold text-default-font">{player.displayName || player.email}</span>
-                      <span className="text-caption text-neutral-600">{player.email} · {adminStatusLabel(player.status)}</span>
+                      <span className="text-body-bold text-default-font">{player.displayName || player.email || player.id}</span>
+                      <span className="text-caption text-neutral-600">{player.email || "Không cung cấp email"} · {adminStatusLabel(player.status)}</span>
                     </div>
                     <span className="rounded-md bg-brand-50 px-2 py-1 text-caption-bold text-brand-700">{player.reputationScore}/100</span>
                   </div>

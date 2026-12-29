@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizePhone } from "../auth/auth.phone.js";
 
 const uuidSchema = z.uuid();
 const matchFormatsSchema = z.array(z.enum(["1v1", "2v2", "5v5", "7v7", "11v11"])).min(1).max(3)
@@ -6,6 +7,17 @@ const matchFormatsSchema = z.array(z.enum(["1v1", "2v2", "5v5", "7v7", "11v11"])
 
 const latitudeSchema = z.number().finite().min(-90).max(90);
 const longitudeSchema = z.number().finite().min(-180).max(180);
+<<<<<<< HEAD
+=======
+const openTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const closeTimeSchema = z.string().regex(/^(([01]\d|2[0-3]):[0-5]\d|24:00)$/);
+
+export const resolveVenueLocationSchema = z.union([
+  z.strictObject({ query: z.string().trim().min(3).max(500) }),
+  z.strictObject({ latitude: latitudeSchema, longitude: longitudeSchema }),
+]);
+
+>>>>>>> b184dca0cee2eac2479dab2a99e29b57913d3221
 export const createVenueSchema = z.strictObject({
   name: z.string().trim().min(1).max(120),
   address: z.string().trim().min(1).max(500),
@@ -13,10 +25,19 @@ export const createVenueSchema = z.strictObject({
   city: z.string().trim().min(1).max(120),
   latitude: latitudeSchema.optional(),
   longitude: longitudeSchema.optional(),
+  openTime: openTimeSchema,
+  closeTime: closeTimeSchema,
+  courts: z.array(z.strictObject({
+    sportId: z.number().int().min(1).max(32767),
+    count: z.number().int().min(1).max(100),
+    matchFormats: matchFormatsSchema.optional(),
+  })).max(3).optional(),
 }).refine(
   (v) => (v.latitude === undefined) === (v.longitude === undefined),
   { message: "latitude and longitude must be provided together" },
-);
+).refine((input) => input.closeTime > input.openTime, "Giờ đóng cửa phải sau giờ mở cửa.")
+  .refine((input) => !input.courts || new Set(input.courts.map((court) => court.sportId)).size === input.courts.length,
+    "Duplicate sport");
 
 export const updateVenueSchema = z.strictObject({
   name: z.string().trim().min(1).max(120).optional(),
@@ -25,6 +46,8 @@ export const updateVenueSchema = z.strictObject({
   city: z.string().trim().min(1).max(120).optional(),
   latitude: latitudeSchema.optional(),
   longitude: longitudeSchema.optional(),
+  openTime: openTimeSchema.optional(),
+  closeTime: closeTimeSchema.optional(),
 }).refine(
   (v) =>
     v.name !== undefined ||
@@ -32,7 +55,9 @@ export const updateVenueSchema = z.strictObject({
     v.areaName !== undefined ||
     v.city !== undefined ||
     v.latitude !== undefined ||
-    v.longitude !== undefined,
+    v.longitude !== undefined ||
+    v.openTime !== undefined ||
+    v.closeTime !== undefined,
   { message: "At least one venue field is required" },
 ).refine(
   (v) => (v.latitude === undefined) === (v.longitude === undefined),
@@ -99,7 +124,7 @@ export const batchUpdatePricingSchema = z.object({
 
 export const updateOwnerProfileSchema = z.object({
   displayName: z.string().trim().max(80).optional(),
-  phone: z.string().trim().regex(/^[0-9+\s()-]{8,20}$/, "Invalid phone number").transform((p) => p.replace(/\s+/g, "")).nullable().optional(),
+  phone: z.string().trim().max(24).transform(normalizePhone).pipe(z.string().regex(/^0[35789]\d{8}$/, "Invalid Vietnamese mobile number")).optional(),
   bio: z.string().trim().max(500).optional(),
 }).refine(
   (v) => v.displayName !== undefined || v.phone !== undefined || v.bio !== undefined,
@@ -125,7 +150,7 @@ export const courtScheduleSchema = z.strictObject({
   days: z.array(z.strictObject({
     dayOfWeek: z.number().int().min(0).max(6), // Sunday = 0
     openTime: z.string().regex(hhmmRegex),
-    closeTime: z.string().regex(hhmmRegex),
+    closeTime: closeTimeSchema,
     durationMinutes: z.number().int().min(15).max(240),
     price: z.number().int().positive().max(9999999999),
   }).refine((day) => day.closeTime > day.openTime, "closeTime must be after openTime")).max(7)

@@ -1,22 +1,31 @@
 import { z } from "zod";
+import { normalizePhone } from "./auth.phone.js";
 
-const passwordSchema = z.string().min(8).refine(
+export const passwordSchema = z.string().min(8).refine(
     (password) => new TextEncoder().encode(password).length <= 72,
     "Password must be at most 72 bytes",
 );
 
 export const signUpSchema = z.object({
-    email: z.string().trim().pipe(z.email().max(255)).transform((email) => email.toLowerCase()),
+    username: z.string().trim().toLowerCase().regex(/^[a-z][a-z0-9_]{2,29}$/),
+    email: z.preprocess((value) => typeof value === "string" && !value.trim() ? undefined : value,
+        z.string().trim().pipe(z.email().max(255)).transform((email) => email.toLowerCase()).optional()),
     displayName: z.string().trim().max(80).optional(),
-    phone: z.string().trim().regex(/^[0-9+\s()-]{8,20}$/, "Invalid phone number").transform((p) => p.replace(/\s+/g, "")).optional(),
+    phone: z.string().trim().max(24).transform(normalizePhone).pipe(z.string().regex(/^0[35789]\d{8}$/, "Invalid Vietnamese mobile number")),
     password: passwordSchema,
     role: z.enum(["PLAYER", "VENUE_OWNER"]).default("PLAYER"),
 });
 
 export const signInSchema = z.object({
-    email: z.email().max(255).transform((email) => email.trim().toLowerCase()),
+    identifier: z.string().trim().min(1).max(255).optional(),
+    email: z.string().trim().pipe(z.email().max(255)).optional(),
     password: z.string().min(1),
-});
+}).refine((input) => Boolean(input.identifier || input.email), "Login identifier is required");
+
+export const changePasswordSchema = z.object({
+    currentPassword: z.string().min(1),
+    newPassword: passwordSchema,
+}).refine((input) => input.currentPassword !== input.newPassword, "New password must be different");
 
 export type SignUpInput = z.infer<typeof signUpSchema>;
 export type SignInInput = z.infer<typeof signInSchema>;

@@ -165,7 +165,7 @@ test("sign-in validates malformed input before requiring the database", async ()
 });
 
 test("signup permits only player and venue owner roles, defaulting legacy clients to player", () => {
-  const input = { email: " Owner@Example.com ", password: "password-123" };
+  const input = { email: " Owner@Example.com ", username: "owner", phone: "0905123456", password: "password-123" };
   assert.equal(signUpSchema.parse({ ...input, role: "VENUE_OWNER" }).role, "VENUE_OWNER");
   assert.equal(signUpSchema.parse({ ...input, role: "PLAYER" }).role, "PLAYER");
   assert.equal(signUpSchema.parse(input).role, "PLAYER");

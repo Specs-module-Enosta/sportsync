@@ -26,6 +26,7 @@ const LOCK_REASON = "Chủ sân khóa khung giờ";
 
 function slotStatusLabel(slot: OwnerCourtSlot): string {
   if (slot.availability === "BOOKED") return "Đã đặt";
+  if (slot.outsideOpeningHours) return "Đóng cửa";
   if (slot.availability === "LOCKED") return "Đã khóa";
   return "Trống";
 }
@@ -38,7 +39,12 @@ interface EnrichedSlot extends OwnerCourtSlot {
   venueName: string;
 }
 
-const HOURS = Array.from({ length: 17 }, (_, i) => i + 6); // 06:00 -> 22:00
+const HOURS = Array.from({ length: 24 }, (_, i) => i); // 00:00 -> 24:00
+function isHourClosed(court: OwnerCourt | undefined, hour: number): boolean {
+  if (!court) return true;
+  const minutes = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
+  return (hour + 1) * 60 <= minutes(court.venue.openTime) || hour * 60 >= minutes(court.venue.closeTime);
+}
 const WEEKDAY_HEADERS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
 
 function toDateObj(dateStr: string): Date {
@@ -331,14 +337,6 @@ function PartnerAvailabilityMaintenance() {
   return (
     <div className="flex h-full min-h-screen w-full flex-col items-start bg-[#f2f7fd]">
       <AppHeader mode="partner" />
-      <div className="flex w-full items-center justify-end gap-3 bg-white px-8 py-3 mobile:flex-wrap mobile:justify-start mobile:px-4">
-        <Button variant="secondary" onClick={() => navigate("/doi-tac/tong-quan")}>
-          Tổng quan
-        </Button>
-        <Button variant="secondary" onClick={() => navigate("/doi-tac/san-bang-gia")}>
-          Sân &amp; bảng giá
-        </Button>
-      </div>
 
       <main className="mx-auto flex w-full max-w-[1400px] flex-col items-start gap-5 px-6 py-6 mobile:px-4">
         <div className="flex w-full flex-wrap items-center justify-between gap-3">
@@ -352,7 +350,7 @@ function PartnerAvailabilityMaintenance() {
               </span>
             </div>
             <p className="text-body font-body text-neutral-600">
-              Hệ thống tự động sinh khung giờ 30 phút (06:00–23:00) cho 30 ngày tới (full 1 tháng) — bạn không cần thao tác tạo lịch thủ công. Bấm vào từng khung giờ để đổi giá hoặc khóa bảo trì.
+              Hệ thống tự động sinh khung giờ 30 phút theo giờ hoạt động của cụm sân cho 30 ngày tới. Mặc định 00:00–24:00; ngoài giờ đóng cửa sẽ khóa.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3 text-caption">
@@ -572,8 +570,10 @@ function PartnerAvailabilityMaintenance() {
                                 <div
                                   key={`${court.id}-${hour}`}
                                   onClick={() => setSelectedCourtId(court.id)}
-                                  className="flex min-h-[44px] cursor-pointer flex-col gap-1 border-l border-neutral-border p-1 hover:bg-neutral-50"
-                                >
+                                   className="flex min-h-[44px] cursor-pointer flex-col gap-1 border-l border-neutral-border p-1 hover:bg-neutral-50"
+                                 >
+                                  {isHourClosed(court, hour) && cellSlots.length === 0 &&
+                                    <span className="rounded bg-neutral-100 px-2 py-1 text-caption text-neutral-500">Đóng cửa · Đã khóa</span>}
                                   {cellSlots.map((slot) => {
                                     const tone =
                                       slot.availability === "BOOKED"
@@ -628,7 +628,7 @@ function PartnerAvailabilityMaintenance() {
                               </div>
                               <div className="flex min-h-[52px] flex-wrap items-center gap-2 p-2">
                                 {hourSlots.length === 0 ? (
-                                  <span className="text-caption text-neutral-400">Chưa mở khung giờ</span>
+                                  <span className="text-caption text-neutral-400">{isHourClosed(activeCourts[0], hour) ? "Đóng cửa · Đã khóa" : "Chưa mở khung giờ"}</span>
                                 ) : (
                                   hourSlots.map((slot) => {
                                     const isBooked = slot.availability === "BOOKED";
@@ -651,7 +651,7 @@ function PartnerAvailabilityMaintenance() {
                                           </span>{" "}
                                           · {slotStatusLabel(slot)} · {formatVnd(slot.price)}
                                         </div>
-                                        {isLocked && (
+                                        {isLocked && !slot.outsideOpeningHours && (
                                           <Button
                                             variant="secondary"
                                             disabled={busy}
@@ -780,6 +780,8 @@ function PartnerAvailabilityMaintenance() {
                                 }}
                                 className="flex min-h-[42px] cursor-pointer flex-col gap-1 border-l border-neutral-border p-1 hover:bg-neutral-50"
                               >
+                                {activeCourts.length > 0 && activeCourts.every((court) => isHourClosed(court, hour)) && cellSlots.length === 0 &&
+                                  <span className="rounded bg-neutral-100 px-1.5 py-1 text-[11px] text-neutral-500">Đóng cửa · Đã khóa</span>}
                                 {activeCourts.length > 1 ? (
                                   cellSlots.length > 0 && (
                                     <div className="flex flex-col gap-0.5">
@@ -809,11 +811,11 @@ function PartnerAvailabilityMaintenance() {
                                         className={`rounded px-1.5 py-1 text-[11px] leading-tight ${
                                           isBooked
                                             ? "bg-brand-100 text-brand-800"
-                                            : "bg-success-100 text-success-800"
+                                            : slot.availability === "LOCKED" ? "bg-warning-100 text-warning-800" : "bg-success-100 text-success-800"
                                         }`}
                                       >
                                         <div className="font-semibold">
-                                          {isBooked ? "Đã đặt" : "Trống"}
+                                          {slotStatusLabel(slot)}
                                         </div>
                                         <div>{formatShortPrice(slot.price)}</div>
                                       </div>
@@ -922,8 +924,12 @@ function PartnerAvailabilityMaintenance() {
                   </h2>
                   <p className="text-body text-neutral-600">
                     Mọi sân đang hoạt động được tự động sinh khung giờ <strong>30 phút</strong> từ{" "}
-                    <strong>06:00 – 23:00</strong> cho <strong>30 ngày liên tiếp (full 1 tháng)</strong>.
+                    <strong>giờ mở cửa đến giờ đóng cửa của cụm sân</strong> cho <strong>30 ngày liên tiếp</strong>.
                   </p>
+                  {venues.map((venue) => <p key={venue.id} className="text-caption text-neutral-600">
+                    {venue.name}: {venue.openTime}–{venue.closeTime} (giờ Việt Nam)
+                  </p>)}
+                  <Button variant="secondary" onClick={() => navigate("/doi-tac/thong-tin-cum-san")}>Sửa giờ hoạt động cụm sân</Button>
                   <p className="text-caption text-neutral-600">
                     Bạn chỉ cần chỉnh giá thuê theo khung giờ hoặc bấm khóa/mở khóa những giờ cần bảo trì.
                   </p>

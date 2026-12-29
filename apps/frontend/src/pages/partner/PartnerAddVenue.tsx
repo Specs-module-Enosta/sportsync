@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { AppHeader } from "@/ui/components/AppHeader";
 import { Button } from "@/ui/components/Button";
 import {
@@ -29,6 +29,10 @@ const SPORT_META: Record<string, { label: string; hint: string; formats: string[
 
 function PartnerAddCourt() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const routeState = location.state as { venueId?: string; sportId?: string } | null;
+  const initialVenueId = routeState?.venueId ?? "";
+  const initialSportId = routeState?.sportId ?? "";
   const [sports, setSports] = useState<ActiveSport[]>([]);
   const [venues, setVenues] = useState<OwnerVenue[]>([]);
   const [venueId, setVenueId] = useState("");
@@ -50,8 +54,10 @@ function PartnerAddCourt() {
         const displaySports = selectCoreSports(list);
         setSports(displaySports);
         setVenues(owned);
-        setSportId(displaySports[0] ? String(displaySports[0].id) : "");
-        setVenueId(owned[0]?.id ?? "");
+        const preferredSport = displaySports.find((sport) => String(sport.id) === initialSportId) ?? displaySports[0];
+        const preferredVenue = owned.find((venue) => venue.id === initialVenueId) ?? owned[0];
+        setSportId(preferredSport ? String(preferredSport.id) : "");
+        setVenueId(preferredVenue?.id ?? "");
       })
       .catch((err: unknown) => {
         if (!controller.signal.aborted) {
@@ -62,7 +68,7 @@ function PartnerAddCourt() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, []);
+  }, [initialSportId, initialVenueId]);
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -96,20 +102,7 @@ function PartnerAddCourt() {
 
   return (
     <div className="flex h-full min-h-screen w-full flex-col items-start bg-[#f2f7fd]">
-      <AppHeader mode="partner" />
-      <div className="flex w-full items-center justify-end gap-3 bg-white px-8 py-3 mobile:flex-wrap mobile:justify-start mobile:px-4">
-        <div className="flex h-10 flex-none items-center justify-between gap-3 rounded-lg border border-solid border-neutral-border bg-white px-4">
-          <span className="whitespace-nowrap text-body-bold font-body-bold text-default-font">
-            {venues.find((venue) => venue.id === venueId)?.name ?? "Chưa có cụm sân"}
-          </span>
-        </div>
-        <Button variant="secondary" onClick={() => navigate("/doi-tac/san-bang-gia")}>
-          Sân con &amp; bảng giá
-        </Button>
-        <Button onClick={() => navigate("/doi-tac/dat-san-ho-khach")}>
-          + Đặt sân hộ khách
-        </Button>
-      </div>
+      <AppHeader mode="partner" hasVenues={venues.length > 0} />
       <main className="mx-auto flex w-full max-w-[1024px] flex-col items-start gap-5 px-8 py-7 mobile:px-4 mobile:py-5">
         <h1 className="w-full text-heading-2 font-heading-2 text-default-font">
           Thêm sân con vào cụm sân
@@ -286,8 +279,7 @@ function PartnerAddCourt() {
           />
 
           <p className="col-span-2 text-caption font-caption text-neutral-600 mobile:col-span-1">
-            Bước tiếp theo: thiết lập giá và khung giờ trống trong mục Lịch trống &amp; bảo trì. Cụm sân phải được quản
-            trị viên duyệt trước khi người chơi đặt sân.
+            Chủ sân tự khai báo giá và khung giờ ở mục Lịch &amp; bảo trì sau khi thêm sân con.
           </p>
           <div className="col-span-2 flex flex-wrap gap-3 mobile:col-span-1">
             <Button

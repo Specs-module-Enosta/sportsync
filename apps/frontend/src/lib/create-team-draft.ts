@@ -16,25 +16,14 @@ export interface PartnerLocationDraft {
   price: number;
 }
 
-export interface ManualLocationDraft {
-  locationType: "MANUAL";
-  sportCode: MatchSportCode;
-  locationName: string;
-  locationAddress: string;
-  date: string;
-  startTime: string;
-  endTime: string;
-  startsAt: string;
-  endsAt: string;
-  courtPrice: number;
-}
-
-export type CreateTeamLocationDraft = PartnerLocationDraft | ManualLocationDraft;
+export type CreateTeamLocationDraft = PartnerLocationDraft;
 
 export type TeamPlayType = "FIND_PLAYERS" | "FRIENDLY";
 export type TeamLevel = "BEGINNER" | "INTERMEDIATE" | "ADVANCED" | "ANY";
 
 export interface CreateTeamDraft {
+  ownerUserId?: string;
+  profileUpdated?: boolean;
   sportCode?: MatchSportCode;
   teamName?: string;
   playType?: TeamPlayType;
@@ -67,7 +56,11 @@ export function saveCreateTeamDraft(patch: Partial<CreateTeamDraft>): void {
 
 export function clearCreateTeamDraft(): void {
   try {
-    window.sessionStorage.removeItem(STORAGE_KEY);
+    const ownerUserId = readCreateTeamDraft().ownerUserId;
+    // Keep only the account boundary, so a second team in the same session survives
+    // reloads while its profile confirmation and all previous team fields are reset.
+    if (ownerUserId) window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ ownerUserId }));
+    else window.sessionStorage.removeItem(STORAGE_KEY);
   } catch {
     // Ignore unavailable storage.
   }

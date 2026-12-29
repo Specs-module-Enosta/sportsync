@@ -32,8 +32,9 @@ test("direct booking accepts only a UUID and role PLAYER before DB access", asyn
 
 function slot(overrides = {}) {
   return {
-    id: slotId, startsAt: new Date(Date.now() + 3600_000),
-    endsAt: new Date(Date.now() + 7200_000), price: "120000.00",
+    id: slotId, startsAt: new Date("2099-01-01T10:00:00+07:00"),
+    endsAt: new Date("2099-01-01T11:00:00+07:00"), price: "120000.00",
+    openTime: "00:00", closeTime: "24:00",
     courtId: "44444444-4444-4444-8444-444444444444", courtName: "Court A",
     courtStatus: "ACTIVE", venueId, venueName: "Venue A", venueStatus: "ACTIVE",
     sportActive: true, sportCode: "BADMINTON", ...overrides,

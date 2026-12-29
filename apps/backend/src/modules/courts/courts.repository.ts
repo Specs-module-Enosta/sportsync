@@ -12,12 +12,14 @@ import {
   users,
   venues,
 } from "../../db/schema/index.js";
+import { isWithinVenueHours } from "./venue-hours.js";
 
 export const venueFields = {
   id: venues.id, name: venues.name, address: venues.address,
   areaName: venues.areaName, city: venues.city,
   latitude: venues.latitude, longitude: venues.longitude,
   status: venues.status, createdAt: venues.createdAt,
+  openTime: venues.openTime, closeTime: venues.closeTime,
 };
 
 export const adminVenueFields = {
@@ -33,6 +35,7 @@ export async function findOwnerProfile(db: Db, ownerUserId: string) {
     .select({
       id: users.id,
       email: users.email,
+      username: users.username,
       phone: users.phone,
       displayName: users.displayName,
       bio: users.bio,
@@ -58,6 +61,7 @@ export async function updateOwnerProfileById(
     .returning({
       id: users.id,
       email: users.email,
+      username: users.username,
       phone: users.phone,
       displayName: users.displayName,
       bio: users.bio,
@@ -68,14 +72,16 @@ export async function updateOwnerProfileById(
   return updated;
 }
 
-export async function insertVenue(db: Db, ownerUserId: string, input: {
+export async function insertVenue(db: Db | Tx, ownerUserId: string, input: {
   name: string; address: string; areaName: string; city: string;
   latitude?: number; longitude?: number;
+  openTime: string; closeTime: string;
 }) {
   const [venue] = await db.insert(venues).values({
     name: input.name, address: input.address, areaName: input.areaName, city: input.city,
     latitude: input.latitude ?? null, longitude: input.longitude ?? null,
-    ownerUserId, status: "PENDING_REVIEW",
+    openTime: input.openTime, closeTime: input.closeTime,
+    ownerUserId, status: "ACTIVE", reviewedAt: new Date(), reviewNote: "Tự động duyệt khi đăng ký",
   }).returning(venueFields);
   return venue;
 }
@@ -151,10 +157,16 @@ export async function updateVenueById(
   ownerUserId: string,
   values: Partial<typeof venues.$inferInsert>,
 ) {
+  const conditions = [eq(venues.id, venueId), eq(venues.ownerUserId, ownerUserId)];
+  if (values.openTime !== undefined || values.closeTime !== undefined) {
+    // Rechecked by PostgreSQL after a concurrent update acquires the row lock.
+    conditions.push(sql`coalesce(${values.openTime ?? null}, ${venues.openTime}) <
+      coalesce(${values.closeTime ?? null}, ${venues.closeTime})`);
+  }
   const [venue] = await db
     .update(venues)
-    .set({ ...values, status: sql`CASE WHEN ${venues.status} IN ('ACTIVE', 'INACTIVE', 'CLOSED') AND ${venues.suspendedAt} IS NULL THEN 'PENDING_REVIEW' ELSE ${venues.status} END` })
-    .where(and(eq(venues.id, venueId), eq(venues.ownerUserId, ownerUserId)))
+    .set(values)
+    .where(and(...conditions))
     .returning(venueFields);
   return venue;
 }
@@ -190,6 +202,8 @@ export async function findOwnerCourts(
     venueAreaName: venues.areaName,
     venueCity: venues.city,
     venueStatus: venues.status,
+    venueOpenTime: venues.openTime,
+    venueCloseTime: venues.closeTime,
     sportId: sports.id,
     sportCode: sports.code,
     sportName: sports.name,
@@ -223,7 +237,7 @@ export async function findOwnerCourts(
 
   const byCourt = new Map<string, {
     id: string; name: string; status: string; surfaceType: string | null; matchFormats: string[];
-    venue: { id: string; name: string; address: string; areaName: string; city: string; status: string };
+    venue: { id: string; name: string; address: string; areaName: string; city: string; status: string; openTime: string; closeTime: string };
     sport: { id: number; code: string; name: string };
     slots: Array<Record<string, unknown>>;
   }>();
@@ -244,6 +258,8 @@ export async function findOwnerCourts(
           areaName: row.venueAreaName,
           city: row.venueCity,
           status: row.venueStatus,
+          openTime: row.venueOpenTime,
+          closeTime: row.venueCloseTime,
         },
         sport: { id: row.sportId, code: row.sportCode, name: row.sportName },
         slots: [],
@@ -270,7 +286,9 @@ export async function findOwnerCourts(
           status: row.bookingStatus,
           matchRoom: row.matchRoomId ? { id: row.matchRoomId, status: row.matchRoomStatus } : null,
         } : null,
-        availability: row.bookingId ? "BOOKED" : row.lockedAt ? "LOCKED" : "AVAILABLE",
+        availability: row.bookingId ? "BOOKED" : row.lockedAt ||
+          !isWithinVenueHours(row.startsAt!, row.endsAt!, court.venue) ? "LOCKED" : "AVAILABLE",
+        outsideOpeningHours: !isWithinVenueHours(row.startsAt!, row.endsAt!, court.venue),
       });
     }
   }
@@ -284,18 +302,19 @@ export async function findOwnedVenue(db: Db | Tx, venueId: string, ownerUserId: 
     latitude: venues.latitude, longitude: venues.longitude,
     status: venues.status, suspendedAt: venues.suspendedAt,
     createdAt: venues.createdAt,
+    openTime: venues.openTime, closeTime: venues.closeTime,
   }).from(venues)
     .where(and(eq(venues.id, venueId), eq(venues.ownerUserId, ownerUserId))).limit(1);
   return venue;
 }
 
-export async function findActiveSport(db: Db, sportId: number) {
-  const [sport] = await db.select({ id: sports.id, code: sports.code }).from(sports)
+export async function findActiveSport(db: Db | Tx, sportId: number) {
+  const [sport] = await db.select({ id: sports.id, code: sports.code, name: sports.name }).from(sports)
     .where(and(eq(sports.id, sportId), eq(sports.isActive, true))).limit(1);
   return sport;
 }
 
-export async function insertCourt(db: Db, values: typeof courts.$inferInsert) {
+export async function insertCourt(db: Db | Tx, values: typeof courts.$inferInsert) {
   const [court] = await db.insert(courts).values(values).returning();
   return court;
 }
@@ -314,7 +333,8 @@ export async function updateCourtById(
 }
 
 export async function findOwnedCourt(db: Db | Tx, courtId: string, ownerUserId: string) {
-  const [court] = await db.select({ id: courts.id, sportId: courts.sportId, matchFormats: courts.matchFormats }).from(courts)
+  const [court] = await db.select({ id: courts.id, sportId: courts.sportId, matchFormats: courts.matchFormats,
+    openTime: venues.openTime, closeTime: venues.closeTime }).from(courts)
     .innerJoin(venues, eq(courts.venueId, venues.id))
     .where(and(eq(courts.id, courtId), eq(venues.ownerUserId, ownerUserId))).limit(1);
   return court;
@@ -358,7 +378,7 @@ export async function saveCourtSchedule(db: Db | Tx, courtId: string, input: {
 
 export async function lockOwnedActiveCourt(db: Tx, courtId: string, ownerUserId: string,
   requireActive = true) {
-  const [court] = await db.select({ id: courts.id }).from(courts)
+  const [court] = await db.select({ id: courts.id, openTime: venues.openTime, closeTime: venues.closeTime }).from(courts)
     .innerJoin(venues, eq(courts.venueId, venues.id))
     .where(and(eq(courts.id, courtId), eq(venues.ownerUserId, ownerUserId),
       ...(requireActive
@@ -381,7 +401,7 @@ export async function findScheduledActiveCourts(db: Db) {
 }
 
 export async function lockActiveScheduledCourt(db: Tx, courtId: string) {
-  const [court] = await db.select({ id: courts.id }).from(courts)
+  const [court] = await db.select({ id: courts.id, openTime: venues.openTime, closeTime: venues.closeTime }).from(courts)
     .innerJoin(venues, eq(courts.venueId, venues.id))
     .innerJoin(courtSchedules, eq(courtSchedules.courtId, courts.id))
     .where(and(

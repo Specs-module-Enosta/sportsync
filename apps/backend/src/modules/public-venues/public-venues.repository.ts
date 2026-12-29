@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import type { Db } from "../../db/client.js";
 import { courtSlots, courts, sports, venues } from "../../db/schema/index.js";
 import type { PublicVenueQuery } from "./public-venues.schema.js";
+import { slotWithinVenueHours } from "../courts/venue-hours.js";
 
 export type PublicVenue = {
   id: string;
@@ -35,6 +36,7 @@ export function publicVenueStatement(input: PublicVenueQuery, start: Date, end: 
         AND ${courtSlots.startsAt} < ${end}
         AND ${courtSlots.startsAt} > ${now}
         AND ${courtSlots.lockedAt} IS NULL
+        AND ${slotWithinVenueHours}
         AND ${courtSlots.price} > 0
         AND ${courtSlots.price} <= 9999999999
         AND ${courtSlots.price} = trunc(${courtSlots.price})
@@ -115,6 +117,7 @@ export function publicVenueSlotsStatement(id: string, start: Date, end: Date, no
       AND ${courtSlots.startsAt} >= ${start} AND ${courtSlots.startsAt} < ${end}
       AND ${courtSlots.startsAt} > ${now}
       AND ${courtSlots.lockedAt} IS NULL
+      AND ${slotWithinVenueHours}
       AND ${courtSlots.price} > 0 AND ${courtSlots.price} <= 9999999999
       AND ${courtSlots.price} = trunc(${courtSlots.price})
       AND NOT EXISTS (

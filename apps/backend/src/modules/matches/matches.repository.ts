@@ -245,9 +245,13 @@ export async function createRoom(db: Db, actorId: string, input: CreateRoomInput
       };
     } else {
       await tx.execute(sql`SELECT id FROM court_slots WHERE id = ${input.courtSlotId} FOR UPDATE`);
+      await tx.execute(sql`SELECT v.id FROM venues v
+        JOIN courts c ON c.venue_id = v.id JOIN court_slots s ON s.court_id = c.id
+        WHERE s.id = ${input.courtSlotId} FOR SHARE OF v`);
       const [slot] = await tx.select({
         id: courtSlots.id, startsAt: courtSlots.startsAt, endsAt: courtSlots.endsAt, price: courtSlots.price,
         lockedAt: courtSlots.lockedAt,
+        openTime: venues.openTime, closeTime: venues.closeTime,
         courtStatus: courts.status, venueStatus: venues.status, venueName: venues.name, venueAddress: venues.address,
         sportId: sports.id, sportCode: sports.code, active: sports.isActive,
         deposit: sports.defaultDepositAmount,
@@ -262,6 +266,7 @@ export async function createRoom(db: Db, actorId: string, input: CreateRoomInput
         conflict("Court or venue is not active");
       }
       if (slot.lockedAt) conflict("Court slot is locked by the venue");
+      if (!isWithinVenueHours(slot.startsAt, slot.endsAt, slot)) conflict("Khung giờ nằm ngoài giờ hoạt động của cụm sân.");
       if (!slot.active || !SUPPORTED_SPORT_CODES.includes(slot.sportCode) ||
         !slot.deposit || !slot.cutoffMinutes || !slot.holdMinutes || !slot.settlementTimeoutMinutes) {
         conflict("Sport payment configuration is incomplete");
@@ -591,7 +596,7 @@ export async function availableSlots(db: Db, now = new Date()) {
     .innerJoin(venues, eq(venues.id, courts.venueId))
     .innerJoin(sports, eq(sports.id, courts.sportId))
     .where(and(eq(venues.status, "ACTIVE"), eq(courts.status, "ACTIVE"),
-      isNull(courtSlots.lockedAt), gt(courtSlots.startsAt, now), sql`NOT EXISTS (
+      isNull(courtSlots.lockedAt), slotWithinVenueHours, gt(courtSlots.startsAt, now), sql`NOT EXISTS (
       SELECT 1 FROM court_bookings b WHERE b.court_slot_id = ${courtSlots.id}
       AND b.status IN ('PENDING_APPROVAL', 'APPROVED', 'CONFIRMED')
     )`)).orderBy(courtSlots.startsAt).limit(100);
@@ -1025,3 +1030,4 @@ export async function processDueRooms(db: Db) {
   }
   return { processed, failed };
 }
+import { isWithinVenueHours, slotWithinVenueHours } from "../courts/venue-hours.js";

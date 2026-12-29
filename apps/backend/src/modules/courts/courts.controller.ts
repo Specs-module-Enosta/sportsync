@@ -2,6 +2,7 @@ import type { Context } from "hono";
 import { z } from "zod";
 import { withDb } from "../../db/client.js";
 import type { AppEnv } from "../../types.js";
+import { resolveVenueLocation } from "./venue-location.service.js";
 import {
   autoGenerateWeekSlots as autoGenerateWeekSlotsService,
   batchUpdateCourtPricing as batchUpdateCourtPricingService,
@@ -39,7 +40,11 @@ import {
   updateOwnerProfileSchema,
   updateVenueSchema,
   updateVenueStatusSchema,
+<<<<<<< HEAD
   ownerCourtsQuerySchema,
+=======
+  resolveVenueLocationSchema,
+>>>>>>> b184dca0cee2eac2479dab2a99e29b57913d3221
 } from "./courts.schema.js";
 
 export async function getOwnerProfile(c: Context<AppEnv>) {
@@ -67,6 +72,12 @@ export async function getOwnerVenues(c: Context<AppEnv>) {
   const owner = c.get("authUser");
   const data = await withDb(c.env.DATABASE_URL, (db) => listOwnerVenues(db, owner.id));
   return c.json({ data });
+}
+
+export async function postResolveVenueLocation(c: Context<AppEnv>) {
+  const parsed = resolveVenueLocationSchema.safeParse(await c.req.json().catch(() => undefined));
+  if (!parsed.success) return c.json({ error: "Địa điểm không hợp lệ.", details: parsed.error.issues }, 400);
+  return c.json({ data: await resolveVenueLocation(parsed.data) });
 }
 
 export async function postVenue(c: Context<AppEnv>) {

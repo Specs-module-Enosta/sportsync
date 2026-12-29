@@ -64,7 +64,7 @@ export interface AdminRevenueStatement extends ReconciliationStatement {
   venueName: string;
   venueAreaName: string;
   venueCity: string;
-  ownerEmail: string;
+  ownerEmail: string | null;
 }
 
 export const STATEMENT_STATUSES: StatementStatus[] = [

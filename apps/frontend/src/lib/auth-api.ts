@@ -2,7 +2,9 @@ const API_BASE = (import.meta.env.VITE_API_URL || "/api").replace(/\/$/, "");
 
 export interface AuthUser {
   id: string;
-  email: string;
+  email: string | null;
+  username?: string | null;
+  phone?: string | null;
   role: "PLAYER" | "VENUE_OWNER" | "ADMIN";
 }
 
@@ -28,7 +30,7 @@ function clearCachedUserRole() {
 }
 
 async function authRequest<T>(path: string, method: "GET" | "POST",
-  payload?: { email: string; password: string; role?: SignUpRole; displayName?: string; phone?: string }, signal?: AbortSignal): Promise<T> {
+  payload?: object, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`${API_BASE}/users/${path}`, {
     method,
     credentials: "include",
@@ -53,28 +55,35 @@ async function authRequest<T>(path: string, method: "GET" | "POST",
 function checkedUser(value: unknown): AuthUser {
   if (!value || typeof value !== "object" || !("id" in value) ||
     !("email" in value) || !("role" in value) ||
-    typeof value.id !== "string" || typeof value.email !== "string" ||
+    typeof value.id !== "string" || (value.email !== null && typeof value.email !== "string") ||
     !["PLAYER", "VENUE_OWNER", "ADMIN"].includes(String(value.role))) {
     throw new Error("Thông tin tài khoản không hợp lệ.");
   }
   return value as AuthUser;
 }
 
+<<<<<<< HEAD
 export async function signIn(email: string, password: string): Promise<AuthUser> {
   const response = await authRequest<{ user: unknown }>("signIn", "POST", { email, password });
   const user = checkedUser(response.user);
   cacheUserRole(user);
   return user;
+=======
+export async function signIn(identifier: string, password: string): Promise<AuthUser> {
+  const response = await authRequest<{ user: unknown }>("signIn", "POST", { identifier, password });
+  return checkedUser(response.user);
+>>>>>>> b184dca0cee2eac2479dab2a99e29b57913d3221
 }
 
 export async function signUp(
   email: string,
   password: string,
   role: SignUpRole,
-  options?: { displayName?: string; phone?: string },
+  options: { username: string; displayName?: string; phone: string },
 ): Promise<AuthUser> {
   const response = await authRequest<{ user: unknown }>("signUp", "POST", {
-    email,
+    ...(email.trim() ? { email: email.trim() } : {}),
+    username: options.username,
     password,
     role,
     ...(options?.displayName ? { displayName: options.displayName } : {}),
@@ -95,4 +104,8 @@ export async function currentUser(signal?: AbortSignal): Promise<AuthUser> {
 export async function signOut(): Promise<void> {
   await authRequest("signOut", "POST");
   clearCachedUserRole();
+}
+
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  await authRequest("changePassword", "POST", { currentPassword, newPassword });
 }

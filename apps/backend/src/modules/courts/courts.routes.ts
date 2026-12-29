@@ -17,6 +17,7 @@ import {
   patchVenue,
   patchVenueStatus,
   postVenue,
+  postResolveVenueLocation,
   postAutoGenerateWeekSlots,
   postCourt,
   postCourtSlots,
@@ -38,6 +39,7 @@ courtsRoutes.get("/owner-profile", getOwnerProfile);
 courtsRoutes.patch("/owner-profile", patchOwnerProfile);
 courtsRoutes.get("/sports", getActiveSports);
 courtsRoutes.get("/venues", getOwnerVenues);
+courtsRoutes.post("/location/resolve", postResolveVenueLocation);
 courtsRoutes.post("/venues", postVenue);
 courtsRoutes.patch("/venues/:venueId", patchVenue);
 courtsRoutes.patch("/venues/:venueId/status", patchVenueStatus);

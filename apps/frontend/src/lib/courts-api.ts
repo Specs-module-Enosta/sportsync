@@ -2,7 +2,8 @@ const API_BASE = (import.meta.env.VITE_API_URL || "/api").replace(/\/$/, "");
 
 export interface OwnerProfile {
   id: string;
-  email: string;
+  email: string | null;
+  username: string | null;
   phone: string | null;
   displayName: string;
   bio: string;
@@ -27,10 +28,12 @@ export interface OwnerVenue {
   longitude: number | null;
   status: string;
   createdAt?: string;
+  openTime: string;
+  closeTime: string;
 }
 
 export interface AdminVenue extends OwnerVenue {
-  ownerEmail: string;
+  ownerEmail: string | null;
 }
 
 export interface OwnerCourtSlot {
@@ -40,6 +43,7 @@ export interface OwnerCourtSlot {
   price: string;
   lockedAt?: string | null;
   lockReason?: string | null;
+  outsideOpeningHours?: boolean;
   booking: {
     id: string;
     status: string;
@@ -116,7 +120,7 @@ export function getOwnerProfile(signal?: AbortSignal): Promise<OwnerProfile> {
 
 export function updateOwnerProfile(payload: {
   displayName?: string;
-  phone?: string | null;
+  phone?: string;
   bio?: string;
 }): Promise<OwnerProfile> {
   return request<OwnerProfile>("/courts/owner-profile", "PATCH", payload);
@@ -130,6 +134,21 @@ export function getOwnerVenues(signal?: AbortSignal): Promise<OwnerVenue[]> {
   return request<OwnerVenue[]>("/courts/venues", "GET", undefined, signal);
 }
 
+export interface ResolvedVenueLocation {
+  address: string;
+  areaName: string;
+  city: string;
+  latitude: number;
+  longitude: number;
+}
+
+export function resolveVenueLocation(
+  payload: { query: string } | { latitude: number; longitude: number },
+  signal?: AbortSignal,
+): Promise<ResolvedVenueLocation> {
+  return request<ResolvedVenueLocation>("/courts/location/resolve", "POST", payload, signal);
+}
+
 export function createVenue(payload: {
   name: string;
   address: string;
@@ -137,6 +156,9 @@ export function createVenue(payload: {
   city: string;
   latitude?: number;
   longitude?: number;
+  openTime: string;
+  closeTime: string;
+  courts?: Array<{ sportId: number; count: number; matchFormats?: string[] }>;
 }): Promise<OwnerVenue> {
   return request<OwnerVenue>("/courts/venues", "POST", payload);
 }
@@ -150,6 +172,8 @@ export function updateVenue(
     city?: string;
     latitude?: number;
     longitude?: number;
+    openTime?: string;
+    closeTime?: string;
   },
 ): Promise<OwnerVenue> {
   return request<OwnerVenue>(`/courts/venues/${encodeURIComponent(venueId)}`, "PATCH", payload);
