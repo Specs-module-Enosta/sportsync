@@ -234,14 +234,15 @@ function PartnerVenueInfo() {
           return { sportId: sid, count: sportCourtCounts[sid]!,
             matchFormats: SPORT_META[sport.code]?.defaultFormats };
         });
-        const created = await createVenue({ ...fields, courts });
+        const created = await createVenue({ ...fields, courts }, venueImage ?? undefined);
         announceNotificationRefresh();
         navigate("/doi-tac/them-san", {
           state: { venueId: created.id, sportId: selectedSportIds[0] ? String(selectedSportIds[0]) : "" },
         });
         return;
       } else {
-        const updated = await updateVenue(selectedId, fields);
+        let updated = await updateVenue(selectedId, fields);
+        if (venueImage) updated = await uploadVenueImage(selectedId, venueImage);
         announceNotificationRefresh();
         setSelectedId(updated.id);
       }

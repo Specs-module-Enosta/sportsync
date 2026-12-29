@@ -49,15 +49,21 @@ test("baseline migration creates the full schema including profile and match loc
   assert.match(completionSql, /ADD COLUMN IF NOT EXISTS "open_time" varchar\(5\) DEFAULT '00:00' NOT NULL/);
   assert.match(completionSql, /ADD COLUMN IF NOT EXISTS "close_time" varchar\(5\) DEFAULT '24:00' NOT NULL/);
   assert.match(completionSql, /IF NOT EXISTS \([\s\S]*users_username_unique/);
-  assert.equal(journal.entries.length, 5);
-  assert.deepEqual(journal.entries.map((entry) => entry.idx), [0, 1, 2, 3, 4]);
+  assert.equal(journal.entries.length, 6);
+  assert.deepEqual(journal.entries.map((entry) => entry.idx), [0, 1, 2, 3, 4, 5]);
   assert.equal(journal.entries[0].tag, "0000_baseline");
   assert.equal(journal.entries[1].tag, "0001_wallet_payment");
   assert.equal(journal.entries[2].tag, "0002_venue_coordinates_and_match_formats");
   assert.equal(journal.entries[3].tag, "0003_notification_center");
   assert.equal(journal.entries[4].tag, "0004_account_venue_completion");
+  assert.equal(journal.entries[5].tag, "0005_venue_images_and_match_room");
   const snapshots = readdirSync(metadata).filter((name) => name.endsWith("_snapshot.json")).sort();
-  assert.deepEqual(snapshots, ["0000_snapshot.json", "0001_snapshot.json", "0002_snapshot.json", "0003_snapshot.json", "0004_snapshot.json"]);
+  assert.deepEqual(snapshots, ["0000_snapshot.json", "0001_snapshot.json", "0002_snapshot.json", "0003_snapshot.json", "0004_snapshot.json", "0005_snapshot.json"]);
+  const mergedSql = readFileSync(`${migrations}0005_venue_images_and_match_room.sql`, "utf8");
+  assert.match(mergedSql, /ADD COLUMN IF NOT EXISTS "image_url" text/);
+  assert.match(mergedSql, /ADD COLUMN IF NOT EXISTS "image_public_id" text/);
+  assert.match(mergedSql, /ADD COLUMN IF NOT EXISTS "match_room_id" uuid/);
+  assert.match(mergedSql, /CREATE INDEX IF NOT EXISTS "court_bookings_match_room_idx"/);
 
   const userColumns = getTableColumns(users);
   assert.equal(userColumns.email.notNull, false);

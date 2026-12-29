@@ -9,6 +9,7 @@ export interface PartnerLocationDraft {
   venueAddress: string;
   date: string;
   courtSlotId: string;
+  courtSlotIds?: string[];
   courtName: string;
   sportCode: string;
   startsAt: string;
@@ -23,7 +24,6 @@ export type TeamLevel = "BEGINNER" | "INTERMEDIATE" | "ADVANCED" | "ANY";
 
 export interface CreateTeamDraft {
   ownerUserId?: string;
-  profileUpdated?: boolean;
   sportCode?: MatchSportCode;
   teamName?: string;
   playType?: TeamPlayType;
@@ -58,7 +58,7 @@ export function clearCreateTeamDraft(): void {
   try {
     const ownerUserId = readCreateTeamDraft().ownerUserId;
     // Keep only the account boundary, so a second team in the same session survives
-    // reloads while its profile confirmation and all previous team fields are reset.
+    // reloads while all previous team fields are reset.
     if (ownerUserId) window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ ownerUserId }));
     else window.sessionStorage.removeItem(STORAGE_KEY);
   } catch {
@@ -99,7 +99,9 @@ export interface TeamFinance {
   hostDeposit: number;
   memberCount: number;
   expectedMemberDeposits: number;
+  expectedTotalDeposits: number;
   captainTopUp: number;
+  captainTotal: number;
   equalShare: number;
   roundingDifference: number;
   cutoffAt: string;
@@ -110,6 +112,9 @@ export interface TeamFinance {
 export function computeTeamFinance(input: TeamFinanceInput): TeamFinance {
   const memberCount = Math.max(0, input.maxPlayers - 1);
   const expectedMemberDeposits = memberCount * input.depositAmount;
+  // The captain also pays a deposit, so the top-up only covers what all
+  // deposits together do not: court price - (all members x deposit).
+  const expectedTotalDeposits = Math.max(0, input.maxPlayers) * input.depositAmount;
   const courtPrice = Math.max(0, input.courtPrice);
   const equalShare = input.maxPlayers > 0
     ? Math.ceil(courtPrice / input.maxPlayers / 1_000) * 1_000
@@ -120,7 +125,9 @@ export function computeTeamFinance(input: TeamFinanceInput): TeamFinance {
     hostDeposit: input.depositAmount,
     memberCount,
     expectedMemberDeposits,
-    captainTopUp: Math.max(0, courtPrice - expectedMemberDeposits),
+    expectedTotalDeposits,
+    captainTopUp: Math.max(0, courtPrice - expectedTotalDeposits),
+    captainTotal: input.depositAmount + Math.max(0, courtPrice - expectedTotalDeposits),
     equalShare,
     roundingDifference: equalShare * input.maxPlayers - courtPrice,
     cutoffAt: new Date(cutoffMs).toISOString(),

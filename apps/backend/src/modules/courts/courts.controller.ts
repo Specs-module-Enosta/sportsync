@@ -113,8 +113,15 @@ export async function postVenue(c: Context<AppEnv>) {
   } else body = await c.req.json().catch(() => undefined);
   const parsed = createVenueSchema.safeParse(body);
   if (!parsed.success) return c.json({ error: "Invalid request body", details: parsed.error.issues }, 400);
-  const data = await withDb(c.env.DATABASE_URL, (db) =>
-    createVenueService(db, c.get("authUser").id, parsed.data));
+  const imageAsset = image ? await uploadVenueImage(c.env.CLOUDINARY_URL, image) : undefined;
+  let data;
+  try {
+    data = await withDb(c.env.DATABASE_URL, (db) =>
+      createVenueService(db, c.get("authUser").id, parsed.data, imageAsset));
+  } catch (error) {
+    if (imageAsset) await cleanupVenueImage(c.env.CLOUDINARY_URL, imageAsset.imagePublicId);
+    throw error;
+  }
   schedulePush(c);
   return c.json({ data }, 201);
 }
@@ -185,8 +192,10 @@ export async function deleteVenue(c: Context<AppEnv>) {
   const data = await withDb(c.env.DATABASE_URL, (db) =>
     deleteVenueService(db, owner.id, parsedId.data),
   );
+  if (data.imagePublicId) await cleanupVenueImage(c.env.CLOUDINARY_URL, data.imagePublicId);
+  const { imagePublicId: _imagePublicId, ...venue } = data;
   schedulePush(c);
-  return c.json({ data });
+  return c.json({ data: venue });
 }
 
 export async function getOwnerCourts(c: Context<AppEnv>) {

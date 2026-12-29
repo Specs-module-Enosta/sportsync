@@ -170,12 +170,17 @@ test("venue hours use Vietnam local time, allow 24:00 boundaries and reject cros
 
 test("both direct bookings and team creation reject slots outside venue hours before writes", async () => {
   const slot = {
-    id, startsAt: new Date("2099-01-01T06:00:00+07:00"), endsAt: new Date("2099-01-01T07:00:00+07:00"),
+    id, courtId: id, venueId: id, startsAt: new Date("2099-01-01T06:00:00+07:00"),
+    endsAt: new Date("2099-01-01T07:00:00+07:00"),
     courtStatus: "ACTIVE", venueStatus: "ACTIVE", lockedAt: null,
     openTime: "08:00", closeTime: "22:00", price: "100000",
     sportActive: true, sportCode: "BADMINTON",
   };
-  const chain = { innerJoin: () => chain, where: async () => [slot] };
+  const rows = [slot];
+  const chain = {
+    innerJoin: () => chain, where: () => chain, orderBy: () => chain,
+    for: async () => [], then: (resolve, reject) => Promise.resolve(rows).then(resolve, reject),
+  };
   let writes = 0;
   const tx = { execute: async () => {}, select: () => ({ from: () => chain }),
     insert: () => { writes++; throw new Error("Unexpected insert"); } };

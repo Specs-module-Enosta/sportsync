@@ -43,7 +43,7 @@ export async function listMatches(c: C) {
   }
   const parsed = openMatchesQuerySchema.safeParse(Object.fromEntries(params));
   if (!parsed.success) return c.json({ error: "Invalid query" }, 400);
-  return c.json(await service.matches(c.env, parsed.data));
+  return c.json(await service.matches(c.env, parsed.data, user(c).id));
 }
 export async function listSlots(c: C) {
   return c.json(await service.slots(c.env));

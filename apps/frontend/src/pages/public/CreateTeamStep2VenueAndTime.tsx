@@ -62,7 +62,9 @@ function CreateTeamStep2VenueTime() {
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState("");
   const [detailsRevision, setDetailsRevision] = useState(0);
-  const [selectedSlotId, setSelectedSlotId] = useState(savedPartner?.courtSlotId ?? "");
+  const [selectedSlotIds, setSelectedSlotIds] = useState<string[]>(
+    savedPartner?.courtSlotIds ?? (savedPartner?.courtSlotId ? [savedPartner.courtSlotId] : []),
+  );
 
   const dateValid = validVenueDate(date);
 
@@ -99,9 +101,9 @@ function CreateTeamStep2VenueTime() {
       setVenueDetails(details);
       setDetailsNow(now);
       setDetailsError("");
-      setSelectedSlotId((current) => details.slots.some((slot) =>
-        slot.id === current && slot.cutoffMinutes !== null &&
-        Date.parse(slot.startsAt) - slot.cutoffMinutes * 60_000 > now) ? current : "");
+      setSelectedSlotIds((current) => current.filter((id) => details.slots.some((slot) =>
+        slot.id === id && slot.cutoffMinutes !== null &&
+        Date.parse(slot.startsAt) - slot.cutoffMinutes * 60_000 > now)));
     }).catch((cause: unknown) => {
       if (!controller.signal.aborted) {
         setDetailsError(cause instanceof Error ? cause.message : "Không thể tải khung giờ của sân.");
@@ -114,7 +116,7 @@ function CreateTeamStep2VenueTime() {
 
   function changeDate(value: string) {
     setDate(value);
-    setSelectedSlotId("");
+    setSelectedSlotIds([]);
     setVenuesLoading(true);
     if (selectedVenueId) {
       setVenueDetails(null);
@@ -133,17 +135,43 @@ function CreateTeamStep2VenueTime() {
   const bookableSlots = (venueDetails?.slots ?? []).filter((slot) =>
     slot.cutoffMinutes !== null &&
     Date.parse(slot.startsAt) - slot.cutoffMinutes * 60_000 > detailsNow);
-  const selectedSlot = bookableSlots.find((slot) => slot.id === selectedSlotId);
-  const selectedSlotCutoffAt = selectedSlot && selectedSlot.cutoffMinutes !== null
-    ? new Date(Date.parse(selectedSlot.startsAt) - selectedSlot.cutoffMinutes * 60_000).toISOString()
+  const selectedSlots = bookableSlots
+    .filter((slot) => selectedSlotIds.includes(slot.id))
+    .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  const firstSlot = selectedSlots[0];
+  const lastSlot = selectedSlots[selectedSlots.length - 1];
+  const selectionPrice = selectedSlots.reduce((sum, slot) => sum + slot.price, 0);
+  const selectedSlotCutoffAt = firstSlot && firstSlot.cutoffMinutes !== null
+    ? new Date(Date.parse(firstSlot.startsAt) - firstSlot.cutoffMinutes * 60_000).toISOString()
     : null;
+
+  function toggleSlot(slot: PublicVenueDetails["slots"][number]) {
+    setSelectedSlotIds((current) => {
+      const chosen = bookableSlots
+        .filter((item) => current.includes(item.id))
+        .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+      if (chosen.length === 0) return [slot.id];
+      // A match plays on one court, so a slot on another court starts a new selection.
+      if (chosen.some((item) => item.courtId !== slot.courtId)) return [slot.id];
+      if (chosen.some((item) => item.id === slot.id)) {
+        return chosen.filter((item) => item.id !== slot.id).map((item) => item.id);
+      }
+      const next = [...chosen, slot].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+      const contiguous = next.every((item, index) => index === 0 ||
+        Date.parse(next[index - 1].endsAt) === Date.parse(item.startsAt));
+      // Pick non-adjacent slots as a fresh one-hour selection.
+      if (!contiguous) return [slot.id];
+      if (next.length > 6) return current;
+      return next.map((item) => item.id);
+    });
+  }
   const selectedVenueName = venueDetails?.name ?? selectedVenue?.name ?? savedPartner?.venueName ?? "";
   const selectedVenueAddress = venueDetails?.address ?? selectedVenue?.address ?? savedPartner?.venueAddress ?? "";
 
   function continueToFund() {
     setFormError("");
-    if (!selectedVenueId || !selectedSlot || !venueDetails) {
-      setFormError("Hãy chọn sân đối tác và một khung giờ còn trống.");
+    if (!selectedVenueId || !firstSlot || !lastSlot || !venueDetails) {
+      setFormError("Hãy chọn sân đối tác và ít nhất một khung giờ còn trống.");
       return;
     }
     const location: CreateTeamLocationDraft = {
@@ -152,12 +180,13 @@ function CreateTeamStep2VenueTime() {
       venueName: venueDetails.name,
       venueAddress: venueDetails.address,
       date,
-      courtSlotId: selectedSlot.id,
-      courtName: selectedSlot.courtName,
-      sportCode: selectedSlot.sportCode,
-      startsAt: selectedSlot.startsAt,
-      endsAt: selectedSlot.endsAt,
-      price: selectedSlot.price,
+      courtSlotId: firstSlot.id,
+      courtSlotIds: selectedSlots.map((slot) => slot.id),
+      courtName: firstSlot.courtName,
+      sportCode: firstSlot.sportCode,
+      startsAt: firstSlot.startsAt,
+      endsAt: lastSlot.endsAt,
+      price: selectionPrice,
     };
     saveCreateTeamDraft({ location });
     navigate("/tao-doi-3-thiet-lap-quy-chung");
@@ -214,7 +243,7 @@ function CreateTeamStep2VenueTime() {
                       <button
                         key={venue.id}
                         type="button"
-                        onClick={() => { setSelectedVenueId(venue.id); setSelectedSlotId(""); setVenueDetails(null); setDetailsLoading(true); }}
+                        onClick={() => { setSelectedVenueId(venue.id); setSelectedSlotIds([]); setVenueDetails(null); setDetailsLoading(true); }}
                         className={`w-full rounded-md border px-4 py-3 text-left ${selectedVenueId === venue.id ? "border-brand-600 bg-brand-50" : "border-neutral-300 bg-white"}`}
                       >
                         <strong className="block text-body-bold text-default-font">{venue.name}</strong>
@@ -243,30 +272,40 @@ function CreateTeamStep2VenueTime() {
                     <p role="status" className="text-body text-neutral-600">Các khung giờ còn trống đều đã quá hạn đóng cọc cho trận đấu. Hãy chọn ngày khác.</p>
                   )}
                   {!detailsLoading && !detailsError && bookableSlots.length > 0 && (
-                    <div className="flex w-full flex-wrap gap-2 items-stretch">
-                      {bookableSlots.map((slot) => (
-                        <button
-                          key={slot.id}
-                          type="button"
-                          onClick={() => setSelectedSlotId(slot.id)}
-                          className={`rounded-md border px-3 py-2 text-body ${selectedSlotId === slot.id ? "border-brand-600 bg-brand-600 text-white" : "border-neutral-300 bg-white text-default-font"}`}
-                        >
-                          {slot.courtName} · {formatVietnamTime(slot.startsAt)}–{formatVietnamTime(slot.endsAt)} · {formatVnd(slot.price)}
-                        </button>
-                      ))}
+                    <div className="flex w-full flex-col gap-2">
+                      <p className="text-caption font-caption text-neutral-600">
+                        Chọn một hoặc nhiều khung giờ liền nhau trên cùng một sân (tối đa 6 tiếng). Bấm lại để bỏ chọn.
+                      </p>
+                      <div className="flex w-full flex-wrap gap-2 items-stretch">
+                        {bookableSlots.map((slot) => (
+                          <button
+                            key={slot.id}
+                            type="button"
+                            aria-pressed={selectedSlotIds.includes(slot.id)}
+                            onClick={() => toggleSlot(slot)}
+                            className={`rounded-md border px-3 py-2 text-body ${selectedSlotIds.includes(slot.id) ? "border-brand-600 bg-brand-600 text-white" : "border-neutral-300 bg-white text-default-font"}`}
+                          >
+                            {slot.courtName} · {formatVietnamTime(slot.startsAt)}–{formatVietnamTime(slot.endsAt)} · {formatVnd(slot.price)}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   )}
                 </div>
               )}
-              {selectedSlot && (
+              {firstSlot && lastSlot && (
                 <div className="flex w-full flex-col items-start gap-3 rounded-md border border-solid border-brand-600 bg-brand-50 px-4 py-4">
                   <div className="flex w-full items-start justify-between gap-3">
+                    <span className="text-body font-body text-neutral-700">Số khung giờ</span>
+                    <span className="text-body-bold font-body-bold text-default-font">{selectedSlots.length} tiếng</span>
+                  </div>
+                  <div className="flex w-full items-start justify-between gap-3">
                     <span className="text-body font-body text-neutral-700">Giờ bắt đầu</span>
-                    <span className="text-body-bold font-body-bold text-default-font">{formatDateDotTime(selectedSlot.startsAt)}</span>
+                    <span className="text-body-bold font-body-bold text-default-font">{formatDateDotTime(firstSlot.startsAt)}</span>
                   </div>
                   <div className="flex w-full items-start justify-between gap-3">
                     <span className="text-body font-body text-neutral-700">Giờ kết thúc</span>
-                    <span className="text-body-bold font-body-bold text-default-font">{formatDateDotTime(selectedSlot.endsAt)}</span>
+                    <span className="text-body-bold font-body-bold text-default-font">{formatDateDotTime(lastSlot.endsAt)}</span>
                   </div>
                   {selectedSlotCutoffAt && (
                     <div className="flex w-full items-start justify-between gap-3">
@@ -277,7 +316,7 @@ function CreateTeamStep2VenueTime() {
                   <hr className="w-full border-neutral-200" />
                   <div className="flex w-full items-start justify-between gap-3">
                     <span className="text-body font-body text-default-font">Tổng chi phí thuê sân</span>
-                    <span className="text-heading-3 font-heading-3 text-default-font">{formatVnd(selectedSlot.price)}</span>
+                    <span className="text-heading-3 font-heading-3 text-default-font">{formatVnd(selectionPrice)}</span>
                   </div>
                 </div>
               )}

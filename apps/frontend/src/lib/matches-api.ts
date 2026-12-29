@@ -305,6 +305,7 @@ export interface TeamDetailsInput {
 
 export type CreateMatchInput = TeamDetailsInput & {
   courtSlotId: string;
+  courtSlotIds?: string[];
   minPlayers: number;
   maxPlayers: number;
 };

@@ -168,6 +168,7 @@ export async function createVenue(
       city: input.city,
       openTime: input.openTime,
       closeTime: input.closeTime,
+      ...image,
       courtCount: initialCourts.reduce((total, group) => total + group.count, 0),
       ...(coordinates ?? {}),
     });
@@ -445,7 +446,7 @@ export async function deleteVenue(db: Db, ownerUserId: string, venueId: string) 
       targetUrl: "/doi-tac/thong-tin-cum-san",
       dedupeKey: `venue:deleted:${deleted.id}`,
     });
-    return deleted;
+    return { ...deleted, imagePublicId: venue.imagePublicId };
   });
 }
 

@@ -1,4 +1,4 @@
-import { and, eq, gt, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import type { Db, Tx } from "../../db/client.js";
 import {
@@ -73,6 +73,18 @@ async function notifyParticipants(tx: Tx, roomId: string, type: string, body: st
   for (const userId of new Set(participants.map((item) => item.userId))) {
     await notice(tx, userId, roomId, type, body, `${dedupeKey}:${userId}`);
   }
+}
+// A match can reserve several consecutive slots. The first booking is stored on the room;
+// the other bookings point back to the room through match_room_id.
+function roomBookingsFilter(roomId: string, courtBookingId: string | null) {
+  return courtBookingId
+    ? or(eq(courtBookings.id, courtBookingId), eq(courtBookings.matchRoomId, roomId))
+    : eq(courtBookings.matchRoomId, roomId);
+}
+async function confirmRoomBookings(tx: Tx, room: typeof matchRooms.$inferSelect) {
+  if (!room.courtBookingId) return;
+  await tx.update(courtBookings).set({ status: "CONFIRMED" })
+    .where(roomBookingsFilter(room.id, room.courtBookingId));
 }
 async function venueOwner(tx: Connection, bookingId: string) {
   const [venue] = await tx.select({ ownerId: venues.ownerUserId }).from(venues)
@@ -188,10 +200,7 @@ async function applyPaidPayment(tx: Tx, room: typeof matchRooms.$inferSelect,
       } else if (total === courtPrice(room)) {
         await tx.update(matchRooms).set({ status: "CONFIRMED", closedAt: now })
           .where(eq(matchRooms.id, room.id));
-        if (room.courtBookingId) {
-          await tx.update(courtBookings).set({ status: "CONFIRMED" })
-            .where(eq(courtBookings.id, room.courtBookingId));
-        }
+        await confirmRoomBookings(tx, room);
         await notifyParticipants(tx, room.id, "MATCH_CONFIRMED",
           room.courtBookingId ? "Trận đã đủ tiền và được sân duyệt." : "Trận đã đủ tiền và được xác nhận.",
           `match:${room.id}:confirmed`);
@@ -224,9 +233,8 @@ async function cancelLocked(tx: Tx, room: typeof matchRooms.$inferSelect, reason
     .where(eq(matchRooms.id, room.id));
   await tx.update(matchPayments).set({ status: "CANCELLED" }).where(and(
     eq(matchPayments.matchRoomId, room.id), eq(matchPayments.status, "PENDING")));
-  if (room.courtBookingId) {
-    await tx.update(courtBookings).set({ status: CANCELLED }).where(eq(courtBookings.id, room.courtBookingId));
-  }
+  await tx.update(courtBookings).set({ status: CANCELLED })
+    .where(roomBookingsFilter(room.id, room.courtBookingId));
   const paid = await tx.select().from(matchPayments).where(and(eq(matchPayments.matchRoomId, room.id),
     eq(matchPayments.status, PAID)));
   for (const payment of paid) await refundPayment(tx, payment, reason);
@@ -243,7 +251,7 @@ type TeamDetailsInput = {
   teamName?: string; description?: string; playType?: string; level?: string;
 };
 type CreateRoomInput = TeamDetailsInput & (
-  | { courtSlotId: string; minPlayers: number; maxPlayers: number }
+  | { courtSlotId?: string; courtSlotIds?: string[]; minPlayers: number; maxPlayers: number }
   | { locationType: "MANUAL"; sportCode: string; locationName: string; locationAddress: string;
       startsAt: string; endsAt: string; courtPrice: number; minPlayers: number; maxPlayers: number });
 
@@ -254,7 +262,7 @@ export async function createRoom(db: Db, actorId: string, input: CreateRoomInput
     let location: { sportId: number; locationName: string; locationAddress: string;
       startsAt: Date; endsAt: Date; courtPrice: number; deposit: number;
       cutoffMinutes: number; holdMinutes: number; settlementTimeoutMinutes: number };
-    let partnerSlot: { id: string; price: string } | null = null;
+    let partnerSlots: { id: string; price: string }[] = [];
     if ("locationType" in input) {
       const [sport] = await tx.select().from(sports)
         .where(and(eq(sports.code, input.sportCode), eq(sports.isActive, true)));
@@ -275,15 +283,22 @@ export async function createRoom(db: Db, actorId: string, input: CreateRoomInput
         settlementTimeoutMinutes: sport.settlementTimeoutMinutes,
       };
     } else {
-      await tx.execute(sql`SELECT id FROM court_slots WHERE id = ${input.courtSlotId} FOR UPDATE`);
-      await tx.execute(sql`SELECT v.id FROM venues v
-        JOIN courts c ON c.venue_id = v.id JOIN court_slots s ON s.court_id = c.id
-        WHERE s.id = ${input.courtSlotId} FOR SHARE OF v`);
-      const [slot] = await tx.select({
-        id: courtSlots.id, startsAt: courtSlots.startsAt, endsAt: courtSlots.endsAt, price: courtSlots.price,
+      const slotIds = [...new Set(input.courtSlotIds?.length
+        ? input.courtSlotIds
+        : input.courtSlotId ? [input.courtSlotId] : [])].sort();
+      if (slotIds.length === 0) conflict("Hãy chọn ít nhất một khung giờ.");
+      if (slotIds.length > 6) conflict("Mỗi trận chỉ đặt tối đa 6 khung giờ liền nhau.");
+      // Lock in a stable order so two multi-slot requests cannot deadlock each other.
+      for (const id of slotIds) {
+        await tx.execute(sql`SELECT id FROM court_slots WHERE id = ${id} FOR UPDATE`);
+      }
+      const slots = await tx.select({
+        id: courtSlots.id, courtId: courtSlots.courtId,
+        startsAt: courtSlots.startsAt, endsAt: courtSlots.endsAt, price: courtSlots.price,
         lockedAt: courtSlots.lockedAt,
         openTime: venues.openTime, closeTime: venues.closeTime,
-        courtStatus: courts.status, venueStatus: venues.status, venueName: venues.name, venueAddress: venues.address,
+        courtStatus: courts.status, venueStatus: venues.status, venueId: venues.id,
+        venueName: venues.name, venueAddress: venues.address,
         sportId: sports.id, sportCode: sports.code, active: sports.isActive,
         deposit: sports.defaultDepositAmount,
         cutoffMinutes: sports.cutoffMinutes, holdMinutes: sports.holdMinutes,
@@ -291,24 +306,39 @@ export async function createRoom(db: Db, actorId: string, input: CreateRoomInput
       }).from(courtSlots).innerJoin(courts, eq(courts.id, courtSlots.courtId))
         .innerJoin(venues, eq(venues.id, courts.venueId))
         .innerJoin(sports, eq(sports.id, courts.sportId))
-        .where(eq(courtSlots.id, input.courtSlotId));
-      if (!slot) throw new HTTPException(404, { message: "Court slot not found" });
-      if (slot.venueStatus !== "ACTIVE" || slot.courtStatus !== "ACTIVE") {
-        conflict("Court or venue is not active");
+        .where(inArray(courtSlots.id, slotIds))
+        .orderBy(courtSlots.startsAt);
+      if (slots.length !== slotIds.length) throw new HTTPException(404, { message: "Court slot not found" });
+      const [firstSlot] = slots;
+      const lastSlot = slots[slots.length - 1];
+      await tx.select({ id: venues.id }).from(venues)
+        .where(eq(venues.id, firstSlot.venueId)).for("share");
+      for (const slot of slots) {
+        if (slot.courtId !== firstSlot.courtId) conflict("Các khung giờ đã chọn phải cùng một sân.");
+        if (slot.venueStatus !== "ACTIVE" || slot.courtStatus !== "ACTIVE") {
+          conflict("Court or venue is not active");
+        }
+        if (slot.lockedAt) conflict("Court slot is locked by the venue");
+        if (!isWithinVenueHours(slot.startsAt, slot.endsAt, slot)) conflict("Khung giờ nằm ngoài giờ hoạt động của cụm sân.");
+        if (!slot.active || !SUPPORTED_SPORT_CODES.includes(slot.sportCode) ||
+          !slot.deposit || !slot.cutoffMinutes || !slot.holdMinutes || !slot.settlementTimeoutMinutes) {
+          conflict("Sport payment configuration is incomplete");
+        }
       }
-      if (slot.lockedAt) conflict("Court slot is locked by the venue");
-      if (!isWithinVenueHours(slot.startsAt, slot.endsAt, slot)) conflict("Khung giờ nằm ngoài giờ hoạt động của cụm sân.");
-      if (!slot.active || !SUPPORTED_SPORT_CODES.includes(slot.sportCode) ||
-        !slot.deposit || !slot.cutoffMinutes || !slot.holdMinutes || !slot.settlementTimeoutMinutes) {
-        conflict("Sport payment configuration is incomplete");
+      for (let index = 1; index < slots.length; index += 1) {
+        if (slots[index - 1].endsAt.getTime() !== slots[index].startsAt.getTime()) {
+          conflict("Các khung giờ đã chọn phải liền nhau.");
+        }
       }
       location = {
-        sportId: slot.sportId, locationName: slot.venueName, locationAddress: slot.venueAddress,
-        startsAt: slot.startsAt, endsAt: slot.endsAt, courtPrice: Number(slot.price), deposit: slot.deposit,
-        cutoffMinutes: slot.cutoffMinutes, holdMinutes: slot.holdMinutes,
-        settlementTimeoutMinutes: slot.settlementTimeoutMinutes,
+        sportId: firstSlot.sportId, locationName: firstSlot.venueName, locationAddress: firstSlot.venueAddress,
+        startsAt: firstSlot.startsAt, endsAt: lastSlot.endsAt,
+        courtPrice: slots.reduce((sum, slot) => sum + Number(slot.price), 0),
+        deposit: firstSlot.deposit!,
+        cutoffMinutes: firstSlot.cutoffMinutes!, holdMinutes: firstSlot.holdMinutes!,
+        settlementTimeoutMinutes: firstSlot.settlementTimeoutMinutes!,
       };
-      partnerSlot = { id: slot.id, price: slot.price };
+      partnerSlots = slots.map((slot) => ({ id: slot.id, price: slot.price }));
     }
     const courtPrice = location.courtPrice;
     if (!Number.isSafeInteger(courtPrice) || courtPrice <= 0 || courtPrice > 2_147_483_647 ||
@@ -319,19 +349,24 @@ export async function createRoom(db: Db, actorId: string, input: CreateRoomInput
     const holdExpiresAt = new Date(Math.min(cutoffAt.getTime(), now.getTime() + holdMinutes * 60_000));
     let bookingStatus = "APPROVED";
     let bookingId: string | null = null;
-    if (partnerSlot) {
+    const extraBookingIds: string[] = [];
+    for (const partnerSlot of partnerSlots) {
       const [booking] = await tx.insert(courtBookings).values({
         courtSlotId: partnerSlot.id, bookedByUserId: actorId, bookingType: "MATCH",
         status: "PENDING_APPROVAL", totalPrice: partnerSlot.price, depositAmount: String(location.deposit),
         holdExpiresAt: cutoffAt,
       }).onConflictDoNothing().returning();
       if (!booking) conflict("Court slot is already reserved");
-      bookingId = booking.id;
-      bookingStatus = booking.status;
+      if (!bookingId) {
+        bookingId = booking.id;
+        bookingStatus = booking.status;
+      } else {
+        extraBookingIds.push(booking.id);
+      }
     }
     const [room] = await tx.insert(matchRooms).values({
       hostUserId: actorId, courtBookingId: bookingId,
-      locationType: partnerSlot ? "PARTNER_VENUE" : "MANUAL",
+      locationType: partnerSlots.length ? "PARTNER_VENUE" : "MANUAL",
       sportId: location.sportId, locationName: location.locationName, locationAddress: location.locationAddress,
       teamName: input.teamName ?? "", description: input.description ?? "",
       playType: input.playType ?? "FRIENDLY", level: input.level ?? "ANY",
@@ -341,10 +376,16 @@ export async function createRoom(db: Db, actorId: string, input: CreateRoomInput
       depositAmount: location.deposit, courtPrice,
       holdMinutes, settlementTimeoutMinutes: location.settlementTimeoutMinutes,
     }).returning();
+    if (extraBookingIds.length) {
+      await tx.update(courtBookings).set({ matchRoomId: room.id })
+        .where(inArray(courtBookings.id, extraBookingIds));
+    }
     const [participant] = await tx.insert(matchParticipants).values({
       matchRoomId: room.id, userId: actorId, status: HOLD, joinedAt: now, holdExpiresAt,
     }).returning();
-    const payment = await createPayment(tx, room.id, actorId, participant.id, "DEPOSIT", location.deposit, holdExpiresAt);
+    // The host pays the deposit plus the top-up for a full team up front, so the court price is covered.
+    const captainAmount = courtPrice - (input.maxPlayers - 1) * location.deposit;
+    const payment = await createPayment(tx, room.id, actorId, participant.id, "DEPOSIT", captainAmount, holdExpiresAt);
     if (bookingId) {
       const ownerId = await venueOwner(tx, bookingId);
       if (ownerId) await notice(tx, ownerId, room.id, "BOOKING_REQUEST", "Có yêu cầu đặt sân mới cần duyệt.",
@@ -512,6 +553,14 @@ export async function getOwnedPayment(db: Db, roomId: string, actorId: string, k
     return payment;
   });
 }
+/** Pending match payments that already hold a provider link; used to reconcile with PayOS. */
+export function syncCandidatePayments(db: Db, roomId: string) {
+  return db.select({
+    orderCode: matchPayments.orderCode, status: matchPayments.status, checkoutUrl: matchPayments.checkoutUrl,
+  }).from(matchPayments).where(and(
+    eq(matchPayments.matchRoomId, roomId), isNotNull(matchPayments.checkoutUrl),
+    inArray(matchPayments.status, ["PENDING", "EXPIRED"])));
+}
 export async function savePaymentLink(db: Db, paymentId: string, link: { checkoutUrl: string; qrCode: string }) {
   const [payment] = await db.update(matchPayments).set(link)
     .where(and(eq(matchPayments.id, paymentId), eq(matchPayments.status, "PENDING")))
@@ -564,15 +613,19 @@ export async function cancelRoom(db: Db, roomId: string, actorId: string, role: 
 export async function decideRoomBooking(db: Db, bookingId: string, actorId: string,
   decision: "APPROVED" | "REJECTED", reason: string | undefined) {
   return db.transaction(async (tx) => {
-    const [found] = await tx.select({ roomId: matchRooms.id, ownerId: venues.ownerUserId })
-      .from(matchRooms).innerJoin(courtBookings, eq(courtBookings.id, matchRooms.courtBookingId))
+    const [found] = await tx.select({ roomId: courtBookings.matchRoomId, ownerId: venues.ownerUserId })
+      .from(courtBookings)
       .innerJoin(courtSlots, eq(courtSlots.id, courtBookings.courtSlotId))
       .innerJoin(courts, eq(courts.id, courtSlots.courtId))
       .innerJoin(venues, eq(venues.id, courts.venueId))
       .where(eq(courtBookings.id, bookingId));
     if (!found) throw new HTTPException(404, { message: "Booking not found" });
     if (found.ownerId !== actorId) throw new HTTPException(403, { message: "Not your venue" });
-    const room = await lockRoom(tx, found.roomId);
+    const [owner] = await tx.select({ roomId: matchRooms.id }).from(matchRooms)
+      .where(eq(matchRooms.courtBookingId, bookingId));
+    const roomId = found.roomId ?? owner?.roomId;
+    if (!roomId) throw new HTTPException(404, { message: "Booking not found" });
+    const room = await lockRoom(tx, roomId);
     const now = new Date();
     const [booking] = await tx.select().from(courtBookings).where(eq(courtBookings.id, bookingId));
     if (booking.status !== "PENDING_APPROVAL" || room.cutoffAt <= now ||
@@ -580,7 +633,8 @@ export async function decideRoomBooking(db: Db, bookingId: string, actorId: stri
     if (decision === "REJECTED") {
       await cancelLocked(tx, room, reason ?? "VENUE_REJECTED", actorId, now);
     } else {
-      await tx.update(courtBookings).set({ status: "APPROVED" }).where(eq(courtBookings.id, bookingId));
+      await tx.update(courtBookings).set({ status: "APPROVED" })
+        .where(roomBookingsFilter(room.id, room.courtBookingId));
       await log(tx, room.id, "BOOKING_APPROVED", actorId, bookingId);
       await notice(tx, room.hostUserId, room.id, "BOOKING_APPROVED", "Đối tác đã duyệt đặt sân.",
         `match-booking:approved:${bookingId}`, {
@@ -648,6 +702,7 @@ export type OpenRoomFilter = {
   sport?: "BADMINTON" | "PICKLEBALL" | "FOOTBALL";
   start?: Date;
   end?: Date;
+  viewerId?: string;
 };
 export async function openRooms(db: Db, now = new Date(), filter: OpenRoomFilter = {}) {
   const rows = await db.select({
@@ -669,7 +724,10 @@ export async function openRooms(db: Db, now = new Date(), filter: OpenRoomFilter
       sql`${matchRooms.depositAmount} IS NOT NULL AND ${matchRooms.courtPrice} IS NOT NULL`,
       sql`(SELECT COUNT(*) FROM match_participants p WHERE p.match_room_id = ${matchRooms.id}
         AND (p.status = 'PAID' OR (p.status = 'HOLD' AND p.hold_expires_at > ${now})))
-        < ${matchRooms.maxPlayers}`))
+        < ${matchRooms.maxPlayers}`,
+      ...(filter.viewerId ? [sql`NOT EXISTS (SELECT 1 FROM match_participants p
+        WHERE p.match_room_id = ${matchRooms.id} AND p.user_id = ${filter.viewerId}
+        AND (p.status = 'PAID' OR (p.status = 'HOLD' AND p.hold_expires_at > ${now})))`] : [])))
     .orderBy(matchRooms.startsAt, matchRooms.id).limit(100);
   return { matches: rows };
 }
@@ -704,7 +762,8 @@ const manualEventSelection = {
 
 export async function ownerBookings(db: Db, actorId: string, range?: { start: Date; end: Date }) {
   const rows = await db.select(ownerBookingSelection).from(courtBookings)
-    .leftJoin(matchRooms, eq(matchRooms.courtBookingId, courtBookings.id))
+    .leftJoin(matchRooms, or(eq(matchRooms.courtBookingId, courtBookings.id),
+      eq(courtBookings.matchRoomId, matchRooms.id)))
     .innerJoin(courtSlots, eq(courtSlots.id, courtBookings.courtSlotId))
     .innerJoin(courts, eq(courts.id, courtSlots.courtId))
     .innerJoin(venues, eq(venues.id, courts.venueId))
@@ -718,7 +777,8 @@ export async function ownerBookings(db: Db, actorId: string, range?: { start: Da
 
 export async function getOwnerBooking(db: Db, bookingId: string, actorId: string) {
   const [booking] = await db.select(ownerBookingSelection).from(courtBookings)
-    .leftJoin(matchRooms, eq(matchRooms.courtBookingId, courtBookings.id))
+    .leftJoin(matchRooms, or(eq(matchRooms.courtBookingId, courtBookings.id),
+      eq(courtBookings.matchRoomId, matchRooms.id)))
     .innerJoin(courtSlots, eq(courtSlots.id, courtBookings.courtSlotId))
     .innerJoin(courts, eq(courts.id, courtSlots.courtId))
     .innerJoin(venues, eq(venues.id, courts.venueId))
@@ -981,8 +1041,11 @@ export async function processRoom(db: Db, roomId: string) {
     if (!room.depositAmount) return;
     if ([CANCELLED, "CONFIRMED"].includes(room.status)) return;
     await expireHolds(tx, room.id, now);
-    const [booking] = room.courtBookingId ?
-      await tx.select().from(courtBookings).where(eq(courtBookings.id, room.courtBookingId)) : [];
+    const bookings = room.courtBookingId ?
+      await tx.select().from(courtBookings).where(roomBookingsFilter(room.id, room.courtBookingId)) : [];
+    const booking = bookings.find((item) => item.id === room.courtBookingId);
+    const allBookingsApproved = bookings.every((item) =>
+      item.status === "APPROVED" || item.status === "CONFIRMED");
     if (room.status === DRAFT) {
       const [host] = await tx.select().from(matchParticipants).where(and(
         eq(matchParticipants.matchRoomId, room.id), eq(matchParticipants.userId, room.hostUserId)));
@@ -1027,7 +1090,8 @@ export async function processRoom(db: Db, roomId: string) {
       eq(matchPayments.matchRoomId, room.id), eq(matchPayments.status, PAID)));
     const total = payments.reduce((sum, item) => sum + item.amount - item.refundedAmount, 0);
     const decision = cutoffDecision({
-      bookingStatus: booking?.status ?? "APPROVED", paidPlayers: participants.length,
+      bookingStatus: bookings.length && !allBookingsApproved ? "PENDING_APPROVAL" : "APPROVED",
+      paidPlayers: participants.length,
       minPlayers: room.minPlayers, confirmedFunds: total, courtPrice: courtPrice(room),
     });
     if (decision === "VENUE_NOT_APPROVED" || decision === "NOT_ENOUGH_PAID_PLAYERS") {
@@ -1037,7 +1101,7 @@ export async function processRoom(db: Db, roomId: string) {
     if (decision === "CONFIRMED") {
       await tx.update(matchRooms).set({ status: "CONFIRMED", closedAt: now })
         .where(eq(matchRooms.id, room.id));
-      if (booking) await tx.update(courtBookings).set({ status: "CONFIRMED" }).where(eq(courtBookings.id, booking.id));
+      await confirmRoomBookings(tx, room);
       await notifyParticipants(tx, room.id, "MATCH_CONFIRMED",
         booking ? "Trận đã đủ tiền và được sân duyệt." : "Trận đã đủ tiền và được xác nhận.",
         `match:${room.id}:confirmed`);

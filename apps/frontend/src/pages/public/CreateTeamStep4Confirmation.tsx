@@ -91,7 +91,7 @@ function CreateTeamStep4Confirm() {
   const [configRevision, setConfigRevision] = useState(0);
   const [created, setCreated] = useState<{
     id: string;
-    depositAmount: number;
+    amount: number;
     cutoffAt: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -139,11 +139,15 @@ function CreateTeamStep4Confirm() {
     if (draft.playType) team.playType = draft.playType;
     if (draft.level) team.level = draft.level;
 
-    if (!validUuid(location.courtSlotId)) {
+    const slotIds = location.courtSlotIds?.length ? location.courtSlotIds : [location.courtSlotId];
+    if (slotIds.some((id) => !validUuid(id))) {
       setInvalid("Khung giờ sân đối tác không hợp lệ. Hãy quay lại bước 2 để chọn lại.");
       return;
     }
-    const input: CreateMatchInput = { courtSlotId: location.courtSlotId, minPlayers: min, maxPlayers: max, ...team };
+    const input: CreateMatchInput = {
+      courtSlotId: slotIds[0], minPlayers: min, maxPlayers: max, ...team,
+      ...(slotIds.length > 1 ? { courtSlotIds: slotIds } : {}),
+    };
     setInvalid("");
     setError("");
     setBusy(true);
@@ -152,7 +156,7 @@ function CreateTeamStep4Confirm() {
       clearCreateTeamDraft();
       setCreated({
         id: result.match.id,
-        depositAmount: result.match.depositAmount,
+        amount: result.payment?.amount ?? result.match.depositAmount,
         cutoffAt: result.match.cutoffAt,
       });
     } catch (cause) {
@@ -202,11 +206,15 @@ function CreateTeamStep4Confirm() {
             {created ? (
               <div role="status" className="flex w-full flex-col items-start gap-3 rounded-lg bg-brand-50 p-4">
                 <strong className="text-body-bold text-default-font">Đã tạo đội. Mã trận: {created.id}</strong>
+                <div className="flex w-full items-start justify-between gap-3">
+                  <span className="text-body-bold font-body-bold text-default-font">Tổng bạn cần thanh toán (cọc + bổ sung)</span>
+                  <span className="text-heading-3 font-heading-3 text-brand-700">{formatVnd(created.amount)}</span>
+                </div>
                 <p className="text-body text-neutral-700">
-                  Tiền cọc đội trưởng: {formatVnd(created.depositAmount)} · Hạn đóng cọc: {formatDateDotTime(created.cutoffAt)}
+                  Hạn đóng cọc: {formatDateDotTime(created.cutoffAt)}
                 </p>
                 <p className="text-body text-neutral-700">
-                  Thanh toán cọc của đội trưởng chưa được xác nhận. Mở trang thanh toán để xem khoản cọc và tiếp tục qua PayOS.
+                  Thanh toán của đội trưởng chưa được xác nhận. Mở trang thanh toán để trả khoản này bằng ví hoặc mã QR.
                 </p>
                 <Link to={`/thanh-toan?matchId=${created.id}`} className="self-start rounded-lg bg-brand-600 px-5 py-3 font-semibold text-white">
                   Xem thanh toán và trạng thái
@@ -280,12 +288,13 @@ function CreateTeamStep4Confirm() {
                         <span className="text-body text-neutral-700">Phần chủ kèo dự kiến bổ sung</span>
                         <span className="text-heading-3 font-heading-3 text-brand-700">{formatVnd(finance.captainTopUp)}</span>
                       </div>
-                      <div className="flex w-full items-start justify-between gap-3">
-                        <span className="text-body text-neutral-700">Cọc của bạn (thanh toán khi tạo đội)</span>
-                        <span className="text-body-bold font-body-bold text-default-font">{formatVnd(finance.hostDeposit)}</span>
+
+                      <div className="flex w-full items-start justify-between gap-3 border-t border-solid border-neutral-200 pt-3">
+                        <span className="text-body-bold font-body-bold text-default-font">Tổng bạn cần thanh toán (cọc + bổ sung)</span>
+                        <span className="text-heading-3 font-heading-3 text-brand-700">{formatVnd(finance.captainTotal)}</span>
                       </div>
                       <p className="text-caption font-caption text-neutral-600">
-                        Dự kiến thu = ({maxPlayers} − 1) thành viên × {formatVnd(config.defaultDepositAmount)} = {formatVnd(finance.expectedMemberDeposits)}. Phần chủ kèo bổ sung = tiền sân − đóng góp thành công. Chia đều làm tròn lên bội số 1.000đ; phần chênh lệch {formatVnd(finance.roundingDifference)} ghi vào quỹ cầu/nước.
+                        Dự kiến thu = {maxPlayers} người × {formatVnd(config.defaultDepositAmount)} (gồm cọc của bạn) = {formatVnd(finance.expectedTotalDeposits)}. Phần chủ kèo bổ sung = tiền sân − tổng cọc dự kiến; số thực tế tính theo thành viên đóng cọc thành công. Tổng bạn cần thanh toán = cọc + phần bổ sung, trả một lần khi tạo đội. Chia đều làm tròn lên bội số 1.000đ; phần chênh lệch {formatVnd(finance.roundingDifference)} ghi vào quỹ cầu/nước.
                       </p>
                     </div>
                     <hr className="w-full border-neutral-200" />

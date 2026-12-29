@@ -76,8 +76,8 @@ test("owner registration automatically approves a valid venue with authenticated
 
 test("owner registration persists the uploaded Cloudinary image reference", async () => {
   let saved;
-  const db = { insert: () => ({ values: (value) => {
-    saved = value;
+  const db = { insert: (table) => ({ values: (value) => {
+    if (table === venues) saved = value;
     return { returning: async () => [{ id: uuid, ...value }] };
   } }) };
   db.transaction = (run) => run(db);
@@ -174,8 +174,12 @@ test("match creation rejects a pending venue or inactive court before booking/pa
     ["PENDING_REVIEW", "ACTIVE"], ["INACTIVE", "ACTIVE"], ["ACTIVE", "MAINTENANCE"],
   ]) {
     let written = false;
-    const slot = { id: uuid, venueStatus, courtStatus };
-    const selectChain = { innerJoin: () => selectChain, where: async () => [slot] };
+    const slot = { id: uuid, courtId: uuid, venueId: uuid, venueStatus, courtStatus };
+    const rows = [slot];
+    const selectChain = {
+      innerJoin: () => selectChain, where: () => selectChain, orderBy: () => selectChain,
+      for: async () => [], then: (resolve, reject) => Promise.resolve(rows).then(resolve, reject),
+    };
     const tx = {
       execute: async () => {},
       select: () => ({ from: () => selectChain }),

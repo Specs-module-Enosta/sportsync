@@ -93,6 +93,7 @@ export async function insertVenue(tx: Tx, ownerUserId: string, input: {
   name: string; address: string; areaName: string; city: string;
   latitude?: number; longitude?: number;
   openTime: string; closeTime: string;
+  imageUrl?: string; imagePublicId?: string;
   courtCount?: number;
 }) {
   const [venue] = await tx.insert(venues).values({

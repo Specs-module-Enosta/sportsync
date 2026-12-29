@@ -8,6 +8,9 @@ export const courtBookings = pgTable("court_bookings", {
   courtSlotId: uuid("court_slot_id")
     .notNull()
     .references(() => courtSlots.id),
+  // Extra bookings of a match that covers several consecutive slots.
+  // The first slot stays on match_rooms.court_booking_id; the others point here.
+  matchRoomId: uuid("match_room_id"),
   bookedByUserId: uuid("booked_by_user_id")
     .notNull()
     .references(() => users.id),
@@ -26,6 +29,7 @@ export const courtBookings = pgTable("court_bookings", {
   uniqueIndex("court_bookings_active_slot_unique")
     .on(table.courtSlotId)
     .where(sql`${table.status} IN ('PENDING_APPROVAL', 'APPROVED', 'CONFIRMED')`),
+  index("court_bookings_match_room_idx").on(table.matchRoomId),
 ]);
 
 // Manual CASH/BANK_TRANSFER records are assertions by the owner, not provider transactions.
