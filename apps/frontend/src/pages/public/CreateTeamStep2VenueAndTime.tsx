@@ -29,7 +29,6 @@ const SPORTS: { code: MatchSportCode; label: string }[] = [
   { code: "BADMINTON", label: "Cầu lông" },
   { code: "PICKLEBALL", label: "Pickleball" },
 ];
-const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 const inputClass = "w-full rounded-md border border-solid border-neutral-300 px-3 py-3 text-body font-body text-default-font outline-none";
 const labelClass = "w-full text-body-bold font-body-bold text-default-font";
 
@@ -42,14 +41,10 @@ function CreateTeamStep2VenueTime() {
   const [initial] = useState(readCreateTeamDraft);
   const saved = initial.location;
   const savedPartner = saved?.locationType === "PARTNER_VENUE" ? saved : undefined;
-  const savedManual = saved?.locationType === "MANUAL" ? saved : undefined;
   const teamSport = SPORTS.find((sport) => sport.code === initial.sportCode)?.code;
   const savedPartnerSport = SPORTS.find((sport) => sport.code === savedPartner?.sportCode)?.code;
   const step1Ready = Boolean(initial.teamName && initial.sportCode && initial.maxPlayers);
 
-  const [mode, setMode] = useState<"PARTNER_VENUE" | "MANUAL">(
-    saved?.locationType === "MANUAL" ? "MANUAL" : "PARTNER_VENUE",
-  );
   const [formError, setFormError] = useState("");
 
   // Partner venue state
@@ -69,17 +64,6 @@ function CreateTeamStep2VenueTime() {
   const [detailsRevision, setDetailsRevision] = useState(0);
   const [selectedSlotId, setSelectedSlotId] = useState(savedPartner?.courtSlotId ?? "");
 
-  // Manual location state
-  const [manualSport, setManualSport] = useState<MatchSportCode>(
-    savedManual?.sportCode ?? teamSport ?? "FOOTBALL",
-  );
-  const [manualName, setManualName] = useState(savedManual?.locationName ?? "");
-  const [manualAddress, setManualAddress] = useState(savedManual?.locationAddress ?? "");
-  const [manualDate, setManualDate] = useState(savedManual?.date ?? todayVietnamVenueDate());
-  const [startTime, setStartTime] = useState(savedManual?.startTime ?? "18:00");
-  const [endTime, setEndTime] = useState(savedManual?.endTime ?? "19:00");
-  const [courtPrice, setCourtPrice] = useState(savedManual ? String(savedManual.courtPrice) : "200000");
-
   const dateValid = validVenueDate(date);
 
   useEffect(() => {
@@ -87,7 +71,7 @@ function CreateTeamStep2VenueTime() {
   }, [step1Ready, navigate]);
 
   useEffect(() => {
-    if (!step1Ready || mode !== "PARTNER_VENUE" || !dateValid) return;
+    if (!step1Ready || !dateValid) return;
     const controller = new AbortController();
     getPublicVenues(
       { date, ...(sportFilter ? { sport: sportFilter } : {}) },
@@ -104,10 +88,10 @@ function CreateTeamStep2VenueTime() {
       if (!controller.signal.aborted) setVenuesLoading(false);
     });
     return () => controller.abort();
-  }, [step1Ready, mode, date, dateValid, sportFilter, venuesRevision]);
+  }, [step1Ready, date, dateValid, sportFilter, venuesRevision]);
 
   useEffect(() => {
-    if (!step1Ready || mode !== "PARTNER_VENUE" || !selectedVenueId || !validVenueDate(date)) return;
+    if (!step1Ready || !selectedVenueId || !validVenueDate(date)) return;
     const controller = new AbortController();
     getPublicVenueDetails(selectedVenueId, date, controller.signal).then((details) => {
       if (controller.signal.aborted) return;
@@ -126,7 +110,7 @@ function CreateTeamStep2VenueTime() {
       if (!controller.signal.aborted) setDetailsLoading(false);
     });
     return () => controller.abort();
-  }, [step1Ready, mode, selectedVenueId, date, detailsRevision]);
+  }, [step1Ready, selectedVenueId, date, detailsRevision]);
 
   function changeDate(value: string) {
     setDate(value);
@@ -158,72 +142,23 @@ function CreateTeamStep2VenueTime() {
 
   function continueToFund() {
     setFormError("");
-    let location: CreateTeamLocationDraft;
-    if (mode === "PARTNER_VENUE") {
-      if (!selectedVenueId || !selectedSlot || !venueDetails) {
-        setFormError("Hãy chọn sân đối tác và một khung giờ còn trống.");
-        return;
-      }
-      location = {
-        locationType: "PARTNER_VENUE",
-        venueId: selectedVenueId,
-        venueName: venueDetails.name,
-        venueAddress: venueDetails.address,
-        date,
-        courtSlotId: selectedSlot.id,
-        courtName: selectedSlot.courtName,
-        sportCode: selectedSlot.sportCode,
-        startsAt: selectedSlot.startsAt,
-        endsAt: selectedSlot.endsAt,
-        price: selectedSlot.price,
-      };
-    } else {
-      const name = manualName.trim();
-      const address = manualAddress.trim();
-      const price = Number(courtPrice);
-      if (name.length < 2 || name.length > 120) {
-        setFormError("Tên địa điểm phải từ 2 đến 120 ký tự.");
-        return;
-      }
-      if (address.length < 2 || address.length > 300) {
-        setFormError("Địa chỉ phải từ 2 đến 300 ký tự.");
-        return;
-      }
-      if (!validVenueDate(manualDate)) {
-        setFormError("Ngày thi đấu không hợp lệ.");
-        return;
-      }
-      if (!TIME_PATTERN.test(startTime) || !TIME_PATTERN.test(endTime)) {
-        setFormError("Giờ bắt đầu và kết thúc không hợp lệ.");
-        return;
-      }
-      if (!Number.isInteger(price) || price <= 0 || price > 2_147_483_647) {
-        setFormError("Tiền sân phải là số nguyên dương.");
-        return;
-      }
-      const startsAt = new Date(`${manualDate}T${startTime}:00+07:00`);
-      const endsAt = new Date(`${manualDate}T${endTime}:00+07:00`);
-      if (endsAt <= startsAt) {
-        setFormError("Giờ kết thúc phải sau giờ bắt đầu.");
-        return;
-      }
-      if (startsAt <= new Date()) {
-        setFormError("Thời gian bắt đầu phải ở tương lai.");
-        return;
-      }
-      location = {
-        locationType: "MANUAL",
-        sportCode: manualSport,
-        locationName: name,
-        locationAddress: address,
-        date: manualDate,
-        startTime,
-        endTime,
-        startsAt: startsAt.toISOString(),
-        endsAt: endsAt.toISOString(),
-        courtPrice: price,
-      };
+    if (!selectedVenueId || !selectedSlot || !venueDetails) {
+      setFormError("Hãy chọn sân đối tác và một khung giờ còn trống.");
+      return;
     }
+    const location: CreateTeamLocationDraft = {
+      locationType: "PARTNER_VENUE",
+      venueId: selectedVenueId,
+      venueName: venueDetails.name,
+      venueAddress: venueDetails.address,
+      date,
+      courtSlotId: selectedSlot.id,
+      courtName: selectedSlot.courtName,
+      sportCode: selectedSlot.sportCode,
+      startsAt: selectedSlot.startsAt,
+      endsAt: selectedSlot.endsAt,
+      price: selectedSlot.price,
+    };
     saveCreateTeamDraft({ location });
     navigate("/tao-doi-3-thiet-lap-quy-chung");
   }
@@ -247,29 +182,7 @@ function CreateTeamStep2VenueTime() {
         </nav>
         <section className="flex w-full flex-col items-start gap-5 rounded-lg border border-solid border-neutral-border bg-white px-6 py-6" data-layer-name="Step form">
           <h2 className="text-heading-2 font-heading-2 text-default-font">Sân và thời gian</h2>
-          <div className="grid w-full grid-cols-2 gap-2 mobile:grid-cols-1" role="tablist" aria-label="Hình thức chọn địa điểm">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "PARTNER_VENUE"}
-              onClick={() => { setMode("PARTNER_VENUE"); setFormError(""); }}
-              className={`rounded-lg border px-4 py-3 text-left text-body-bold ${mode === "PARTNER_VENUE" ? "border-brand-600 bg-brand-50 text-brand-700" : "border-neutral-300 bg-white text-neutral-700"}`}
-            >
-              Sân đối tác
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "MANUAL"}
-              onClick={() => { setMode("MANUAL"); setFormError(""); }}
-              className={`rounded-lg border px-4 py-3 text-left text-body-bold ${mode === "MANUAL" ? "border-brand-600 bg-brand-50 text-brand-700" : "border-neutral-300 bg-white text-neutral-700"}`}
-            >
-              Địa điểm nhập tay
-            </button>
-          </div>
-
-          {mode === "PARTNER_VENUE" ? (
-            <>
+          <>
               <div className="grid w-full grid-cols-2 gap-4 mobile:grid-cols-1">
                 <label className="flex flex-col items-start gap-2">
                   <span className={labelClass}>Ngày thi đấu *</span>
@@ -371,48 +284,7 @@ function CreateTeamStep2VenueTime() {
               <p className="text-caption font-caption text-neutral-600">
                 Đây chưa phải xác nhận đặt sân. Quỹ phải đủ và đối tác sân phải xác nhận trước khi lịch thi đấu được chốt.
               </p>
-            </>
-          ) : (
-            <>
-              <div className="grid w-full grid-cols-2 gap-4 mobile:grid-cols-1">
-                <label className="flex flex-col items-start gap-2">
-                  <span className={labelClass}>Môn thể thao *</span>
-                  <select value={manualSport} onChange={(event) => setManualSport(event.target.value as MatchSportCode)} className={inputClass}>
-                    {SPORTS.map((sport) => <option key={sport.code} value={sport.code}>{sport.label}</option>)}
-                  </select>
-                </label>
-                <label className="flex flex-col items-start gap-2">
-                  <span className={labelClass}>Ngày thi đấu *</span>
-                  <input type="date" value={manualDate} onChange={(event) => setManualDate(event.target.value)} className={inputClass} />
-                </label>
-              </div>
-              <label className="flex w-full flex-col items-start gap-2">
-                <span className={labelClass}>Tên địa điểm *</span>
-                <input type="text" maxLength={120} value={manualName} onChange={(event) => setManualName(event.target.value)} placeholder="Ví dụ: Sân bóng đá Tuyên Sơn" className={inputClass} />
-              </label>
-              <label className="flex w-full flex-col items-start gap-2">
-                <span className={labelClass}>Địa chỉ *</span>
-                <input type="text" maxLength={300} value={manualAddress} onChange={(event) => setManualAddress(event.target.value)} placeholder="Số nhà, đường, phường, thành phố" className={inputClass} />
-              </label>
-              <div className="grid w-full grid-cols-3 gap-4 mobile:grid-cols-1">
-                <label className="flex flex-col items-start gap-2">
-                  <span className={labelClass}>Giờ bắt đầu *</span>
-                  <input type="time" value={startTime} onChange={(event) => setStartTime(event.target.value)} className={inputClass} />
-                </label>
-                <label className="flex flex-col items-start gap-2">
-                  <span className={labelClass}>Giờ kết thúc *</span>
-                  <input type="time" value={endTime} onChange={(event) => setEndTime(event.target.value)} className={inputClass} />
-                </label>
-                <label className="flex flex-col items-start gap-2">
-                  <span className={labelClass}>Tiền sân (VND) *</span>
-                  <input type="number" min="1" step="1000" value={courtPrice} onChange={(event) => setCourtPrice(event.target.value)} className={inputClass} />
-                </label>
-              </div>
-              <p className="text-caption font-caption text-neutral-600">
-                Trận tại địa điểm nhập tay không cần đối tác duyệt sân. Tiền cọc mỗi thành viên và hạn đóng cọc do cấu hình môn quyết định.
-              </p>
-            </>
-          )}
+          </>
           {formError && <p role="alert" className="text-body text-error-700">{formError}</p>}
         </section>
         <div className="flex w-full flex-wrap justify-between gap-3 items-stretch" data-layer-name="Step actions">

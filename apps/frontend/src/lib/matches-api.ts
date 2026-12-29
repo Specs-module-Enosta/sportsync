@@ -312,19 +312,11 @@ export interface TeamDetailsInput {
   level?: TeamLevel;
 }
 
-export type CreateMatchInput = TeamDetailsInput & (
-  | { courtSlotId: string; minPlayers: number; maxPlayers: number }
-  | {
-      locationType: "MANUAL";
-      sportCode: MatchSportCode;
-      locationName: string;
-      locationAddress: string;
-      startsAt: string;
-      endsAt: string;
-      courtPrice: number;
-      minPlayers: number;
-      maxPlayers: number;
-    });
+export type CreateMatchInput = TeamDetailsInput & {
+  courtSlotId: string;
+  minPlayers: number;
+  maxPlayers: number;
+};
 
 export async function createMatch(input: CreateMatchInput): Promise<MatchDetails> {
   const data = await request<MatchDetails>("/matches", "POST", input);

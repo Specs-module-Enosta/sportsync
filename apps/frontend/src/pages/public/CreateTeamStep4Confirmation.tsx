@@ -138,27 +138,11 @@ function CreateTeamStep4Confirm() {
     if (draft.playType) team.playType = draft.playType;
     if (draft.level) team.level = draft.level;
 
-    let input: CreateMatchInput;
-    if (location.locationType === "MANUAL") {
-      input = {
-        locationType: "MANUAL",
-        sportCode: location.sportCode,
-        locationName: location.locationName,
-        locationAddress: location.locationAddress,
-        startsAt: location.startsAt,
-        endsAt: location.endsAt,
-        courtPrice: location.courtPrice,
-        minPlayers: min,
-        maxPlayers: max,
-        ...team,
-      };
-    } else {
-      if (!validUuid(location.courtSlotId)) {
-        setInvalid("Khung giờ sân đối tác không hợp lệ. Hãy quay lại bước 2 để chọn lại.");
-        return;
-      }
-      input = { courtSlotId: location.courtSlotId, minPlayers: min, maxPlayers: max, ...team };
+    if (!validUuid(location.courtSlotId)) {
+      setInvalid("Khung giờ sân đối tác không hợp lệ. Hãy quay lại bước 2 để chọn lại.");
+      return;
     }
+    const input: CreateMatchInput = { courtSlotId: location.courtSlotId, minPlayers: min, maxPlayers: max, ...team };
     setInvalid("");
     setError("");
     setBusy(true);
@@ -183,9 +167,9 @@ function CreateTeamStep4Confirm() {
 
   if (!location) return null;
 
-  const locationName = location.locationType === "MANUAL" ? location.locationName : location.venueName;
-  const locationAddress = location.locationType === "MANUAL" ? location.locationAddress : location.venueAddress;
-  const locationPrice = location.locationType === "MANUAL" ? location.courtPrice : location.price;
+  const locationName = location.venueName;
+  const locationAddress = location.venueAddress;
+  const locationPrice = location.price;
   const finance = config
     ? computeTeamFinance({
         courtPrice: locationPrice,
@@ -251,26 +235,18 @@ function CreateTeamStep4Confirm() {
                     <div className="flex w-full flex-col items-start gap-2">
                       <h3 className="text-heading-3 font-heading-3 text-default-font">Sân và thời gian</h3>
                       <p className="text-body text-neutral-700">
-                        {location.locationType === "MANUAL" ? "Địa điểm nhập tay" : "Sân đối tác"} · {locationName}
+                        Sân đối tác · {locationName}
                       </p>
                       <p className="text-body text-neutral-700">{locationAddress}</p>
                       <p className="text-body text-neutral-700">
                         {formatDateDotTime(location.startsAt)}–{formatVietnamTime(location.endsAt)} · Tổng tiền sân {formatVnd(locationPrice)}
                       </p>
-                      {location.locationType === "PARTNER_VENUE" ? (
-                        <>
-                          <p className="text-body font-body text-default-font">
-                            Giữ chỗ tạm thời đến {formatDateDotTime(finance.cutoffAt)}
-                          </p>
-                          <p className="text-caption font-caption text-warning-800">
-                            Chưa xác nhận đặt sân. Đối tác sân cần duyệt trước Cut Off.
-                          </p>
-                        </>
-                      ) : (
-                        <p className="text-caption font-caption text-warning-800">
-                          Trận nhập tay không cần đối tác duyệt sân. Tiền cọc và hạn đóng cọc do cấu hình môn quyết định.
-                        </p>
-                      )}
+                      <p className="text-body font-body text-default-font">
+                        Giữ chỗ tạm thời đến {formatDateDotTime(finance.cutoffAt)}
+                      </p>
+                      <p className="text-caption font-caption text-warning-800">
+                        Chưa xác nhận đặt sân. Đối tác sân cần duyệt trước Cut Off.
+                      </p>
                     </div>
                     <hr className="w-full border-neutral-200" />
                     <div className="flex w-full flex-col items-start gap-2">

@@ -16,20 +16,7 @@ export interface PartnerLocationDraft {
   price: number;
 }
 
-export interface ManualLocationDraft {
-  locationType: "MANUAL";
-  sportCode: MatchSportCode;
-  locationName: string;
-  locationAddress: string;
-  date: string;
-  startTime: string;
-  endTime: string;
-  startsAt: string;
-  endsAt: string;
-  courtPrice: number;
-}
-
-export type CreateTeamLocationDraft = PartnerLocationDraft | ManualLocationDraft;
+export type CreateTeamLocationDraft = PartnerLocationDraft;
 
 export type TeamPlayType = "FIND_PLAYERS" | "FRIENDLY";
 export type TeamLevel = "BEGINNER" | "INTERMEDIATE" | "ADVANCED" | "ANY";
