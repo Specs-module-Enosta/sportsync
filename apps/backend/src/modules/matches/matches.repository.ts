@@ -7,6 +7,7 @@ import {
 } from "../../db/schema/index.js";
 import { cutoffDecision } from "./matches.policy.js";
 import { debitWallet } from "../wallets/wallets.repository.js";
+import { createNotification } from "../notifications/notifications.service.js";
 
 type Connection = Db | Tx;
 const HOLD = "HOLD";
@@ -50,14 +51,27 @@ function depositAmount(room: typeof matchRooms.$inferSelect) {
 async function log(tx: Tx, roomId: string, action: string, actorUserId: string | null, details: string) {
   await tx.insert(matchAuditLog).values({ matchRoomId: roomId, action, actorUserId, details });
 }
-async function notice(tx: Tx, userId: string, roomId: string, type: string, body: string) {
-  await tx.insert(notifications).values({ userId, matchRoomId: roomId, type, title: "Thông báo trận đấu", body });
+async function notice(tx: Tx, userId: string, roomId: string, type: string, body: string, dedupeKey: string,
+  options: { category?: "BOOKING" | "PAYMENT" | "MATCH"; entityType?: string; entityId?: string; targetUrl?: string } = {}) {
+  const category = options.category ?? (type.includes("BOOKING") || type.startsWith("VENUE_REMINDER") ? "BOOKING"
+    : ["PAYMENT_CONFIRMED", "PAYMENT_RECONCILIATION", "REFUND", "SETTLEMENT_REQUIRED"].includes(type) ? "PAYMENT" : "MATCH");
+  const targetUrl = options.targetUrl ?? (category === "PAYMENT"
+    ? type === "PAYMENT_RECONCILIATION" ? "/quan-tri/giao-dich-hoan-tien" : "/nguoi-choi/giao-dich-cua-toi"
+    : category === "BOOKING" ? "/doi-tac/quan-ly-luot-dat"
+      : `/nguoi-choi/chi-tiet-doi-cua-toi?matchId=${encodeURIComponent(roomId)}`);
+  await createNotification(tx, {
+    userId, matchRoomId: roomId, type, title: "Thông báo trận đấu", body, category,
+    entityType: options.entityType ?? (category === "BOOKING" ? "BOOKING" : "MATCH"),
+    entityId: options.entityId ?? roomId,
+    targetUrl,
+    dedupeKey,
+  });
 }
-async function notifyParticipants(tx: Tx, roomId: string, type: string, body: string) {
+async function notifyParticipants(tx: Tx, roomId: string, type: string, body: string, dedupeKey: string) {
   const participants = await tx.select({ userId: matchParticipants.userId })
     .from(matchParticipants).where(eq(matchParticipants.matchRoomId, roomId));
   for (const userId of new Set(participants.map((item) => item.userId))) {
-    await notice(tx, userId, roomId, type, body);
+    await notice(tx, userId, roomId, type, body, `${dedupeKey}:${userId}`);
   }
 }
 async function venueOwner(tx: Connection, bookingId: string) {
@@ -125,7 +139,10 @@ async function refundPayment(tx: Tx, payment: typeof matchPayments.$inferSelect,
     description: `Refund ${payment.id}`,
   });
   await notice(tx, payment.userId, payment.matchRoomId, "REFUND",
-    `Đã hoàn ${amount} VND vào ví do ${reason}.`);
+    `Đã hoàn ${amount} VND vào ví do ${reason}.`, `refund:${inserted.id}`, {
+      category: "PAYMENT", entityType: "MATCH_REFUND", entityId: inserted.id,
+      targetUrl: "/nguoi-choi/giao-dich-cua-toi",
+    });
   await log(tx, payment.matchRoomId, "REFUND", null, `payment=${payment.id}, amount=${amount}, reason=${reason}`);
 }
 async function applyPaidPayment(tx: Tx, room: typeof matchRooms.$inferSelect,
@@ -147,7 +164,16 @@ async function applyPaidPayment(tx: Tx, room: typeof matchRooms.$inferSelect,
       if (room.status === DRAFT && room.hostUserId === payment.userId) {
         await tx.update(matchRooms).set({ status: OPEN }).where(eq(matchRooms.id, room.id));
       }
-      await notice(tx, payment.userId, room.id, "PAYMENT_CONFIRMED", `Đã xác nhận tiền cọc ${sourceLabel}.`);
+      await notice(tx, payment.userId, room.id, "PAYMENT_CONFIRMED", `Đã xác nhận tiền cọc ${sourceLabel}.`,
+        `match-payment:confirmed:${payment.id}`, {
+          category: "PAYMENT", entityType: "MATCH_PAYMENT", entityId: payment.id,
+          targetUrl: "/nguoi-choi/giao-dich-cua-toi",
+        });
+      if (participant.userId !== room.hostUserId) {
+        await notice(tx, room.hostUserId, room.id, "MATCH_PLAYER_JOINED",
+          "Một người chơi đã xác nhận tham gia đội của bạn.", `match-participant:joined:${participant.id}`,
+          { category: "MATCH", entityType: "MATCH_PARTICIPANT", entityId: participant.id });
+      }
     }
   } else if (payment.kind === "SETTLEMENT") {
     if (room.status !== "PENDING_SETTLEMENT" || !room.settlementDeadline ||
@@ -167,7 +193,8 @@ async function applyPaidPayment(tx: Tx, room: typeof matchRooms.$inferSelect,
             .where(eq(courtBookings.id, room.courtBookingId));
         }
         await notifyParticipants(tx, room.id, "MATCH_CONFIRMED",
-          room.courtBookingId ? "Trận đã đủ tiền và được sân duyệt." : "Trận đã đủ tiền và được xác nhận.");
+          room.courtBookingId ? "Trận đã đủ tiền và được sân duyệt." : "Trận đã đủ tiền và được xác nhận.",
+          `match:${room.id}:confirmed`);
         await log(tx, room.id, "MATCH_CONFIRMED", null, "Settlement paid");
       }
     }
@@ -203,9 +230,13 @@ async function cancelLocked(tx: Tx, room: typeof matchRooms.$inferSelect, reason
   const paid = await tx.select().from(matchPayments).where(and(eq(matchPayments.matchRoomId, room.id),
     eq(matchPayments.status, PAID)));
   for (const payment of paid) await refundPayment(tx, payment, reason);
-  await notifyParticipants(tx, room.id, "MATCH_CANCELLED", `Trận đã hủy: ${reason}.`);
+  await notifyParticipants(tx, room.id, "MATCH_CANCELLED", `Trận đã hủy: ${reason}.`, `match:${room.id}:cancelled`);
   const ownerId = room.courtBookingId ? await venueOwner(tx, room.courtBookingId) : undefined;
-  if (ownerId) await notice(tx, ownerId, room.id, "MATCH_CANCELLED", `Yêu cầu đặt sân đã hủy: ${reason}.`);
+  if (ownerId) await notice(tx, ownerId, room.id, "MATCH_CANCELLED", `Yêu cầu đặt sân đã hủy: ${reason}.`,
+    `match:${room.id}:booking-owner-cancelled`, {
+      category: "BOOKING", entityType: "BOOKING", entityId: room.courtBookingId!,
+      targetUrl: `/doi-tac/chi-tiet-luot-dat?bookingId=${encodeURIComponent(room.courtBookingId!)}`,
+    });
   await log(tx, room.id, "MATCH_CANCELLED", actorUserId, reason);
 }
 type TeamDetailsInput = {
@@ -316,7 +347,11 @@ export async function createRoom(db: Db, actorId: string, input: CreateRoomInput
     const payment = await createPayment(tx, room.id, actorId, participant.id, "DEPOSIT", location.deposit, holdExpiresAt);
     if (bookingId) {
       const ownerId = await venueOwner(tx, bookingId);
-      if (ownerId) await notice(tx, ownerId, room.id, "BOOKING_REQUEST", "Có yêu cầu đặt sân mới cần duyệt.");
+      if (ownerId) await notice(tx, ownerId, room.id, "BOOKING_REQUEST", "Có yêu cầu đặt sân mới cần duyệt.",
+        `match-booking:request:${bookingId}`, {
+          category: "BOOKING", entityType: "BOOKING", entityId: bookingId,
+          targetUrl: `/doi-tac/chi-tiet-luot-dat?bookingId=${encodeURIComponent(bookingId)}`,
+        });
     }
     await log(tx, room.id, "MATCH_CREATED", actorId,
       bookingId ? `booking=${bookingId}` : `manual=${location.locationName}`);
@@ -547,7 +582,11 @@ export async function decideRoomBooking(db: Db, bookingId: string, actorId: stri
     } else {
       await tx.update(courtBookings).set({ status: "APPROVED" }).where(eq(courtBookings.id, bookingId));
       await log(tx, room.id, "BOOKING_APPROVED", actorId, bookingId);
-      await notice(tx, room.hostUserId, room.id, "BOOKING_APPROVED", "Đối tác đã duyệt đặt sân.");
+      await notice(tx, room.hostUserId, room.id, "BOOKING_APPROVED", "Đối tác đã duyệt đặt sân.",
+        `match-booking:approved:${bookingId}`, {
+          category: "BOOKING", entityType: "BOOKING", entityId: bookingId,
+          targetUrl: `/nguoi-choi/chi-tiet-doi-cua-toi?matchId=${encodeURIComponent(room.id)}`,
+        });
     }
     return { status: decision };
   });
@@ -829,14 +868,19 @@ export async function cancelOwnerBooking(db: Db, bookingId: string, actorId: str
     }).returning(manualEventSelection);
     events.push(cancelEvent);
     if (booking.bookingType === "DIRECT" && booking.bookedByUserId !== actorId) {
-      await tx.insert(notifications).values({
+      await createNotification(tx, {
         userId: booking.bookedByUserId,
         courtBookingId: bookingId,
         type: "BOOKING_CANCELLED",
+        category: "BOOKING",
         title: "Lượt đặt sân đã bị hủy",
         body: refund
           ? `Chủ sân đã hủy lượt đặt: ${note}. Chủ sân ghi nhận đã hoàn tiền thủ công.`
           : `Chủ sân đã hủy lượt đặt: ${note}.`,
+        entityType: "BOOKING",
+        entityId: bookingId,
+        targetUrl: `/nguoi-choi/trang-thai-dat-san?bookingId=${encodeURIComponent(bookingId)}`,
+        dedupeKey: `booking:cancelled:${bookingId}:booker`,
       });
     }
     return {
@@ -881,7 +925,10 @@ export async function recordPayment(db: Db, order: {
       const admins = await tx.select({ id: users.id }).from(users).where(eq(users.role, "ADMIN"));
       for (const admin of admins) {
         await notice(tx, admin.id, room.id, "PAYMENT_RECONCILIATION",
-          `Giao dịch PayOS cần đối soát: ${event.id}.`);
+          `Giao dịch PayOS cần đối soát: ${event.id}.`, `match-payment:reconciliation:${event.id}:${admin.id}`, {
+            category: "PAYMENT", entityType: "MATCH_PAYMENT_WEBHOOK", entityId: event.id,
+            targetUrl: "/quan-tri/giao-dich-hoan-tien",
+          });
       }
       return { received: true, needsReconciliation: true };
     }
@@ -963,7 +1010,12 @@ export async function processRoom(db: Db, roomId: string) {
               .innerJoin(courts, eq(courts.venueId, venues.id))
               .innerJoin(courtSlots, eq(courtSlots.courtId, courts.id))
               .where(eq(courtSlots.id, booking.courtSlotId));
-            if (venue) await notice(tx, venue.ownerId, room.id, type, `Vui lòng duyệt đặt sân trước hạn ${room.cutoffAt.toISOString()}.`);
+            if (venue) await notice(tx, venue.ownerId, room.id, type,
+              `Vui lòng duyệt đặt sân trước hạn ${room.cutoffAt.toISOString()}.`,
+              `match-booking:reminder:${room.id}:${type}`, {
+                category: "BOOKING", entityType: "BOOKING", entityId: booking.id,
+                targetUrl: `/doi-tac/chi-tiet-luot-dat?bookingId=${encodeURIComponent(booking.id)}`,
+              });
           }
         }
       }
@@ -987,7 +1039,8 @@ export async function processRoom(db: Db, roomId: string) {
         .where(eq(matchRooms.id, room.id));
       if (booking) await tx.update(courtBookings).set({ status: "CONFIRMED" }).where(eq(courtBookings.id, booking.id));
       await notifyParticipants(tx, room.id, "MATCH_CONFIRMED",
-        booking ? "Trận đã đủ tiền và được sân duyệt." : "Trận đã đủ tiền và được xác nhận.");
+        booking ? "Trận đã đủ tiền và được sân duyệt." : "Trận đã đủ tiền và được xác nhận.",
+        `match:${room.id}:confirmed`);
       await log(tx, room.id, "MATCH_CONFIRMED", null, "Deposits cover court price");
       return;
     }
@@ -1000,7 +1053,11 @@ export async function processRoom(db: Db, roomId: string) {
     await tx.update(matchRooms).set({ status: "PENDING_SETTLEMENT", settlementDeadline, closedAt: now })
       .where(eq(matchRooms.id, room.id));
     await notice(tx, room.hostUserId, room.id, "SETTLEMENT_REQUIRED",
-      `Cần thanh toán thêm ${courtPrice(room) - total} VND trước ${settlementDeadline.toISOString()}.`);
+      `Cần thanh toán thêm ${courtPrice(room) - total} VND trước ${settlementDeadline.toISOString()}.`,
+      `match:settlement-required:${room.id}`, {
+        category: "PAYMENT", entityType: "MATCH", entityId: room.id,
+        targetUrl: "/nguoi-choi/giao-dich-cua-toi",
+      });
     await log(tx, room.id, "PENDING_SETTLEMENT", null, `remaining=${courtPrice(room) - total}`);
   });
 }

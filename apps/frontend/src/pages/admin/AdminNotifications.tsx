@@ -1,6 +1,6 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
-import { getNotifications, markAllNotificationsRead, markNotificationRead, type AppNotification } from "@/lib/notifications-api";
+import { announceNotificationRefresh, getNotifications, markAllNotificationsRead, markNotificationRead, notificationTarget, type AppNotification } from "@/lib/notifications-api";
 import { sendAdminBroadcast } from "@/lib/admin-api";
 import AdminLayout from "./AdminLayout";
 import { AdminEmpty, AdminFeedback, AdminLoading, inputClass, smallInputClass } from "./AdminUi";
@@ -13,6 +13,13 @@ const AUDIENCE_LABELS: Record<"ALL" | "PLAYER" | "VENUE_OWNER" | "ADMIN", string
 };
 
 function formatTime(value: string) {
+  const minutes = Math.round((new Date(value).getTime() - Date.now()) / 60_000);
+  if (Math.abs(minutes) < 1) return "vừa xong";
+  if (Math.abs(minutes) < 60) return new Intl.RelativeTimeFormat("vi", { numeric: "auto" }).format(minutes, "minute");
+  const hours = Math.round(minutes / 60);
+  if (Math.abs(hours) < 24) return new Intl.RelativeTimeFormat("vi", { numeric: "auto" }).format(hours, "hour");
+  const days = Math.round(hours / 24);
+  if (Math.abs(days) < 7) return new Intl.RelativeTimeFormat("vi", { numeric: "auto" }).format(days, "day");
   return new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 }
 
@@ -20,7 +27,9 @@ export default function AdminNotifications() {
   const navigate = useNavigate();
   const [items, setItems] = React.useState<AppNotification[]>([]);
   const [unreadCount, setUnreadCount] = React.useState(0);
+  const [nextCursor, setNextCursor] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
+  const [loadingMore, setLoadingMore] = React.useState(false);
   const [loaded, setLoaded] = React.useState(false);
   const [error, setError] = React.useState("");
   const [notice, setNotice] = React.useState("");
@@ -32,9 +41,10 @@ export default function AdminNotifications() {
 
   const load = React.useCallback(async () => {
     try {
-      const result = await getNotifications();
+      const result = await getNotifications({ limit: 30 });
       setItems(result.notifications);
       setUnreadCount(result.unreadCount);
+      setNextCursor(result.nextCursor);
       setError("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Không thể tải thông báo.");
@@ -46,11 +56,12 @@ export default function AdminNotifications() {
 
   React.useEffect(() => {
     let active = true;
-    getNotifications()
+    getNotifications({ limit: 30 })
       .then((result) => {
         if (!active) return;
         setItems(result.notifications);
         setUnreadCount(result.unreadCount);
+        setNextCursor(result.nextCursor);
         setError("");
       })
       .catch((cause) => {
@@ -61,10 +72,12 @@ export default function AdminNotifications() {
       });
     const onRefresh = () => { void load(); };
     const onVisible = () => { if (document.visibilityState === "visible") void load(); };
+    const interval = window.setInterval(onVisible, 30_000);
     window.addEventListener("sportsync:notifications-refresh", onRefresh);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       active = false;
+      window.clearInterval(interval);
       window.removeEventListener("sportsync:notifications-refresh", onRefresh);
       document.removeEventListener("visibilitychange", onVisible);
     };
@@ -75,6 +88,7 @@ export default function AdminNotifications() {
       await markAllNotificationsRead();
       setItems((current) => current.map((item) => ({ ...item, readAt: item.readAt ?? new Date().toISOString() })));
       setUnreadCount(0);
+      announceNotificationRefresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Không thể cập nhật thông báo.");
     }
@@ -109,11 +123,28 @@ export default function AdminNotifications() {
 
   const openItem = async (item: AppNotification) => {
     if (!item.readAt) {
-      try { await markNotificationRead(item.id); } catch { /* Keep navigation available if marking read fails. */ }
+      try {
+        await markNotificationRead(item.id);
+        setItems((current) => current.map((row) => row.id === item.id ? { ...row, readAt: new Date().toISOString() } : row));
+        setUnreadCount((current) => Math.max(0, current - 1));
+        announceNotificationRefresh();
+      } catch (cause) { setError(cause instanceof Error ? cause.message : "Không thể cập nhật thông báo."); }
     }
-    if (item.type === "PAYMENT_RECONCILIATION") navigate("/quan-tri/giao-dich-hoan-tien");
-    else if (item.matchRoomId) navigate(`/quan-tri/doi?matchId=${encodeURIComponent(item.matchRoomId)}`);
-    else void load();
+    navigate(notificationTarget(item, "ADMIN"));
+  };
+
+  const loadMore = async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    setError("");
+    try {
+      const result = await getNotifications({ limit: 30, cursor: nextCursor });
+      setItems((current) => [...current, ...result.notifications.filter((item) =>
+        !current.some((existing) => existing.id === item.id))]);
+      setUnreadCount(result.unreadCount);
+      setNextCursor(result.nextCursor);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Không thể tải thêm thông báo."); }
+    finally { setLoadingMore(false); }
   };
 
   return (
@@ -205,6 +236,7 @@ export default function AdminNotifications() {
               ))}
             </div>
           )}
+          {nextCursor && <button type="button" disabled={loadingMore} onClick={() => void loadMore()} className="border-t border-neutral-100 px-5 py-3 text-sm font-semibold text-brand-700 disabled:opacity-60">{loadingMore ? "Đang tải…" : "Tải thêm"}</button>}
         </section>
       </div>
     </AdminLayout>

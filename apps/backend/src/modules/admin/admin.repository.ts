@@ -13,7 +13,6 @@ import {
   matchRefunds,
   matchReviews,
   matchRooms,
-  notifications,
   platformSettings,
   reconciliationStatements,
   reputationAppeals,
@@ -24,6 +23,7 @@ import {
   type PlatformSettingsValues,
 } from "../../db/schema/index.js";
 import { ACTIVE_USER_STATUSES, clampReputation, refundNeedsReconciliation, vietnamDayStart } from "./admin.policy.js";
+import { createNotification, createNotifications } from "../notifications/notifications.service.js";
 
 function notFound(message: string): never {
   throw new HTTPException(404, { message });
@@ -307,14 +307,19 @@ export async function setTeamVisibility(
       status: matchRooms.status,
     });
     await audit(tx, actorId, "match_room", matchId, input.action === "HIDE" ? "TEAM_HIDDEN" : "TEAM_RESTORED", input.note);
-    await tx.insert(notifications).values({
+    await createNotification(tx, {
       userId: room.hostUserId,
       matchRoomId: room.id,
       type: "MATCH_MODERATION",
+      category: "MATCH",
       title: input.action === "HIDE" ? "Đội đã bị ẩn khỏi công khai" : "Đội đã được hiển thị lại",
       body: input.action === "HIDE"
         ? `Đội của bạn đã bị ẩn khỏi danh sách khám phá: ${input.note.trim()}. Thành viên vẫn xem được thông tin đội.`
         : `Đội của bạn đã được hiển thị lại: ${input.note.trim()}.`,
+      entityType: "MATCH",
+      entityId: room.id,
+      targetUrl: `/nguoi-choi/chi-tiet-doi-cua-toi?matchId=${encodeURIComponent(room.id)}`,
+      dedupeKey: `match:moderation:${room.id}:${input.action}:${now.toISOString()}`,
     });
     return updated;
   });
@@ -1001,6 +1006,8 @@ export async function activateMaintenance(
 export async function suspendVenue(db: Db, venueId: string, actorId: string, note: string) {
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT id FROM venues WHERE id = ${venueId} FOR UPDATE`);
+    const [owner] = await tx.select({ id: venues.id, ownerUserId: venues.ownerUserId, name: venues.name })
+      .from(venues).where(eq(venues.id, venueId));
     const [updated] = await tx.update(venues).set({
       status: "INACTIVE",
       suspendedAt: new Date(),
@@ -1013,6 +1020,17 @@ export async function suspendVenue(db: Db, venueId: string, actorId: string, not
       conflict("Venue is not active");
     }
     await audit(tx, actorId, "venue", venueId, "VENUE_SUSPENDED", note);
+    if (owner) await createNotification(tx, {
+      userId: owner.ownerUserId,
+      type: "VENUE_SUSPENDED",
+      category: "VENUE",
+      title: "Cụm sân đã tạm ngưng",
+      body: `Cụm sân ${owner.name} đã tạm ngưng hoạt động.${note.trim() ? ` Lý do: ${note.trim()}` : ""}`,
+      entityType: "VENUE",
+      entityId: owner.id,
+      targetUrl: "/doi-tac/thong-tin-cum-san",
+      dedupeKey: `venue:suspended:${owner.id}:${updated.suspendedAt?.toISOString() ?? Date.now()}`,
+    });
     return updated;
   });
 }
@@ -1020,6 +1038,8 @@ export async function suspendVenue(db: Db, venueId: string, actorId: string, not
 export async function restoreVenue(db: Db, venueId: string, actorId: string, note: string) {
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT id FROM venues WHERE id = ${venueId} FOR UPDATE`);
+    const [owner] = await tx.select({ id: venues.id, ownerUserId: venues.ownerUserId, name: venues.name })
+      .from(venues).where(eq(venues.id, venueId));
     const [updated] = await tx.update(venues).set({
       status: "ACTIVE",
       suspendedAt: null,
@@ -1037,6 +1057,17 @@ export async function restoreVenue(db: Db, venueId: string, actorId: string, not
       conflict("Venue is not suspended");
     }
     await audit(tx, actorId, "venue", venueId, "VENUE_RESTORED", note);
+    if (owner) await createNotification(tx, {
+      userId: owner.ownerUserId,
+      type: "VENUE_RESTORED",
+      category: "VENUE",
+      title: "Cụm sân đã hoạt động trở lại",
+      body: `Cụm sân ${owner.name} đã được khôi phục hoạt động.`,
+      entityType: "VENUE",
+      entityId: owner.id,
+      targetUrl: "/doi-tac/thong-tin-cum-san",
+      dedupeKey: `venue:restored:${owner.id}:${Date.now()}`,
+    });
     return updated;
   });
 }
@@ -1146,13 +1177,20 @@ export async function broadcastNotifications(db: Db, actorId: string, input: {
   return db.transaction(async (tx) => {
     const conditions = [inArray(users.status, [...ACTIVE_USER_STATUSES])];
     if (input.audience !== "ALL") conditions.push(eq(users.role, input.audience));
-    const recipients = await tx.select({ id: users.id }).from(users).where(and(...conditions));
+    const recipients = await tx.select({ id: users.id, role: users.role }).from(users).where(and(...conditions));
     if (recipients.length === 0) conflict("No active recipients");
-    await tx.insert(notifications).values(recipients.map((recipient) => ({
+    const broadcastId = crypto.randomUUID();
+    await createNotifications(tx, recipients.map((recipient) => ({
       userId: recipient.id,
       type: "ADMIN_BROADCAST",
+      category: "SYSTEM" as const,
       title: input.title.trim(),
       body: input.body.trim(),
+      entityType: "BROADCAST",
+      entityId: broadcastId,
+      targetUrl: recipient.role === "ADMIN" ? "/quan-tri/thong-bao"
+        : recipient.role === "VENUE_OWNER" ? "/doi-tac/tong-quan" : "/nguoi-choi/tong-quan",
+      dedupeKey: `broadcast:${broadcastId}:${recipient.id}`,
     })));
     await audit(tx, actorId, "notification", "broadcast", "NOTIFICATION_BROADCAST",
       `${input.audience}: ${recipients.length} recipients${input.note?.trim() ? ` · ${input.note.trim()}` : ""}`);

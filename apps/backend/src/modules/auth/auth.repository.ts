@@ -1,6 +1,7 @@
 import { and, eq, or, sql } from "drizzle-orm";
 import type { Db } from "../../db/client.js";
 import { users } from "../../db/schema/index.js";
+import { createNotification } from "../notifications/notifications.service.js";
 import type { SignUpInput } from "./auth.schema.js";
 import { normalizePhone } from "./auth.phone.js";
 
@@ -41,16 +42,30 @@ export async function findActiveAuthUserById(db: Db, id: string) {
 }
 
 export async function createAccount(db: Db, data: CreateAccountInput) {
-    const [user] = await db.insert(users).values({
-        id: crypto.randomUUID(),
-        email: data.email,
-        username: data.username,
-        ...(data.displayName ? { displayName: data.displayName } : {}),
-        ...(data.phone ? { phone: data.phone } : {}),
-        passwordHash: data.passwordHash,
-        role: data.role,
-        status: "ACTIVE",
-        createdAt: new Date(),
-    }).onConflictDoNothing().returning();
-    return user;
+    return db.transaction(async (tx) => {
+        const [user] = await tx.insert(users).values({
+            id: crypto.randomUUID(),
+            email: data.email,
+            username: data.username,
+            ...(data.displayName ? { displayName: data.displayName } : {}),
+            ...(data.phone ? { phone: data.phone } : {}),
+            passwordHash: data.passwordHash,
+            role: data.role,
+            status: "ACTIVE",
+            createdAt: new Date(),
+        }).onConflictDoNothing().returning();
+        if (!user) return user;
+        await createNotification(tx, {
+            userId: user.id,
+            type: "ACCOUNT_REGISTERED",
+            category: "ACCOUNT",
+            title: "Tài khoản đã được tạo",
+            body: "Chào mừng bạn đến với Sport Sync. Tài khoản của bạn đã sẵn sàng.",
+            entityType: "USER",
+            entityId: user.id,
+            targetUrl: user.role === "VENUE_OWNER" ? "/doi-tac/tong-quan" : "/nguoi-choi/tong-quan",
+            dedupeKey: `account:registered:${user.id}`,
+        });
+        return user;
+    });
 }

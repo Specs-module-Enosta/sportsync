@@ -2,6 +2,7 @@ import { HTTPException } from "hono/http-exception";
 import type { z } from "zod";
 import { withDb, type Db, type Tx } from "../../db/client.js";
 import { geocodeAddress } from "../../geocoding.js";
+import { createNotification } from "../notifications/notifications.service.js";
 import { courtScheduleSchema, courtSlotLockSchema } from "./courts.schema.js";
 import { areMatchFormatsValid } from "./match-formats.js";
 import { isWithinVenueHours, timeToMinutes } from "./venue-hours.js";
@@ -167,7 +168,7 @@ export async function createVenue(
       city: input.city,
       openTime: input.openTime,
       closeTime: input.closeTime,
-      ...image,
+      courtCount: initialCourts.reduce((total, group) => total + group.count, 0),
       ...(coordinates ?? {}),
     });
     if (!venue) throw new HTTPException(500, { message: "Không thể đăng ký cụm sân." });
@@ -283,7 +284,8 @@ export async function putCourtSchedule(db: Db, ownerUserId: string, courtId: str
 }
 
 export async function createCourt(db: Db, ownerUserId: string, input: CreateCourtInput) {
-  if (!(await findOwnedVenue(db, input.venueId, ownerUserId))) {
+  const venue = await findOwnedVenue(db, input.venueId, ownerUserId);
+  if (!venue) {
     throw new HTTPException(404, { message: "Venue not found" });
   }
   const sport = await findActiveSport(db, input.sportId);
@@ -293,13 +295,29 @@ export async function createCourt(db: Db, ownerUserId: string, input: CreateCour
   if (input.matchFormats?.length && !areMatchFormatsValid(sport.code, input.matchFormats)) {
     throw new HTTPException(400, { message: "Invalid match formats for sport" });
   }
-  return insertCourt(db, {
-    venueId: input.venueId,
-    sportId: input.sportId,
-    name: input.name,
-    surfaceType: input.surfaceType ?? null,
-    matchFormats: input.matchFormats ?? [],
-    status: input.status,
+  return db.transaction(async (tx) => {
+    const court = await insertCourt(tx, {
+      venueId: input.venueId,
+      sportId: input.sportId,
+      name: input.name,
+      surfaceType: input.surfaceType ?? null,
+      matchFormats: input.matchFormats ?? [],
+      status: input.status,
+    });
+    if (court) {
+      await createNotification(tx, {
+        userId: ownerUserId,
+        type: "COURT_CREATED",
+        category: "VENUE",
+        title: "Đã thêm sân con",
+        body: `Sân ${court.name} đã được thêm vào cụm sân ${venue.name}.`,
+        entityType: "COURT",
+        entityId: court.id,
+        targetUrl: "/doi-tac/thong-tin-cum-san",
+        dedupeKey: `court:created:${court.id}`,
+      });
+    }
+    return court;
   });
 }
 
@@ -323,13 +341,29 @@ export async function updateCourt(
   if (formats.length && sport && !areMatchFormatsValid(sport.code, formats)) {
     throw new HTTPException(400, { message: "Invalid match formats for sport" });
   }
-  return updateCourtById(db, courtId, {
-    ...(input.name !== undefined ? { name: input.name } : {}),
-    ...(input.sportId !== undefined ? { sportId: input.sportId } : {}),
-    ...(input.surfaceType !== undefined ? { surfaceType: input.surfaceType } : {}),
-    ...(input.matchFormats !== undefined || (input.sportId !== undefined && input.sportId !== court.sportId)
-      ? { matchFormats: formats } : {}),
-    ...(input.status !== undefined ? { status: input.status } : {}),
+  return db.transaction(async (tx) => {
+    const updated = await updateCourtById(tx, courtId, {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.sportId !== undefined ? { sportId: input.sportId } : {}),
+      ...(input.surfaceType !== undefined ? { surfaceType: input.surfaceType } : {}),
+      ...(input.matchFormats !== undefined || (input.sportId !== undefined && input.sportId !== court.sportId)
+        ? { matchFormats: formats } : {}),
+      ...(input.status !== undefined ? { status: input.status } : {}),
+    });
+    if (updated) {
+      await createNotification(tx, {
+        userId: ownerUserId,
+        type: "COURT_UPDATED",
+        category: "VENUE",
+        title: "Đã cập nhật sân con",
+        body: `Thông tin sân ${updated.name} đã được cập nhật.`,
+        entityType: "COURT",
+        entityId: updated.id,
+        targetUrl: "/doi-tac/thong-tin-cum-san",
+        dedupeKey: `court:updated:${updated.id}:${crypto.randomUUID()}`,
+      });
+    }
+    return updated;
   });
 }
 
@@ -354,6 +388,17 @@ export async function deleteCourt(db: Db, ownerUserId: string, courtId: string) 
     }
     const deleted = await deleteCourtCascade(tx, courtId);
     if (!deleted) throw new HTTPException(404, { message: "Court not found" });
+    await createNotification(tx, {
+      userId: ownerUserId,
+      type: "COURT_DELETED",
+      category: "VENUE",
+      title: "Đã xóa sân con",
+      body: `Sân ${court.name} đã được xóa khỏi cụm sân.`,
+      entityType: "COURT",
+      entityId: courtId,
+      targetUrl: "/doi-tac/thong-tin-cum-san",
+      dedupeKey: `court:deleted:${courtId}:${crypto.randomUUID()}`,
+    });
     return deleted;
   });
 }
@@ -389,7 +434,18 @@ export async function deleteVenue(db: Db, ownerUserId: string, venueId: string) 
     }
     const deleted = await deleteVenueCascade(tx, venueId, ownerUserId);
     if (!deleted) throw new HTTPException(404, { message: "Venue not found" });
-    return { ...deleted, imagePublicId: venue.imagePublicId };
+    await createNotification(tx, {
+      userId: ownerUserId,
+      type: "VENUE_DELETED",
+      category: "VENUE",
+      title: "Đã xóa cụm sân",
+      body: `Cụm sân ${deleted.name} cùng các sân con và khung giờ trống đã được xóa.`,
+      entityType: "VENUE",
+      entityId: deleted.id,
+      targetUrl: "/doi-tac/thong-tin-cum-san",
+      dedupeKey: `venue:deleted:${deleted.id}`,
+    });
+    return deleted;
   });
 }
 

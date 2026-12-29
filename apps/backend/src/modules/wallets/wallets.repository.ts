@@ -2,8 +2,9 @@ import { and, desc, eq, gt, or, sql } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import type { Db, Tx } from "../../db/client.js";
 import {
-  notifications, users, walletTopupWebhooks, walletTopups, walletTransactions, wallets,
+  users, walletTopupWebhooks, walletTopups, walletTransactions, wallets,
 } from "../../db/schema/index.js";
+import { createNotification } from "../notifications/notifications.service.js";
 import { evaluateTopupPayment, topupDescription } from "./wallets.policy.js";
 
 const PENDING = "PENDING";
@@ -163,9 +164,12 @@ export async function recordTopupPayment(db: Db, order: {
     if (needsReview) {
       const admins = await tx.select({ id: users.id }).from(users).where(eq(users.role, "ADMIN"));
       for (const admin of admins) {
-        await tx.insert(notifications).values({
-          userId: admin.id, type: "PAYMENT_RECONCILIATION", title: "Thông báo thanh toán",
+        await createNotification(tx, {
+          userId: admin.id, type: "PAYMENT_RECONCILIATION", category: "PAYMENT", title: "Thông báo thanh toán",
           body: `Giao dịch nạp ví PayOS cần đối soát: ${event.id}.`,
+          entityType: "WALLET_TOPUP", entityId: topup.id,
+          targetUrl: "/quan-tri/giao-dich-hoan-tien",
+          dedupeKey: `wallet-topup:reconciliation:${event.id}:${admin.id}`,
         });
       }
       return { received: true, needsReconciliation: true };
@@ -181,9 +185,12 @@ export async function recordTopupPayment(db: Db, order: {
     });
     await tx.update(walletTopups).set({ status: "PAID", paidAt: now })
       .where(eq(walletTopups.id, topup.id));
-    await tx.insert(notifications).values({
-      userId: topup.userId, type: "TOPUP", title: "Nạp tiền thành công",
+    await createNotification(tx, {
+      userId: topup.userId, type: "TOPUP", category: "WALLET", title: "Nạp tiền thành công",
       body: `Đã cộng ${topup.amount} VND vào ví từ PayOS (${topupDescription(topup.orderCode)}).`,
+      entityType: "WALLET_TOPUP", entityId: topup.id,
+      targetUrl: "/nguoi-choi/giao-dich-cua-toi",
+      dedupeKey: `wallet-topup:paid:${topup.id}`,
     });
     return { received: true, duplicate: false };
   });

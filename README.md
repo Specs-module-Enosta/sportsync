@@ -30,6 +30,8 @@ docker compose up --build -d
 
 Stop both services with `docker compose down`.
 
+See [docs/notifications.md](docs/notifications.md) for the centralized notification and Firebase Cloud Messaging configuration.
+
 If frontend dependencies change while Docker Compose is already running, the named
 `frontend_node_modules` volume retains the old install. Run
 `docker compose exec frontend npm ci --foreground-scripts` and
