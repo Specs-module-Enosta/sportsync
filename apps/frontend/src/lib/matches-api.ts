@@ -108,15 +108,6 @@ export interface CancelOwnerBookingInput {
   };
 }
 
-export interface GuestBookingInput {
-  courtSlotId: string;
-  guestName: string;
-  guestPhone: string;
-  note?: string;
-  paymentMethod: GuestPaymentMethod;
-  paymentStatus: GuestPaymentStatus;
-}
-
 export function bookingStatusLabel(status: string): string {
   switch (status) {
     case "PENDING_APPROVAL":
@@ -385,19 +376,6 @@ export async function getBookings(signal?: AbortSignal, date?: string): Promise<
     throw new Error("Danh sách lượt đặt không hợp lệ.");
   }
   return data.bookings;
-}
-
-export async function createGuestBooking(input: GuestBookingInput): Promise<Booking> {
-  const data = await request<{ booking: Booking }>("/bookings/guest", "POST", input);
-  const booking = data.booking;
-  if (!booking || !validUuid(booking.id) || booking.bookingType !== "GUEST" ||
-      booking.status !== "CONFIRMED" || booking.matchId !== null ||
-      typeof booking.startsAt !== "string" || !Number.isFinite(Date.parse(booking.startsAt)) ||
-      typeof booking.venueName !== "string" || typeof booking.guestName !== "string" ||
-      typeof booking.guestPhone !== "string") {
-    throw new Error("Xác nhận đặt hộ khách không hợp lệ.");
-  }
-  return booking;
 }
 
 function validateBooking(booking: unknown): Booking {

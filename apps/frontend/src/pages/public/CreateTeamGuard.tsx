@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import { currentUser, type AuthUser } from "@/lib/auth-api";
+import { clearCreateTeamDraft, readCreateTeamDraft, saveCreateTeamDraft } from "@/lib/create-team-draft";
 
 export default function CreateTeamGuard({ children }: { children: ReactNode }) {
   const location = useLocation();
@@ -14,6 +15,9 @@ export default function CreateTeamGuard({ children }: { children: ReactNode }) {
     currentUser(controller.signal)
       .then((account) => {
         if (controller.signal.aborted) return;
+        const draft = readCreateTeamDraft();
+        if (draft.ownerUserId !== account.id) clearCreateTeamDraft();
+        saveCreateTeamDraft({ ownerUserId: account.id });
         setUser(account);
         setError("");
       })
@@ -42,6 +46,10 @@ export default function CreateTeamGuard({ children }: { children: ReactNode }) {
         </div>
       </main>
     );
+  }
+  if (user.role !== "PLAYER") {
+    return <main className="p-8"><p>Chỉ tài khoản người chơi có thể tạo đội.</p>
+      <Link className="text-brand-700 underline" to={user.role === "VENUE_OWNER" ? "/doi-tac/tong-quan" : "/quan-tri/tong-quan"}>Về trang tổng quan</Link></main>;
   }
   return <>{children}</>;
 }

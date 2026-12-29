@@ -24,8 +24,8 @@ export async function requireAuth(c: Context<AppEnv>, next: () => Promise<void>)
   }
 
   const user = await withDb(c.env.DATABASE_URL, (db) => getActiveAuthUser(db, session.userId));
-  if (!user) return c.json({ error: "Authentication required" }, 401);
+  if (!user || (session.authVersion ?? 0) !== user.authVersion) return c.json({ error: "Authentication required" }, 401);
 
-  c.set("authUser", { id: user.id, role: user.role, email: user.email });
+  c.set("authUser", { id: user.id, role: user.role, email: user.email, username: user.username, phone: user.phone });
   await next();
 }

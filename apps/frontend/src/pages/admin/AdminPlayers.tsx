@@ -98,7 +98,7 @@ export default function AdminPlayers() {
                 <div className="flex w-full flex-wrap items-start justify-between gap-2">
                   <div className="flex flex-col gap-1">
                     <h2 className="text-heading-3 font-heading-3 text-default-font">{player.displayName || "(Chưa đặt tên)"}</h2>
-                    <p className="text-body text-neutral-700">{player.email}{player.phone ? ` · ${player.phone}` : ""}</p>
+                    <p className="text-body text-neutral-700">{player.email || "Không cung cấp email"}{player.phone ? ` · ${player.phone}` : ""}</p>
                     <p className="text-caption text-neutral-600">Mã hồ sơ: {player.id} · Tham gia {formatVietnamDateTime(player.createdAt)}</p>
                   </div>
                   <div className="flex items-center gap-2">

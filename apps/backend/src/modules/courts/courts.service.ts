@@ -4,6 +4,7 @@ import { withDb, type Db, type Tx } from "../../db/client.js";
 import { geocodeAddress } from "../../geocoding.js";
 import { courtScheduleSchema, courtSlotLockSchema } from "./courts.schema.js";
 import { areMatchFormatsValid } from "./match-formats.js";
+import { isWithinVenueHours, timeToMinutes } from "./venue-hours.js";
 import {
   deleteCourtCascade,
   deleteCourtSlotById,
@@ -149,12 +150,32 @@ export async function createVenue(
   const coordinates = input.latitude !== undefined && input.longitude !== undefined
     ? { latitude: input.latitude, longitude: input.longitude }
     : await geocodeAddress(venueAddressLine(input));
-  return insertVenue(db, ownerUserId, {
-    name: input.name,
-    address: input.address,
-    areaName: input.areaName,
-    city: input.city,
-    ...(coordinates ?? {}),
+  return db.transaction(async (tx) => {
+    const initialCourts = [];
+    for (const group of input.courts ?? []) {
+      const sport = await findActiveSport(tx, group.sportId);
+      if (!sport || (group.matchFormats?.length && !areMatchFormatsValid(sport.code, group.matchFormats))) {
+        throw new HTTPException(400, { message: "Môn thể thao hoặc loại đấu không hợp lệ." });
+      }
+      initialCourts.push({ ...group, sport });
+    }
+    const venue = await insertVenue(tx, ownerUserId, {
+      name: input.name,
+      address: input.address,
+      areaName: input.areaName,
+      city: input.city,
+      openTime: input.openTime,
+      closeTime: input.closeTime,
+      ...(coordinates ?? {}),
+    });
+    if (!venue) throw new HTTPException(500, { message: "Không thể đăng ký cụm sân." });
+    for (const group of initialCourts) {
+      for (let index = 1; index <= group.count; index++) {
+        await insertCourt(tx, { venueId: venue.id, sportId: group.sportId, name: `${group.sport.name} ${index}`,
+          matchFormats: group.matchFormats ?? [], status: "ACTIVE" });
+      }
+    }
+    return venue;
   });
 }
 
@@ -167,6 +188,9 @@ export async function updateVenue(
   const venue = await findOwnedVenue(db, venueId, ownerUserId);
   if (!venue) {
     throw new HTTPException(404, { message: "Venue not found" });
+  }
+  if ((input.closeTime ?? venue.closeTime) <= (input.openTime ?? venue.openTime)) {
+    throw new HTTPException(400, { message: "Giờ đóng cửa phải sau giờ mở cửa." });
   }
   const addressChanged = input.address !== undefined ||
     input.areaName !== undefined || input.city !== undefined;
@@ -181,13 +205,17 @@ export async function updateVenue(
       city: input.city ?? venue.city,
     })) ?? { latitude: null, longitude: null };
   }
-  return updateVenueById(db, venueId, ownerUserId, {
+  const updated = await updateVenueById(db, venueId, ownerUserId, {
     ...(input.name !== undefined ? { name: input.name } : {}),
     ...(input.address !== undefined ? { address: input.address } : {}),
     ...(input.areaName !== undefined ? { areaName: input.areaName } : {}),
     ...(input.city !== undefined ? { city: input.city } : {}),
+    ...(input.openTime !== undefined ? { openTime: input.openTime } : {}),
+    ...(input.closeTime !== undefined ? { closeTime: input.closeTime } : {}),
     ...(coordinates ?? {}),
   });
+  if (!updated) throw new HTTPException(409, { message: "Thông tin cụm sân đã thay đổi. Vui lòng tải lại và kiểm tra giờ hoạt động." });
+  return updated;
 }
 
 export async function updateVenueStatus(
@@ -228,8 +256,12 @@ export async function getCourtSchedule(db: Db, ownerUserId: string, courtId: str
 
 export async function putCourtSchedule(db: Db, ownerUserId: string, courtId: string, input: ScheduleInput) {
   return db.transaction(async (tx) => {
-    if (!(await lockOwnedActiveCourt(tx, courtId, ownerUserId, false))) {
+    const court = await lockOwnedActiveCourt(tx, courtId, ownerUserId, false);
+    if (!court) {
       throw new HTTPException(404, { message: "Court not found" });
+    }
+    if (input.days.some((day) => day.openTime < court.openTime || day.closeTime > court.closeTime)) {
+      throw new HTTPException(400, { message: "Mẫu lịch phải nằm trong giờ hoạt động của cụm sân." });
     }
     return saveCourtSchedule(tx, courtId, input);
   });
@@ -287,7 +319,8 @@ export async function updateCourt(
 }
 
 export async function deleteCourt(db: Db, ownerUserId: string, courtId: string) {
-  if (!(await findOwnedCourt(db, courtId, ownerUserId))) {
+  const court = await findOwnedCourt(db, courtId, ownerUserId);
+  if (!court) {
     throw new HTTPException(404, { message: "Court not found" });
   }
   if (await hasAnyBookingForCourt(db, courtId)) {
@@ -350,7 +383,8 @@ export async function createCourtSlots(
   courtId: string,
   input: CreateSlotsInput,
 ) {
-  if (!(await findOwnedCourt(db, courtId, ownerUserId))) {
+  const court = await findOwnedCourt(db, courtId, ownerUserId);
+  if (!court) {
     throw new HTTPException(404, { message: "Court not found" });
   }
   const slots = input.slots.map((slot) => ({
@@ -359,6 +393,9 @@ export async function createCourtSlots(
     endsAt: new Date(slot.endsAt),
   }));
   for (const slot of slots) {
+    if (!isWithinVenueHours(slot.startsAt, slot.endsAt, court)) {
+      throw new HTTPException(400, { message: "Khung giờ nằm ngoài giờ hoạt động của cụm sân." });
+    }
     if (slot.endsAt <= slot.startsAt) {
       throw new HTTPException(400, { message: "endsAt must be after startsAt" });
     }
@@ -398,6 +435,10 @@ export async function updateCourtSlot(
 
   const nextStartsAt = input.startsAt ? new Date(input.startsAt) : existing.startsAt;
   const nextEndsAt = input.endsAt ? new Date(input.endsAt) : existing.endsAt;
+  const court = await findOwnedCourt(db, courtId, ownerUserId);
+  if (!court || !isWithinVenueHours(nextStartsAt, nextEndsAt, court)) {
+    throw new HTTPException(400, { message: "Khung giờ nằm ngoài giờ hoạt động của cụm sân." });
+  }
   if (nextEndsAt <= nextStartsAt) {
     throw new HTTPException(400, { message: "endsAt must be after startsAt" });
   }
@@ -468,6 +509,10 @@ export async function unlockCourtSlot(
   if (!existing.lockedAt) {
     throw new HTTPException(409, { message: "Court slot is not locked" });
   }
+  const court = await findOwnedCourt(db, courtId, ownerUserId);
+  if (!court || !isWithinVenueHours(existing.startsAt, existing.endsAt, court)) {
+    throw new HTTPException(409, { message: "Không thể mở khóa ngoài giờ hoạt động của cụm sân." });
+  }
   return updateCourtSlotById(db, slotId, {
     lockedAt: null,
     lockReason: null,
@@ -520,6 +565,7 @@ async function createSlotsFromSchedule(
   days: number,
   schedule: ScheduleInput,
   now: Date,
+  venue: { openTime: string; closeTime: string },
 ) {
   const endDate = addDaysToDateStr(startDate, days - 1);
   const rangeStart = new Date(`${startDate}T00:00:00+07:00`);
@@ -535,8 +581,8 @@ async function createSlotsFromSchedule(
     const day = schedule.days.find((value) => value.dayOfWeek === dayOfWeek);
     if (!day) continue;
     for (
-      let cursor = hhmmToMinutes(day.openTime);
-      cursor + day.durationMinutes <= hhmmToMinutes(day.closeTime);
+      let cursor = Math.max(hhmmToMinutes(day.openTime), timeToMinutes(venue.openTime));
+      cursor + day.durationMinutes <= Math.min(hhmmToMinutes(day.closeTime), timeToMinutes(venue.closeTime));
       cursor += day.durationMinutes
     ) {
       const startsAt = new Date(`${dayStr}T${minutesToHhmm(cursor)}:00+07:00`);
@@ -570,7 +616,8 @@ export async function autoGenerateWeekSlots(
   }
   return db.transaction(async (tx) => {
     // Serialize generation for this court and read its latest schedule only after acquiring the lock.
-    if (!(await lockOwnedActiveCourt(tx, courtId, ownerUserId))) {
+    const court = await lockOwnedActiveCourt(tx, courtId, ownerUserId);
+    if (!court) {
       if (!(await findOwnedCourt(tx, courtId, ownerUserId))) {
         throw new HTTPException(404, { message: "Court not found" });
       }
@@ -586,7 +633,7 @@ export async function autoGenerateWeekSlots(
     if (!validated.success || !validated.data.enabled) {
       throw new HTTPException(409, { message: "Stored court schedule is invalid" });
     }
-    return createSlotsFromSchedule(tx, courtId, startDate, input.days, validated.data, now);
+    return createSlotsFromSchedule(tx, courtId, startDate, input.days, validated.data, now, court);
   });
 }
 
@@ -594,8 +641,8 @@ export const DEFAULT_30M_SCHEDULE: ScheduleInput = {
   enabled: true,
   days: [0, 1, 2, 3, 4, 5, 6].map((dayOfWeek) => ({
     dayOfWeek,
-    openTime: "06:00",
-    closeTime: "23:00",
+    openTime: "00:00",
+    closeTime: "24:00",
     durationMinutes: 30,
     price: 100000,
   })),
@@ -617,7 +664,8 @@ export async function ensureOwnerWeekSlots(db: Db, ownerUserId: string, now = ne
   for (const court of eligible) {
     try {
       const result = await db.transaction(async (tx) => {
-        if (!(await lockOwnedActiveCourt(tx, court.id, ownerUserId))) return null;
+        const lockedCourt = await lockOwnedActiveCourt(tx, court.id, ownerUserId);
+        if (!lockedCourt) return null;
         const existing = await findCourtSchedule(tx, court.id);
         let schedule: ScheduleInput = DEFAULT_30M_SCHEDULE;
         if (existing?.enabled) {
@@ -634,7 +682,7 @@ export async function ensureOwnerWeekSlots(db: Db, ownerUserId: string, now = ne
         } else {
           await saveCourtSchedule(tx, court.id, DEFAULT_30M_SCHEDULE);
         }
-        return createSlotsFromSchedule(tx, court.id, startDate, 30, schedule, now);
+        return createSlotsFromSchedule(tx, court.id, startDate, 30, schedule, now, lockedCourt);
       });
       if (result) {
         courtsProcessed++;
@@ -660,14 +708,15 @@ export async function generateCourtSlotsForScheduledCourts(db: Db, now = new Dat
   for (const court of scheduledCourts) {
     try {
       const result = await db.transaction(async (tx) => {
-        if (!(await lockActiveScheduledCourt(tx, court.id))) return null;
+        const lockedCourt = await lockActiveScheduledCourt(tx, court.id);
+        if (!lockedCourt) return null;
         const schedule = await findCourtSchedule(tx, court.id);
         if (!schedule?.enabled) return null;
         const validated = courtScheduleSchema.safeParse({
           enabled: schedule.enabled, days: schedule.days, closedDates: schedule.closedDates,
         });
         if (!validated.success || !validated.data.enabled) return null;
-        return createSlotsFromSchedule(tx, court.id, startDate, 7, validated.data, now);
+        return createSlotsFromSchedule(tx, court.id, startDate, 7, validated.data, now, lockedCourt);
       });
       if (!result) continue;
       processedCount++;

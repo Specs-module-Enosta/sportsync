@@ -1,11 +1,13 @@
 import { Suspense, useEffect, useState } from "react";
-import { Route, Routes, useLocation } from "react-router-dom";
+import { Link, Route, Routes, useLocation } from "react-router-dom";
 import { allRoutes } from "./pages/registry";
 import ScreenIndex from "./pages/ScreenIndex";
 import NotFound from "./pages/NotFound";
 import OwnerGuard from "./pages/partner/OwnerGuard";
+import VenueSetupGuard from "./pages/partner/VenueSetupGuard";
 import AdminGuard from "./pages/admin/AdminGuard";
 import CreateTeamGuard from "./pages/public/CreateTeamGuard";
+import { ToastHost } from "./ui/components/Toast";
 import { APP_NAME } from "./config.js";
 import { getPublicSettings, type PublicSettings } from "./lib/public-settings-api";
 
@@ -48,13 +50,16 @@ function MaintenanceBanner({ settings }: { settings: PublicSettings }) {
 }
 
 function SupportFooter({ settings }: { settings: PublicSettings | null }) {
-  if (!settings) return null;
-  const contacts = [settings.supportEmail, settings.supportPhone].filter(Boolean);
+  const contacts = [settings?.supportEmail, settings?.supportPhone].filter(Boolean);
   return (
     <footer className="w-full border-t border-neutral-border bg-white px-4 py-4 text-center text-caption text-neutral-600">
-      <span>{settings.systemName}</span>
+      <span>{settings?.systemName || APP_NAME}</span>
+      <nav aria-label="Thông tin pháp lý" className="mt-2 flex justify-center gap-4">
+        <Link to="/dieu-khoan-su-dung" className="underline">Điều khoản sử dụng</Link>
+        <Link to="/chinh-sach-bao-mat" className="underline">Chính sách bảo mật</Link>
+      </nav>
       {contacts.length > 0 && <span> · Hỗ trợ: {contacts.join(" · ")}</span>}
-      {settings.cancellationPolicy && (
+      {settings?.cancellationPolicy && (
         <details className="mx-auto mt-2 max-w-3xl text-left">
           <summary className="cursor-pointer text-center font-semibold text-neutral-700">Chính sách hủy &amp; hoàn tiền</summary>
           <p className="mt-2 whitespace-pre-line text-neutral-700">{settings.cancellationPolicy}</p>
@@ -89,7 +94,10 @@ export default function App() {
         <Routes>
           {allRoutes.map(({ path, Component }) => (
             <Route key={path} path={path} element={
-              path.startsWith("/doi-tac/") ? <OwnerGuard><Component /></OwnerGuard>
+              path.startsWith("/doi-tac/") ? <OwnerGuard>{
+                ["/doi-tac/san-bang-gia", "/doi-tac/lich-trong-bao-tri", "/doi-tac/them-san"].includes(path)
+                  ? <VenueSetupGuard><Component /></VenueSetupGuard> : <Component />
+              }</OwnerGuard>
                 : path.startsWith("/quan-tri/") ? <AdminGuard><Component /></AdminGuard>
                   : path.startsWith("/tao-doi-") ? <CreateTeamGuard><Component /></CreateTeamGuard>
                     : <Component />
@@ -100,6 +108,7 @@ export default function App() {
         </Routes>
       </Suspense>
       {!isAdminRoute && <SupportFooter settings={settings} />}
+      <ToastHost />
     </>
   );
 }

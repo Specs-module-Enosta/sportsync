@@ -11,6 +11,7 @@ import {
   type TeamPlayType,
 } from "@/lib/create-team-draft";
 import type { MatchSportCode } from "@/lib/matches-api";
+import PlayerEditProfile from "../player/PlayerEditProfile";
 
 const SPORTS: { code: MatchSportCode; label: string }[] = [
   { code: "FOOTBALL", label: "Bóng đá" },
@@ -33,6 +34,7 @@ const inputClass =
 function CreateTeamStep1Info() {
   const navigate = useNavigate();
   const [draft] = useState(readCreateTeamDraft);
+  const [profileUpdated, setProfileUpdated] = useState(Boolean(draft.profileUpdated));
   const [sportCode, setSportCode] = useState<MatchSportCode>(
     SPORTS.find((sport) => sport.code === draft.sportCode)?.code ?? "FOOTBALL",
   );
@@ -81,6 +83,11 @@ function CreateTeamStep1Info() {
     });
     navigate("/tao-doi-2-san-va-thoi-gian");
   }
+
+  if (!profileUpdated) return <PlayerEditProfile onComplete={() => {
+    saveCreateTeamDraft({ profileUpdated: true });
+    setProfileUpdated(true);
+  }} />;
 
   return (
     <div

@@ -19,8 +19,9 @@ function ownedSlot(overrides = {}) {
   return {
     id: slotId,
     courtId,
-    startsAt: new Date(Date.now() + 60 * 60_000),
-    endsAt: new Date(Date.now() + 120 * 60_000),
+    startsAt: new Date("2099-01-01T10:00:00+07:00"),
+    endsAt: new Date("2099-01-01T11:00:00+07:00"),
+    openTime: "00:00", closeTime: "24:00",
     price: "120000.00",
     lockedAt: null,
     lockReason: null,

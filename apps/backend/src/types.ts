@@ -1,7 +1,9 @@
 export type AuthUser = {
     id: string;
     role: string;
-    email: string;
+    email: string | null;
+    username?: string | null;
+    phone?: string | null;
 };
 
 export type AppEnv = {
