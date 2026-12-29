@@ -26,6 +26,7 @@ export interface OwnerVenue {
   city: string;
   latitude: number | null;
   longitude: number | null;
+  imageUrl: string | null;
   status: string;
   createdAt?: string;
   openTime: string;
@@ -159,8 +160,37 @@ export function createVenue(payload: {
   openTime: string;
   closeTime: string;
   courts?: Array<{ sportId: number; count: number; matchFormats?: string[] }>;
-}): Promise<OwnerVenue> {
+}, image?: File): Promise<OwnerVenue> {
+  if (image) {
+    const form = new FormData();
+    form.set("venue", JSON.stringify(payload));
+    form.set("image", image);
+    return requestFormData<OwnerVenue>("/courts/venues", form);
+  }
   return request<OwnerVenue>("/courts/venues", "POST", payload);
+}
+
+async function requestFormData<T>(path: string, form: FormData): Promise<T> {
+  const response = await fetch(`${API_BASE}${path}`, { method: "POST", credentials: "include", body: form });
+  if (!response.ok) {
+    let message = `KhÃ´ng thá»ƒ thá»±c hiá»‡n yÃªu cáº§u (${response.status}).`;
+    try {
+      const body: unknown = await response.json();
+      if (body && typeof body === "object" && "error" in body && typeof body.error === "string") message = body.error;
+    } catch {
+      // keep status fallback
+    }
+    throw new Error(message);
+  }
+  const body: unknown = await response.json();
+  if (!body || typeof body !== "object" || !("data" in body)) throw new Error("Dá»¯ liá»‡u mÃ¡y chá»§ khÃ´ng há»£p lá»‡.");
+  return (body as { data: T }).data;
+}
+
+export function uploadVenueImage(venueId: string, image: File): Promise<OwnerVenue> {
+  const form = new FormData();
+  form.set("image", image);
+  return requestFormData<OwnerVenue>(`/courts/venues/${encodeURIComponent(venueId)}/image`, form);
 }
 
 export function updateVenue(
@@ -238,8 +268,15 @@ export async function decideAdminVenue(
   return body.venue as OwnerVenue;
 }
 
-export function getOwnerCourts(signal?: AbortSignal): Promise<OwnerCourt[]> {
-  return request<OwnerCourt[]>("/courts/owner", "GET", undefined, signal);
+export function getOwnerCourts(
+  signal?: AbortSignal,
+  range?: { from?: string; to?: string },
+): Promise<OwnerCourt[]> {
+  const params = new URLSearchParams();
+  if (range?.from) params.set("from", range.from);
+  if (range?.to) params.set("to", range.to);
+  const query = params.size ? `?${params.toString()}` : "";
+  return request<OwnerCourt[]>(`/courts/owner${query}`, "GET", undefined, signal);
 }
 
 export function ensureOwnerWeekSlots(

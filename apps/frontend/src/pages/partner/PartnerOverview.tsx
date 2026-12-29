@@ -36,22 +36,11 @@ function PartnerOverview() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const prepare = ensuredRef.current
-      ? Promise.resolve()
-      : ensureOwnerWeekSlots(controller.signal)
-          .then(() => {
-            ensuredRef.current = true;
-          })
-          .catch(() => undefined);
-
-    prepare
-      .then(() =>
-        Promise.all([
-          getOwnerVenues(controller.signal),
-          getOwnerCourts(controller.signal),
-          getBookings(controller.signal),
-        ]),
-      )
+    Promise.all([
+      getOwnerVenues(controller.signal),
+      getOwnerCourts(controller.signal, { from: date, to: date }),
+      getBookings(controller.signal, date),
+    ])
       .then(([venueList, courtList, bookingList]) => {
         setVenues(venueList);
         setCourts(courtList);
@@ -68,9 +57,20 @@ function PartnerOverview() {
       .finally(() => {
         if (!controller.signal.aborted) setLoadedKey(reloadKey);
       });
+    if (!ensuredRef.current) {
+      void ensureOwnerWeekSlots(controller.signal)
+        .then(() => {
+          ensuredRef.current = true;
+          return getOwnerCourts(controller.signal, { from: date, to: date });
+        })
+        .then((courtList) => {
+          if (!controller.signal.aborted) setCourts(courtList);
+        })
+        .catch(() => undefined);
+    }
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reloadKey]);
+  }, [reloadKey, date]);
 
   const selectedVenue = venues.find((v) => v.id === selectedVenueId) ?? venues[0] ?? null;
 

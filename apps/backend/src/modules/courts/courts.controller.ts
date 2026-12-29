@@ -4,6 +4,16 @@ import { withDb } from "../../db/client.js";
 import type { AppEnv } from "../../types.js";
 import { schedulePendingNotificationDispatch } from "../notifications/fcm.service.js";
 import { resolveVenueLocation } from "./venue-location.service.js";
+import { deleteVenueImage, uploadVenueImage } from "./cloudinary.service.js";
+import { findOwnedVenue } from "./courts.repository.js";
+
+async function cleanupVenueImage(cloudinaryUrl: string | undefined, publicId: string) {
+  try {
+    await deleteVenueImage(cloudinaryUrl, publicId);
+  } catch (error) {
+    console.error("Cloudinary venue image cleanup failed", { publicId, error });
+  }
+}
 import {
   autoGenerateWeekSlots as autoGenerateWeekSlotsService,
   batchUpdateCourtPricing as batchUpdateCourtPricingService,
@@ -41,6 +51,7 @@ import {
   updateOwnerProfileSchema,
   updateVenueSchema,
   updateVenueStatusSchema,
+  ownerCourtsQuerySchema,
   resolveVenueLocationSchema,
 } from "./courts.schema.js";
 
@@ -85,12 +96,60 @@ export async function postResolveVenueLocation(c: Context<AppEnv>) {
 }
 
 export async function postVenue(c: Context<AppEnv>) {
-  const parsed = createVenueSchema.safeParse(await c.req.json().catch(() => undefined));
+  let body: unknown;
+  let image: File | undefined;
+  if (c.req.header("content-type")?.includes("multipart/form-data")) {
+    try {
+      const form = await c.req.formData();
+      const raw = form.get("venue");
+      if (typeof raw !== "string") return c.json({ error: "Invalid request body" }, 400);
+      body = JSON.parse(raw);
+      const uploaded = form.get("image");
+      if (uploaded instanceof File) image = uploaded;
+      else if (uploaded !== null) return c.json({ error: "Invalid image file" }, 400);
+    } catch {
+      return c.json({ error: "Invalid multipart request" }, 400);
+    }
+  } else body = await c.req.json().catch(() => undefined);
+  const parsed = createVenueSchema.safeParse(body);
   if (!parsed.success) return c.json({ error: "Invalid request body", details: parsed.error.issues }, 400);
   const data = await withDb(c.env.DATABASE_URL, (db) =>
     createVenueService(db, c.get("authUser").id, parsed.data));
   schedulePush(c);
   return c.json({ data }, 201);
+}
+
+export async function postVenueImage(c: Context<AppEnv>) {
+  const parsedId = z.uuid().safeParse(c.req.param("venueId"));
+  if (!parsedId.success) return c.json({ error: "Invalid venue id" }, 400);
+  let image: File;
+  try {
+    const uploaded = (await c.req.formData()).get("image");
+    if (!(uploaded instanceof File)) return c.json({ error: "Choose an image file" }, 400);
+    image = uploaded;
+  } catch {
+    return c.json({ error: "Invalid multipart request" }, 400);
+  }
+  const owner = c.get("authUser");
+  const owned = await withDb(c.env.DATABASE_URL, (db) => findOwnedVenue(db, parsedId.data, owner.id));
+  if (!owned) return c.json({ error: "Venue not found" }, 404);
+  const imageAsset = await uploadVenueImage(c.env.CLOUDINARY_URL, image);
+  let data;
+  try {
+    data = await withDb(c.env.DATABASE_URL, (db) =>
+      updateVenueService(db, owner.id, parsedId.data, imageAsset));
+  } catch (error) {
+    await cleanupVenueImage(c.env.CLOUDINARY_URL, imageAsset.imagePublicId);
+    throw error;
+  }
+  if ("previousImagePublicId" in data) {
+    if (data.previousImagePublicId) {
+      await cleanupVenueImage(c.env.CLOUDINARY_URL, data.previousImagePublicId);
+    }
+    const { previousImagePublicId: _previousImagePublicId, ...venue } = data;
+    return c.json({ data: venue });
+  }
+  return c.json({ data });
 }
 
 export async function patchVenue(c: Context<AppEnv>) {
@@ -131,8 +190,14 @@ export async function deleteVenue(c: Context<AppEnv>) {
 }
 
 export async function getOwnerCourts(c: Context<AppEnv>) {
+  const params = new URL(c.req.url).searchParams;
+  if ([...params.keys()].some((key) => !["from", "to"].includes(key) || params.getAll(key).length !== 1)) {
+    return c.json({ error: "Invalid query" }, 400);
+  }
+  const parsed = ownerCourtsQuerySchema.safeParse(Object.fromEntries(params));
+  if (!parsed.success) return c.json({ error: "Invalid query" }, 400);
   const owner = c.get("authUser");
-  const courts = await withDb(c.env.DATABASE_URL, (db) => listOwnerCourts(db, owner.id));
+  const courts = await withDb(c.env.DATABASE_URL, (db) => listOwnerCourts(db, owner.id, parsed.data));
   return c.json({ data: courts });
 }
 

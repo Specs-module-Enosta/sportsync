@@ -12,6 +12,7 @@ export type PublicVenue = {
   city: string;
   latitude: number | null;
   longitude: number | null;
+  imageUrl: string | null;
   courtCount: number;
   availableSlotCount: number;
   minPrice: number;
@@ -26,6 +27,7 @@ export function publicVenueStatement(input: PublicVenueQuery, start: Date, end: 
       SELECT ${venues.id} AS venue_id, ${venues.name} AS venue_name,
         ${venues.address} AS address, ${venues.areaName} AS area_name, ${venues.city} AS city,
         ${venues.latitude} AS latitude, ${venues.longitude} AS longitude,
+        ${venues.imageUrl} AS image_url,
         ${courts.id} AS court_id, ${courtSlots.id} AS slot_id, ${courtSlots.price} AS price,
         ${sports.code} AS sport_code, ${sports.name} AS sport_name
       FROM ${venues}
@@ -57,13 +59,13 @@ export function publicVenueStatement(input: PublicVenueQuery, start: Date, end: 
         ${input.area ? sql`AND position(lower(${input.area}) in lower(${venues.areaName})) > 0` : sql``}
     )
     SELECT venue_id AS id, venue_name AS name, address, area_name AS "areaName", city,
-      latitude, longitude,
+      latitude, longitude, image_url AS "imageUrl",
       count(DISTINCT court_id)::int AS "courtCount",
       count(DISTINCT slot_id)::int AS "availableSlotCount",
        coalesce(min(price), 0) AS "minPrice",
       jsonb_agg(DISTINCT jsonb_build_object('code', sport_code, 'name', sport_name)) AS sports
     FROM eligible
-    GROUP BY venue_id, venue_name, address, area_name, city, latitude, longitude
+    GROUP BY venue_id, venue_name, address, area_name, city, latitude, longitude, image_url
     ORDER BY venue_name, venue_id
     LIMIT 100
   `;
@@ -96,6 +98,7 @@ export async function findPublicVenue(db: Db, id: string) {
   const [venue] = await db.select({
     id: venues.id, name: venues.name, address: venues.address,
     areaName: venues.areaName, city: venues.city,
+    imageUrl: venues.imageUrl,
   }).from(venues).where(sql`${venues.id} = ${id} AND ${venues.status} = 'ACTIVE'`);
   return venue ?? null;
 }

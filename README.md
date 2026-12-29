@@ -18,7 +18,7 @@ Unified monorepo containing both the SportSync backend and frontend applications
 
 ## Quick Start (Docker Compose)
 
-1. Copy `apps/backend/.env.example` to `apps/backend/.env` and fill in `DATABASE_URL`, `AUTH_SECRET`, and PayOS sandbox keys.
+1. Copy `apps/backend/.env.example` to `apps/backend/.env` and fill in `DATABASE_URL`, `AUTH_SECRET`, PayOS sandbox keys, and `CLOUDINARY_URL` to enable venue image uploads.
 2. Start both services from the repository root:
 
 ```sh

@@ -91,7 +91,7 @@ function PartnerAddCourt() {
         ...(availableFormats.length > 0 ? { matchFormats } : {}),
         ...(surfaceType.trim() ? { surfaceType: surfaceType.trim() } : {}),
       });
-      setNotice(`Đã thêm sân "${name.trim()}". Bạn có thể khai báo giá và khung giờ trống.`);
+      setNotice(`Đã thêm sân con "${name.trim()}". Bước tiếp theo: thiết lập giá và khung giờ trống trong mục Lịch trống & bảo trì.`);
       setName("");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Không thể thêm sân.");
@@ -105,12 +105,13 @@ function PartnerAddCourt() {
       <AppHeader mode="partner" hasVenues={venues.length > 0} />
       <main className="mx-auto flex w-full max-w-[1024px] flex-col items-start gap-5 px-8 py-7 mobile:px-4 mobile:py-5">
         <h1 className="w-full text-heading-2 font-heading-2 text-default-font">
-          Thêm sân vào cụm sân
+          Thêm sân con vào cụm sân
         </h1>
-        <p className="w-full text-body font-body text-neutral-600">
-          {venues.find((venue) => venue.id === venueId)?.name ??
-            "Đăng ký cụm sân trước khi thêm sân"}
-        </p>
+        {venues.length > 0 && (
+          <p className="w-full text-body font-body text-neutral-600">
+            Cụm sân đang chọn: {venues.find((venue) => venue.id === venueId)?.name ?? "Chọn cụm sân bên dưới"}
+          </p>
+        )}
         {error && (
           <p role="alert" className="w-full rounded-lg bg-error-50 p-3 text-error-800">
             {error}
@@ -121,21 +122,37 @@ function PartnerAddCourt() {
             {notice}
           </p>
         )}
-        {!loading && venues.length === 0 && (
-          <Button onClick={() => navigate("/doi-tac/thong-tin-cum-san")}>
-            Đăng ký cụm sân
+        {notice && (
+          <Button onClick={() => navigate("/doi-tac/lich-trong-bao-tri")}>
+            Thiết lập giá và khung giờ
           </Button>
         )}
+        {loading ? (
+          <div role="status" className="w-full rounded-xl border border-neutral-border bg-white p-6 text-body text-neutral-600">
+            Đang tải cụm sân và môn thể thao...
+          </div>
+        ) : venues.length === 0 ? (
+          <section className="flex w-full flex-col items-start gap-3 rounded-xl border border-neutral-border bg-white p-6">
+            <h2 className="text-heading-3 font-heading-3 text-default-font">Bước 1: Đăng ký cụm sân</h2>
+            <p className="text-body text-neutral-700">
+              Bạn cần tạo cụm sân trước. Sau khi đăng ký cụm sân, hãy thêm sân con vào đó, rồi thiết lập giá và khung giờ trống.
+              Cụm sân cần được quản trị viên duyệt trước khi người chơi có thể đặt sân.
+            </p>
+            <Button onClick={() => navigate("/doi-tac/thong-tin-cum-san?create=1")}>
+              Đăng ký cụm sân
+            </Button>
+          </section>
+        ) : (
         <form
           onSubmit={handleSubmit}
           className="grid w-full grid-cols-[200px_minmax(0,1fr)] items-start gap-x-8 gap-y-5 rounded-xl border border-solid border-neutral-border bg-white px-6 py-6 mobile:grid-cols-1 mobile:gap-3 mobile:px-4 mobile:py-4"
-          data-layer-name="New venue form"
+          data-layer-name="New court form"
         >
           <label
             htmlFor="new-court-name"
             className="pt-2.5 text-body-bold font-body-bold text-default-font mobile:pt-0"
           >
-            Tên sân *
+            Tên sân con *
           </label>
           <input
             id="new-court-name"
@@ -228,7 +245,7 @@ function PartnerAddCourt() {
             htmlFor="new-court-venue"
             className="pt-2.5 text-body-bold font-body-bold text-default-font mobile:pt-0"
           >
-            Cụm sân *
+            Cụm sân chứa sân con *
           </label>
           <select
             id="new-court-venue"
@@ -282,6 +299,7 @@ function PartnerAddCourt() {
             </Button>
           </div>
         </form>
+        )}
       </main>
     </div>
   );

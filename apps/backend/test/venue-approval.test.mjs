@@ -74,6 +74,25 @@ test("owner registration automatically approves a valid venue with authenticated
   }
 });
 
+test("owner registration persists the uploaded Cloudinary image reference", async () => {
+  let saved;
+  const db = { insert: () => ({ values: (value) => {
+    saved = value;
+    return { returning: async () => [{ id: uuid, ...value }] };
+  } }) };
+  db.transaction = (run) => run(db);
+  const image = { imageUrl: "https://res.cloudinary.com/demo/image/upload/venue.jpg", imagePublicId: "sportsync/venues/test" };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json([{ lat: "16.05", lon: "108.2" }]);
+  try {
+    await createVenue(db, uuid, input, image);
+    assert.equal(saved.imageUrl, image.imageUrl);
+    assert.equal(saved.imagePublicId, image.imagePublicId);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("editing a venue keeps its status and suspension unchanged without touching bookings", async () => {
   let values;
   let where;

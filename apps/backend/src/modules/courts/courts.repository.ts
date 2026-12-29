@@ -19,6 +19,7 @@ export const venueFields = {
   id: venues.id, name: venues.name, address: venues.address,
   areaName: venues.areaName, city: venues.city,
   latitude: venues.latitude, longitude: venues.longitude,
+  imageUrl: venues.imageUrl,
   status: venues.status, createdAt: venues.createdAt,
   openTime: venues.openTime, closeTime: venues.closeTime,
 };
@@ -97,6 +98,7 @@ export async function insertVenue(tx: Tx, ownerUserId: string, input: {
   const [venue] = await tx.insert(venues).values({
     name: input.name, address: input.address, areaName: input.areaName, city: input.city,
     latitude: input.latitude ?? null, longitude: input.longitude ?? null,
+    imageUrl: input.imageUrl ?? null, imagePublicId: input.imagePublicId ?? null,
     openTime: input.openTime, closeTime: input.closeTime,
     ownerUserId, status: "ACTIVE", reviewedAt: new Date(), reviewNote: "Auto-approved on registration",
   }).returning(venueFields);
@@ -265,7 +267,11 @@ export async function updateVenueStatusById(
   });
 }
 
-export async function findOwnerCourts(db: Db, ownerUserId: string) {
+export async function findOwnerCourts(
+  db: Db,
+  ownerUserId: string,
+  range?: { from?: Date; toExclusive?: Date },
+) {
   const rows = await db.select({
     courtId: courts.id,
     courtName: courts.name,
@@ -296,7 +302,11 @@ export async function findOwnerCourts(db: Db, ownerUserId: string) {
   }).from(courts)
     .innerJoin(venues, eq(courts.venueId, venues.id))
     .innerJoin(sports, eq(courts.sportId, sports.id))
-    .leftJoin(courtSlots, eq(courtSlots.courtId, courts.id))
+    .leftJoin(courtSlots, and(
+      eq(courtSlots.courtId, courts.id),
+      ...(range?.from ? [gte(courtSlots.startsAt, range.from)] : []),
+      ...(range?.toExclusive ? [lt(courtSlots.startsAt, range.toExclusive)] : []),
+    ))
     .leftJoin(courtBookings, and(
       eq(courtBookings.courtSlotId, courtSlots.id),
       ne(courtBookings.status, "CANCELLED"),
@@ -313,6 +323,7 @@ export async function findOwnerCourts(db: Db, ownerUserId: string) {
     sport: { id: number; code: string; name: string };
     slots: Array<Record<string, unknown>>;
   }>();
+  const slotIdsByCourt = new Map<string, Set<string>>();
   for (const row of rows) {
     let court = byCourt.get(row.courtId);
     if (!court) {
@@ -337,7 +348,14 @@ export async function findOwnerCourts(db: Db, ownerUserId: string) {
       };
       byCourt.set(row.courtId, court);
     }
-    if (row.slotId && !court.slots.some((slot) => slot.id === row.slotId)) {
+    if (row.slotId) {
+      let slotIds = slotIdsByCourt.get(row.courtId);
+      if (!slotIds) {
+        slotIds = new Set();
+        slotIdsByCourt.set(row.courtId, slotIds);
+      }
+      if (slotIds.has(row.slotId)) continue;
+      slotIds.add(row.slotId);
       court.slots.push({
         id: row.slotId,
         startsAt: row.startsAt,
@@ -364,6 +382,7 @@ export async function findOwnedVenue(db: Db | Tx, venueId: string, ownerUserId: 
     id: venues.id, name: venues.name, address: venues.address,
     areaName: venues.areaName, city: venues.city,
     latitude: venues.latitude, longitude: venues.longitude,
+    imageUrl: venues.imageUrl, imagePublicId: venues.imagePublicId,
     status: venues.status, suspendedAt: venues.suspendedAt,
     createdAt: venues.createdAt,
     openTime: venues.openTime, closeTime: venues.closeTime,

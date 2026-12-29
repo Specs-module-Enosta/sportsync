@@ -16,6 +16,12 @@ export const SPORT_IMAGES: Record<PublicSportCode, string> = {
   FOOTBALL: "https://images.unsplash.com/photo-1529900748604-07564a03e7a6?w=1200&q=80&auto=format&fit=crop",
 };
 
+export const SPORT_BANNER_IMAGES: Record<PublicSportCode, string> = {
+  BADMINTON: "https://images.unsplash.com/photo-1793312523809-c4022dfdd3e0?auto=format&fit=crop&w=1600&q=80",
+  PICKLEBALL: "https://images.unsplash.com/photo-1756477558468-b3e485757470?auto=format&fit=crop&w=1600&q=80",
+  FOOTBALL: "https://images.unsplash.com/photo-1779142074267-2afb30799f73?auto=format&fit=crop&w=1600&q=80",
+};
+
 export function isPublicSport(value: string | null | undefined): value is PublicSportCode {
   return value === "BADMINTON" || value === "PICKLEBALL" || value === "FOOTBALL";
 }
@@ -39,6 +45,10 @@ export function sportBadgeClass(code: string | null | undefined): string {
 
 export function sportImage(code: string | null | undefined): string {
   return SPORT_IMAGES[isPublicSport(code) ? code : "BADMINTON"];
+}
+
+export function sportBannerImage(code: string | null | undefined): string {
+  return SPORT_BANNER_IMAGES[isPublicSport(code) ? code : "BADMINTON"];
 }
 
 export function levelLabel(minLevel: number, maxLevel: number): string {

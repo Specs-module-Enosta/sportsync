@@ -13,6 +13,8 @@ export const venues = pgTable("venues", {
   city: varchar("city", { length: 120 }).notNull().default("Da Nang"),
   latitude: doublePrecision("latitude"),
   longitude: doublePrecision("longitude"),
+  imageUrl: text("image_url"),
+  imagePublicId: text("image_public_id"),
   status: varchar("status", { length: 20 }).notNull(),
   openTime: varchar("open_time", { length: 5 }).notNull().default("00:00"),
   closeTime: varchar("close_time", { length: 5 }).notNull().default("24:00"),
