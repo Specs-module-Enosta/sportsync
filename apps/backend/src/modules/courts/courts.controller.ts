@@ -2,6 +2,7 @@ import type { Context } from "hono";
 import { z } from "zod";
 import { withDb } from "../../db/client.js";
 import type { AppEnv } from "../../types.js";
+import { schedulePendingNotificationDispatch } from "../notifications/fcm.service.js";
 import { resolveVenueLocation } from "./venue-location.service.js";
 import {
   autoGenerateWeekSlots as autoGenerateWeekSlotsService,
@@ -43,6 +44,13 @@ import {
   resolveVenueLocationSchema,
 } from "./courts.schema.js";
 
+function schedulePush(c: Context<AppEnv>) {
+  try {
+    const context = (c as unknown as { executionCtx?: { waitUntil(promise: Promise<unknown>): void } }).executionCtx;
+    schedulePendingNotificationDispatch(c.env, context);
+  } catch { schedulePendingNotificationDispatch(c.env); }
+}
+
 export async function getOwnerProfile(c: Context<AppEnv>) {
   const owner = c.get("authUser");
   const data = await withDb(c.env.DATABASE_URL, (db) => getOwnerProfileService(db, owner.id));
@@ -81,6 +89,7 @@ export async function postVenue(c: Context<AppEnv>) {
   if (!parsed.success) return c.json({ error: "Invalid request body", details: parsed.error.issues }, 400);
   const data = await withDb(c.env.DATABASE_URL, (db) =>
     createVenueService(db, c.get("authUser").id, parsed.data));
+  schedulePush(c);
   return c.json({ data }, 201);
 }
 
@@ -93,6 +102,7 @@ export async function patchVenue(c: Context<AppEnv>) {
   const data = await withDb(c.env.DATABASE_URL, (db) =>
     updateVenueService(db, owner.id, parsedId.data, parsed.data),
   );
+  schedulePush(c);
   return c.json({ data });
 }
 
@@ -105,6 +115,7 @@ export async function patchVenueStatus(c: Context<AppEnv>) {
   const data = await withDb(c.env.DATABASE_URL, (db) =>
     updateVenueStatusService(db, owner.id, parsedId.data, parsed.data),
   );
+  schedulePush(c);
   return c.json({ data });
 }
 
@@ -115,6 +126,7 @@ export async function deleteVenue(c: Context<AppEnv>) {
   const data = await withDb(c.env.DATABASE_URL, (db) =>
     deleteVenueService(db, owner.id, parsedId.data),
   );
+  schedulePush(c);
   return c.json({ data });
 }
 
@@ -129,6 +141,7 @@ export async function postCourt(c: Context<AppEnv>) {
   if (!parsed.success) return c.json({ error: "Invalid request body", details: parsed.error.issues }, 400);
   const owner = c.get("authUser");
   const court = await withDb(c.env.DATABASE_URL, (db) => createCourtService(db, owner.id, parsed.data));
+  schedulePush(c);
   return c.json({ data: court }, 201);
 }
 
@@ -141,6 +154,7 @@ export async function patchCourt(c: Context<AppEnv>) {
   const court = await withDb(c.env.DATABASE_URL, (db) =>
     updateCourtService(db, owner.id, parsedCourtId.data, parsed.data),
   );
+  schedulePush(c);
   return c.json({ data: court });
 }
 
@@ -151,6 +165,7 @@ export async function deleteCourt(c: Context<AppEnv>) {
   const data = await withDb(c.env.DATABASE_URL, (db) =>
     deleteCourtService(db, owner.id, parsedCourtId.data),
   );
+  schedulePush(c);
   return c.json({ data });
 }
 

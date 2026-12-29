@@ -2,10 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { announceNotificationRefresh } from "@/lib/notifications-api";
 import { AppHeader } from "@/ui/components/AppHeader";
 import { Button } from "@/ui/components/Button";
 import { LocationPicker } from "@/ui/components/VenueMap";
-import { showToast } from "@/lib/toast";
 import {
   createVenue,
   deleteVenue,
@@ -230,22 +230,15 @@ function PartnerVenueInfo() {
             matchFormats: SPORT_META[sport.code]?.defaultFormats };
         });
         const created = await createVenue({ ...fields, courts });
-        const createdCourtCount = courts.reduce((sum, court) => sum + court.count, 0);
-        showToast(
-          createdCourtCount > 0
-            ? `Đã đăng ký và tự động duyệt cụm sân "${created.name}" kèm ${createdCourtCount} sân con.`
-            : `Đã đăng ký và tự động duyệt cụm sân "${created.name}".`,
-        );
+        announceNotificationRefresh();
         navigate("/doi-tac/them-san", {
           state: { venueId: created.id, sportId: selectedSportIds[0] ? String(selectedSportIds[0]) : "" },
         });
         return;
       } else {
         const updated = await updateVenue(selectedId, fields);
+        announceNotificationRefresh();
         setSelectedId(updated.id);
-        setNotice(
-          `Đã cập nhật cụm sân "${updated.name}".`,
-        );
       }
       setReloadKey((k) => k + 1);
     } catch (err: unknown) {
@@ -261,12 +254,10 @@ function PartnerVenueInfo() {
     setNotice("");
     setDeleting(true);
     try {
-      const deleted = await deleteVenue(selectedId);
+      await deleteVenue(selectedId);
+      announceNotificationRefresh();
       setConfirmDelete(false);
       setSelectedId("");
-      setNotice(
-        `Đã xóa cụm sân "${deleted.name}" cùng toàn bộ sân con và khung giờ trống bên trong.`,
-      );
       setReloadKey((k) => k + 1);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Không thể xóa cụm sân.");

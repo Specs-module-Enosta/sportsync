@@ -85,6 +85,10 @@ export async function postTeamVisibility(c: C) {
   if (!input.success) throw new HTTPException(400, { message: "Validation failed" });
   const team = await withDb(c.env.DATABASE_URL, (db) =>
     service.setTeamVisibility(db, matchId, actor(c).id, input.data));
+  try {
+    const context = (c as unknown as { executionCtx?: { waitUntil(promise: Promise<unknown>): void } }).executionCtx;
+    schedulePendingNotificationDispatch(c.env, context);
+  } catch { schedulePendingNotificationDispatch(c.env); }
   return c.json({ team });
 }
 

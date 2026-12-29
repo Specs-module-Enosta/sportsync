@@ -149,7 +149,8 @@ test("venue and child courts are created in one transaction and invalid sports c
   assert.equal(venue.status, "ACTIVE");
   assert.equal(writes[0].table, venues);
   assert.equal(writes.filter((write) => write.table === courts).length, 3);
-  assert.ok(writes.slice(1).every((write) => write.values.venueId === id));
+  assert.ok(writes.filter((write) => write.table === courts).every((write) => write.values.venueId === id));
+  assert.ok(writes.some((write) => write.values.type === "VENUE_CREATED"));
   writes.length = 0;
   await assert.rejects(createVenue(db, id, { ...input, courts: [{ sportId: 1, count: 2, matchFormats: ["5v5"] }] }), { status: 400 });
   assert.equal(writes.length, 0);

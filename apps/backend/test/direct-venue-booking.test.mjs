@@ -12,6 +12,7 @@ import { ownerBookings } from "../dist/modules/matches/matches.repository.js";
 import { publicVenueDetailQuerySchema } from "../dist/modules/public-venues/public-venues.schema.js";
 import { getPublicVenue } from "../dist/modules/public-venues/public-venues.service.js";
 import { publicVenueSlotsStatement } from "../dist/modules/public-venues/public-venues.repository.js";
+import { courtBookings } from "../dist/db/schema/bookings.js";
 
 const slotId = "33333333-3333-4333-8333-333333333333";
 const actorId = "11111111-1111-4111-8111-111111111111";
@@ -46,8 +47,8 @@ function bookingDb(found, conflict = false) {
   const tx = {
     execute: async (query) => { state.locks.push(new PgDialect().sqlToQuery(query)); },
     select: () => ({ from: () => chain }),
-    insert: () => ({ values: (value) => {
-      state.inserted = value;
+    insert: (table) => ({ values: (value) => {
+      if (table === courtBookings) state.inserted = value;
       return { onConflictDoNothing: () => ({ returning: async () =>
         conflict ? [] : [{ id: "55555555-5555-4555-8555-555555555555", ...value }] }) };
     } }),

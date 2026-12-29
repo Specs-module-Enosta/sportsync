@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import type { Db } from "../../db/client.js";
 import { courtBookings, courts, courtSlots, sports, venues } from "../../db/schema/index.js";
 import { isWithinVenueHours } from "../courts/venue-hours.js";
+import { createNotification } from "../notifications/notifications.service.js";
 
 export async function insertDirectBooking(db: Db, actorId: string, courtSlotId: string) {
   return db.transaction(async (tx) => {
@@ -17,6 +18,7 @@ export async function insertDirectBooking(db: Db, actorId: string, courtSlotId: 
       price: courtSlots.price, lockedAt: courtSlots.lockedAt,
       courtId: courts.id, courtName: courts.name,
       courtStatus: courts.status, venueId: venues.id, venueName: venues.name,
+      ownerUserId: venues.ownerUserId,
       venueStatus: venues.status, sportActive: sports.isActive, sportCode: sports.code,
       openTime: venues.openTime, closeTime: venues.closeTime,
     }).from(courtSlots)
@@ -40,6 +42,32 @@ export async function insertDirectBooking(db: Db, actorId: string, courtSlotId: 
       paymentMethod: null, paymentStatus: "UNCOLLECTED",
     }).onConflictDoNothing().returning();
     if (!booking) throw new HTTPException(409, { message: "Court slot is already booked" });
+    await createNotification(tx, {
+      userId: actorId,
+      type: "BOOKING_CONFIRMED",
+      category: "BOOKING",
+      title: "Đặt sân thành công",
+      body: `Lượt đặt tại ${slot.venueName} đã được xác nhận.`,
+      entityType: "BOOKING",
+      entityId: booking.id,
+      courtBookingId: booking.id,
+      targetUrl: `/nguoi-choi/trang-thai-dat-san?bookingId=${encodeURIComponent(booking.id)}`,
+      dedupeKey: `booking:direct:${booking.id}:player`,
+    });
+    if (slot.ownerUserId !== actorId) {
+      await createNotification(tx, {
+        userId: slot.ownerUserId,
+        type: "BOOKING_CONFIRMED",
+        category: "BOOKING",
+        title: "Có lượt đặt sân mới",
+        body: `Lượt đặt tại ${slot.venueName} đã được xác nhận.`,
+        entityType: "BOOKING",
+        entityId: booking.id,
+        courtBookingId: booking.id,
+        targetUrl: `/doi-tac/chi-tiet-luot-dat?bookingId=${encodeURIComponent(booking.id)}`,
+        dedupeKey: `booking:direct:${booking.id}:owner`,
+      });
+    }
     return {
       id: booking.id, courtSlotId, bookingType: booking.bookingType, status: booking.status,
       startsAt: slot.startsAt, endsAt: slot.endsAt, venueId: slot.venueId,
