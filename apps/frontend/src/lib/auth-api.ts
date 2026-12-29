@@ -8,6 +8,25 @@ export interface AuthUser {
 
 export type SignUpRole = "PLAYER" | "VENUE_OWNER";
 
+const CACHED_ROLE_KEY = "sportsync.auth.role";
+
+export function cachedUserRole(): AuthUser["role"] | null {
+  try {
+    const role = window.sessionStorage.getItem(CACHED_ROLE_KEY);
+    return role === "PLAYER" || role === "VENUE_OWNER" || role === "ADMIN" ? role : null;
+  } catch {
+    return null;
+  }
+}
+
+function cacheUserRole(user: AuthUser) {
+  try { window.sessionStorage.setItem(CACHED_ROLE_KEY, user.role); } catch { /* The server session remains authoritative. */ }
+}
+
+function clearCachedUserRole() {
+  try { window.sessionStorage.removeItem(CACHED_ROLE_KEY); } catch { /* The server session remains authoritative. */ }
+}
+
 async function authRequest<T>(path: string, method: "GET" | "POST",
   payload?: { email: string; password: string; role?: SignUpRole; displayName?: string; phone?: string }, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`${API_BASE}/users/${path}`, {
@@ -43,7 +62,9 @@ function checkedUser(value: unknown): AuthUser {
 
 export async function signIn(email: string, password: string): Promise<AuthUser> {
   const response = await authRequest<{ user: unknown }>("signIn", "POST", { email, password });
-  return checkedUser(response.user);
+  const user = checkedUser(response.user);
+  cacheUserRole(user);
+  return user;
 }
 
 export async function signUp(
@@ -59,14 +80,19 @@ export async function signUp(
     ...(options?.displayName ? { displayName: options.displayName } : {}),
     ...(options?.phone ? { phone: options.phone } : {}),
   });
-  return checkedUser(response.user);
+  const user = checkedUser(response.user);
+  cacheUserRole(user);
+  return user;
 }
 
 export async function currentUser(signal?: AbortSignal): Promise<AuthUser> {
   const response = await authRequest<{ user: unknown }>("me", "GET", undefined, signal);
-  return checkedUser(response.user);
+  const user = checkedUser(response.user);
+  cacheUserRole(user);
+  return user;
 }
 
 export async function signOut(): Promise<void> {
   await authRequest("signOut", "POST");
+  clearCachedUserRole();
 }
