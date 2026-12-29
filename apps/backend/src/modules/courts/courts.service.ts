@@ -217,7 +217,14 @@ export async function updateVenueStatus(
   return updateVenueStatusById(db, venueId, ownerUserId, input.status);
 }
 
-export const listOwnerCourts = (db: Db, ownerUserId: string) => findOwnerCourts(db, ownerUserId);
+export const listOwnerCourts = (
+  db: Db,
+  ownerUserId: string,
+  range?: { from?: string; to?: string },
+) => findOwnerCourts(db, ownerUserId, range ? {
+  ...(range.from ? { from: new Date(`${range.from}T00:00:00+07:00`) } : {}),
+  ...(range.to ? { toExclusive: new Date(new Date(`${range.to}T00:00:00+07:00`).getTime() + 86_400_000) } : {}),
+} : undefined);
 
 export async function getCourtSchedule(db: Db, ownerUserId: string, courtId: string) {
   if (!(await findOwnedCourt(db, courtId, ownerUserId))) {

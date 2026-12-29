@@ -6,7 +6,6 @@ const matchFormatsSchema = z.array(z.enum(["1v1", "2v2", "5v5", "7v7", "11v11"])
 
 const latitudeSchema = z.number().finite().min(-90).max(90);
 const longitudeSchema = z.number().finite().min(-180).max(180);
-
 export const createVenueSchema = z.strictObject({
   name: z.string().trim().min(1).max(120),
   address: z.string().trim().min(1).max(500),
@@ -113,6 +112,13 @@ export const calendarDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
     const time = Date.parse(`${value}T00:00:00Z`);
     return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
   }, "Invalid calendar date");
+
+export const ownerCourtsQuerySchema = z.strictObject({
+  from: calendarDateSchema.optional(),
+  to: calendarDateSchema.optional(),
+}).refine((value) => !value.from || !value.to || value.from <= value.to, {
+  message: "from must not be after to",
+});
 
 export const courtScheduleSchema = z.strictObject({
   enabled: z.boolean(),

@@ -173,7 +173,11 @@ export async function updateVenueStatusById(
   return venue;
 }
 
-export async function findOwnerCourts(db: Db, ownerUserId: string) {
+export async function findOwnerCourts(
+  db: Db,
+  ownerUserId: string,
+  range?: { from?: Date; toExclusive?: Date },
+) {
   const rows = await db.select({
     courtId: courts.id,
     courtName: courts.name,
@@ -202,7 +206,11 @@ export async function findOwnerCourts(db: Db, ownerUserId: string) {
   }).from(courts)
     .innerJoin(venues, eq(courts.venueId, venues.id))
     .innerJoin(sports, eq(courts.sportId, sports.id))
-    .leftJoin(courtSlots, eq(courtSlots.courtId, courts.id))
+    .leftJoin(courtSlots, and(
+      eq(courtSlots.courtId, courts.id),
+      ...(range?.from ? [gte(courtSlots.startsAt, range.from)] : []),
+      ...(range?.toExclusive ? [lt(courtSlots.startsAt, range.toExclusive)] : []),
+    ))
     .leftJoin(courtBookings, and(
       eq(courtBookings.courtSlotId, courtSlots.id),
       ne(courtBookings.status, "CANCELLED"),
@@ -219,6 +227,7 @@ export async function findOwnerCourts(db: Db, ownerUserId: string) {
     sport: { id: number; code: string; name: string };
     slots: Array<Record<string, unknown>>;
   }>();
+  const slotIdsByCourt = new Map<string, Set<string>>();
   for (const row of rows) {
     let court = byCourt.get(row.courtId);
     if (!court) {
@@ -241,7 +250,14 @@ export async function findOwnerCourts(db: Db, ownerUserId: string) {
       };
       byCourt.set(row.courtId, court);
     }
-    if (row.slotId && !court.slots.some((slot) => slot.id === row.slotId)) {
+    if (row.slotId) {
+      let slotIds = slotIdsByCourt.get(row.courtId);
+      if (!slotIds) {
+        slotIds = new Set();
+        slotIdsByCourt.set(row.courtId, slotIds);
+      }
+      if (slotIds.has(row.slotId)) continue;
+      slotIds.add(row.slotId);
       court.slots.push({
         id: row.slotId,
         startsAt: row.startsAt,

@@ -39,6 +39,7 @@ import {
   updateOwnerProfileSchema,
   updateVenueSchema,
   updateVenueStatusSchema,
+  ownerCourtsQuerySchema,
 } from "./courts.schema.js";
 
 export async function getOwnerProfile(c: Context<AppEnv>) {
@@ -111,8 +112,14 @@ export async function deleteVenue(c: Context<AppEnv>) {
 }
 
 export async function getOwnerCourts(c: Context<AppEnv>) {
+  const params = new URL(c.req.url).searchParams;
+  if ([...params.keys()].some((key) => !["from", "to"].includes(key) || params.getAll(key).length !== 1)) {
+    return c.json({ error: "Invalid query" }, 400);
+  }
+  const parsed = ownerCourtsQuerySchema.safeParse(Object.fromEntries(params));
+  if (!parsed.success) return c.json({ error: "Invalid query" }, 400);
   const owner = c.get("authUser");
-  const courts = await withDb(c.env.DATABASE_URL, (db) => listOwnerCourts(db, owner.id));
+  const courts = await withDb(c.env.DATABASE_URL, (db) => listOwnerCourts(db, owner.id, parsed.data));
   return c.json({ data: courts });
 }
 

@@ -214,8 +214,15 @@ export async function decideAdminVenue(
   return body.venue as OwnerVenue;
 }
 
-export function getOwnerCourts(signal?: AbortSignal): Promise<OwnerCourt[]> {
-  return request<OwnerCourt[]>("/courts/owner", "GET", undefined, signal);
+export function getOwnerCourts(
+  signal?: AbortSignal,
+  range?: { from?: string; to?: string },
+): Promise<OwnerCourt[]> {
+  const params = new URLSearchParams();
+  if (range?.from) params.set("from", range.from);
+  if (range?.to) params.set("to", range.to);
+  const query = params.size ? `?${params.toString()}` : "";
+  return request<OwnerCourt[]>(`/courts/owner${query}`, "GET", undefined, signal);
 }
 
 export function ensureOwnerWeekSlots(

@@ -100,7 +100,7 @@ function PartnerCourtsPricing() {
 
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all([getOwnerCourts(controller.signal), getActiveSports(controller.signal)])
+    Promise.all([getOwnerCourts(controller.signal, { from: todayVietnamDate() }), getActiveSports(controller.signal)])
       .then(([courtList, sportList]) => {
         setCourts(courtList);
         setSports(sportList);
