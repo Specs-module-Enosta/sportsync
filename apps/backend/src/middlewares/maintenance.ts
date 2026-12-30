@@ -20,8 +20,8 @@ export const maintenanceMiddleware: MiddlewareHandler<AppEnv> = async (c, next) 
         endAt: settings.maintenanceEndAt?.toISOString() ?? null,
       }, 503);
     }
-  } catch {
-    // Do not block traffic when the settings lookup itself is unavailable.
+  } catch (error) {
+    console.error("Maintenance settings lookup failed", error instanceof Error ? error.name : "UnknownError");
   }
   await next();
 };
