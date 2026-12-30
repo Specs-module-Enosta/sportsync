@@ -36,6 +36,12 @@ export async function replacePassword(db: Db, id: string, oldHash: string, passw
     return user;
 }
 
+export async function upgradePasswordHash(db: Db, id: string, oldHash: string, passwordHash: string) {
+    const [user] = await db.update(users).set({ passwordHash, updatedAt: new Date() })
+        .where(and(eq(users.id, id), eq(users.passwordHash, oldHash))).returning({ id: users.id });
+    return user;
+}
+
 export async function findActiveAuthUserById(db: Db, id: string) {
     const [user] = await db.select().from(users).where(eq(users.id, id));
     return user?.status === "ACTIVE" || user?.status === "Active" ? user : undefined;

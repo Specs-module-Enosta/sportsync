@@ -1,9 +1,8 @@
-import { hash } from "bcryptjs";
 import { withDb } from "../../client.js";
 import { users, wallets } from "../../schema/index.js";
+import { hashPassword } from "../../../modules/system/auth/auth.password.js";
 
 const SEED_PASSWORD = "SportSync@123";
-const BCRYPT_COST = 12;
 
 const PLAYER_SEED_BALANCE = "10000000";
 // ADMIN accounts have no personal wallet, so the seed must not create one.
@@ -16,7 +15,7 @@ const accounts = [
 async function seedAccounts(): Promise<void> {
   await withDb(process.env.DATABASE_URL, async (db) => {
     for (const account of accounts) {
-      const passwordHash = await hash(SEED_PASSWORD, BCRYPT_COST);
+      const passwordHash = await hashPassword(SEED_PASSWORD);
       const [seeded] = await db
         .insert(users)
         .values({
