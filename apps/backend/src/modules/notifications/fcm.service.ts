@@ -119,47 +119,50 @@ async function sendToToken(env: Bindings, token: string, notification: PendingNo
 
 export async function dispatchPendingNotifications(env: Bindings): Promise<void> {
   if (!env.DATABASE_URL || !requiredFirebaseConfig(env)) return;
+  const databaseUrl = env.DATABASE_URL;
   try {
-    const pending = await withDb(env.DATABASE_URL, (db) => db.select().from(notifications)
-      .where(and(isNull(notifications.pushSentAt), or(
-        isNull(notifications.pushClaimedAt),
-        lt(notifications.pushClaimedAt, new Date(Date.now() - 5 * 60_000)),
-      )))
-      .orderBy(notifications.createdAt).limit(50));
-
-    for (const notification of pending) {
-      const claimed = await withDb(env.DATABASE_URL, async (db) => db.update(notifications)
-        .set({ pushClaimedAt: new Date() })
-        .where(and(eq(notifications.id, notification.id), isNull(notifications.pushSentAt), or(
+    await withDb(databaseUrl, async (db) => {
+      const pending = await db.select().from(notifications)
+        .where(and(isNull(notifications.pushSentAt), or(
           isNull(notifications.pushClaimedAt),
           lt(notifications.pushClaimedAt, new Date(Date.now() - 5 * 60_000)),
         )))
-        .returning({ id: notifications.id }));
-      if (!claimed.length) continue;
+        .orderBy(notifications.createdAt).limit(50);
 
-      try {
-        const devices = await withDb(env.DATABASE_URL, (db) => db.select({
-          id: fcmDeviceTokens.id, token: fcmDeviceTokens.token, role: users.role,
-        }).from(fcmDeviceTokens).innerJoin(users, eq(users.id, fcmDeviceTokens.userId))
-          .where(and(eq(fcmDeviceTokens.userId, notification.userId), eq(fcmDeviceTokens.active, true))));
-        let retry = false;
-        for (const device of devices) {
-          const result = await sendToToken(env, device.token, notification, device.role);
-          if (result.invalid) {
-            await withDb(env.DATABASE_URL, (db) => db.update(fcmDeviceTokens)
-              .set({ active: false, updatedAt: new Date() }).where(eq(fcmDeviceTokens.id, device.id)));
-          } else if (result.retry) retry = true;
+      for (const notification of pending) {
+        const claimed = await db.update(notifications)
+          .set({ pushClaimedAt: new Date() })
+          .where(and(eq(notifications.id, notification.id), isNull(notifications.pushSentAt), or(
+            isNull(notifications.pushClaimedAt),
+            lt(notifications.pushClaimedAt, new Date(Date.now() - 5 * 60_000)),
+          )))
+          .returning({ id: notifications.id });
+        if (!claimed.length) continue;
+
+        try {
+          const devices = await db.select({
+            id: fcmDeviceTokens.id, token: fcmDeviceTokens.token, role: users.role,
+          }).from(fcmDeviceTokens).innerJoin(users, eq(users.id, fcmDeviceTokens.userId))
+            .where(and(eq(fcmDeviceTokens.userId, notification.userId), eq(fcmDeviceTokens.active, true)));
+          let retry = false;
+          for (const device of devices) {
+            const result = await sendToToken(env, device.token, notification, device.role);
+            if (result.invalid) {
+              await db.update(fcmDeviceTokens)
+                .set({ active: false, updatedAt: new Date() }).where(eq(fcmDeviceTokens.id, device.id));
+            } else if (result.retry) retry = true;
+          }
+          await db.update(notifications).set({
+            pushSentAt: retry ? null : new Date(),
+            pushClaimedAt: retry ? null : notification.pushClaimedAt,
+          }).where(eq(notifications.id, notification.id));
+        } catch (error) {
+          console.error("FCM notification dispatch failed", error instanceof Error ? error.message : "unknown error");
+          await db.update(notifications)
+            .set({ pushClaimedAt: null }).where(eq(notifications.id, notification.id));
         }
-        await withDb(env.DATABASE_URL, (db) => db.update(notifications).set({
-          pushSentAt: retry ? null : new Date(),
-          pushClaimedAt: retry ? null : notification.pushClaimedAt,
-        }).where(eq(notifications.id, notification.id)));
-      } catch (error) {
-        console.error("FCM notification dispatch failed", error instanceof Error ? error.message : "unknown error");
-        await withDb(env.DATABASE_URL, (db) => db.update(notifications)
-          .set({ pushClaimedAt: null }).where(eq(notifications.id, notification.id)));
       }
-    }
+    });
   } catch (error) {
     console.error("FCM pending notification scan failed", error instanceof Error ? error.message : "unknown error");
   }

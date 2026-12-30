@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Db } from "../../db/client.js";
 import { users } from "../../db/schema/index.js";
 import type { SignUpInput } from "./auth.schema.js";
@@ -13,6 +13,12 @@ export type CreateAccountInput = {
 
 export async function findAuthUserByEmail(db: Db, email: string) {
     const [user] = await db.select().from(users).where(eq(users.email, email));
+    return user;
+}
+
+export async function upgradePasswordHash(db: Db, id: string, oldHash: string, passwordHash: string) {
+    const [user] = await db.update(users).set({ passwordHash, updatedAt: new Date() })
+        .where(and(eq(users.id, id), eq(users.passwordHash, oldHash))).returning({ id: users.id });
     return user;
 }
 

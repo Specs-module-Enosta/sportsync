@@ -16,7 +16,7 @@ import { vietnamDay } from "../public-venues/public-venues.schema.js";
 import {
   assertRole, availableSlots, cancelOwnerBooking, cancelRoom, collectOwnerBookingPayment, configureSport,
   createGuestBooking as createGuestBookingRecord, createRoom, decideRoomBooking, getOwnerBooking,
-  getOwnedPayment, getRoom, joinRoom, listRefunds, listSportConfigs, openRooms, ownerBookings, processDueRooms,
+  getOwnedPayment, getRoom, hasDueRooms, joinRoom, listRefunds, listSportConfigs, openRooms, ownerBookings, processDueRooms,
   processRoom, recordPayment, savePaymentLink, withdrawRoom,
 } from "./matches.repository.js";
 
@@ -154,5 +154,9 @@ export const received = (env: Bindings, order: {
     throw error;
   }
 });
-export const closeDue = (env: Bindings) =>
-  withDb(env.DATABASE_URL, (db) => processDueRooms(db));
+export const closeDue = async (env: Bindings) => {
+  if (env.DATABASE_URL && !(await hasDueRooms(env.DATABASE_URL))) {
+    return { processed: 0, failed: 0 };
+  }
+  return withDb(env.DATABASE_URL, (db) => processDueRooms(db));
+};

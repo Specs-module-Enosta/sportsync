@@ -1,9 +1,8 @@
-import { hash } from "bcryptjs";
 import type { Db } from "../../db/client.js";
 import { AppError } from "../../errors.js";
-import { BCRYPT_COST, MIN_AUTH_SECRET_LENGTH, SESSION_MAX_AGE } from "./auth.constants.js";
-import { verifyPassword } from "./auth.password.js";
-import { createAccount, findActiveAuthUserById, findAuthUserByEmail } from "./auth.repository.js";
+import { MIN_AUTH_SECRET_LENGTH, SESSION_MAX_AGE } from "./auth.constants.js";
+import { hashPassword, passwordNeedsRehash, verifyPassword } from "./auth.password.js";
+import { createAccount, findActiveAuthUserById, findAuthUserByEmail, upgradePasswordHash } from "./auth.repository.js";
 import type { SignInInput, SignUpInput } from "./auth.schema.js";
 
 export type SessionPayload = {
@@ -43,7 +42,7 @@ function toPublicUser<T extends { passwordHash: string }>(user: T) {
 }
 
 export async function signUpUser(db: Db, input: SignUpInput) {
-    const passwordHash = await hash(input.password, BCRYPT_COST);
+    const passwordHash = await hashPassword(input.password);
     const user = await createAccount(db, {
         email: input.email,
         displayName: input.displayName,
@@ -58,6 +57,15 @@ export async function signInUser(db: Db, input: SignInInput) {
     const user = await findAuthUserByEmail(db, input.email);
     if (!user || !["ACTIVE", "Active"].includes(user.status)) return null;
     if (!(await verifyPassword(input.password, user.passwordHash))) return null;
+
+    if (passwordNeedsRehash(user.passwordHash)) {
+        try {
+            const passwordHash = await hashPassword(input.password);
+            await upgradePasswordHash(db, user.id, user.passwordHash, passwordHash);
+        } catch (error) {
+            console.error("Password hash upgrade failed", error instanceof Error ? error.name : "UnknownError");
+        }
+    }
 
     return toPublicUser(user);
 }

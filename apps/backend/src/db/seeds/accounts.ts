@@ -1,9 +1,8 @@
-import { hash } from "bcryptjs";
 import { withDb } from "../client.js";
 import { users } from "../schema/index.js";
+import { hashPassword } from "../../modules/auth/auth.password.js";
 
 const SEED_PASSWORD = "SportSync@123";
-const BCRYPT_COST = 12;
 
 const accounts = [
   { email: "player@sportsync.dev", role: "PLAYER", displayName: "Người chơi mẫu", phone: "0900000001" },
@@ -14,7 +13,7 @@ const accounts = [
 async function seedAccounts(): Promise<void> {
   await withDb(process.env.DATABASE_URL, async (db) => {
     for (const account of accounts) {
-      const passwordHash = await hash(SEED_PASSWORD, BCRYPT_COST);
+      const passwordHash = await hashPassword(SEED_PASSWORD);
       const [seeded] = await db
         .insert(users)
         .values({

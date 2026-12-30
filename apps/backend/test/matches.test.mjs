@@ -8,7 +8,7 @@ import { cutoffDecision } from "../dist/modules/matches/matches.policy.js";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { createMatchSchema, openMatchesQuerySchema } from "../dist/modules/matches/matches.schema.js";
 import { listMatches } from "../dist/modules/matches/matches.controller.js";
-import { openRooms } from "../dist/modules/matches/matches.repository.js";
+import { openRooms, processDueRooms } from "../dist/modules/matches/matches.repository.js";
 import { verifyPassword } from "../dist/modules/auth/auth.password.js";
 import { createTopupSchema } from "../dist/modules/wallets/wallets.schema.js";
 import {
@@ -98,6 +98,24 @@ test("open match discovery filters by sport code and Vietnam day range only when
   assert.ok(query.params.includes("BADMINTON"));
   assert.ok(query.params.includes(start.toISOString()));
   assert.ok(query.params.includes(end.toISOString()));
+});
+
+test("room cron selects only rooms with an expired hold or actionable deadline/reminder", async () => {
+  let query;
+  const result = await processDueRooms({
+    execute: async (statement) => {
+      query = new PgDialect().sqlToQuery(statement);
+      return { rows: [] };
+    },
+  });
+
+  assert.deepEqual(result, { processed: 0, failed: 0 });
+  assert.match(query.sql, /r\.status IN \('DRAFT', 'OPEN', 'PENDING_SETTLEMENT'\)/);
+  assert.match(query.sql, /r\.deposit_amount <> 0/);
+  assert.match(query.sql, /p\.hold_expires_at <= .*timestamptz/);
+  assert.match(query.sql, /r\.cutoff_at <= .*timestamptz/);
+  assert.match(query.sql, /b\.status = 'PENDING_APPROVAL'/);
+  assert.match(query.sql, /r\.settlement_deadline <= .*timestamptz/);
 });
 
 test("webhook rejects malformed and forged payload in both runtimes", async () => {
