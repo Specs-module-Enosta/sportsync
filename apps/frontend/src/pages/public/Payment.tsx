@@ -510,6 +510,11 @@ export function MatchFlow({ mode }: { mode: Mode }) {
                       </Button>
                     </div>
                   )}
+                  {mode === "detail" && (isHost || ["HOLD", "PAID"].includes(participant?.status.toUpperCase() ?? "")) && (
+                    <Link className="flex w-full items-center justify-center rounded-lg border border-solid border-brand-600 px-4 py-3 text-body-bold font-body-bold text-brand-700" to={`/nguoi-choi/nhom-chat-doi?matchId=${matchId}`}>
+                      Nhóm chat đội
+                    </Link>
+                  )}
                   {mode !== "detail" && (
                     <Link className="text-caption-bold font-caption-bold text-brand-700 underline" to={`/nguoi-choi/chi-tiet-doi-cua-toi?matchId=${matchId}`}>
                       Xem trạng thái đội của tôi

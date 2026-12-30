@@ -2,6 +2,8 @@ import { and, asc, desc, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
 import type { Db } from "../../../db/client.js";
+import { getTeamChatSummary, getUnreadCounts } from "../chat/chat.repository.js";
+import { isActiveChatMember, isChatReadOnly } from "../chat/chat.policy.js";
 import {
   courtBookings, courts, courtSlots, matchAttendance, matchParticipants, matchPayments,
   matchRefunds, matchReviews, matchRooms, playerSportProfiles, reputationEvents, sports,
@@ -44,6 +46,7 @@ export type PlayerTeam = {
   cancelReason: string | null;
   refundTotal: number;
   pendingRefundCount: number;
+  chatUnreadCount: number;
 };
 
 const ACTIVE = new Set(["HOLD", "PAID"]);
@@ -119,6 +122,8 @@ export async function listTeams(db: Db, actorId: string): Promise<PlayerTeam[]> 
 
   const roomIds = rooms.map((room) => room.id);
   if (roomIds.length === 0) return [];
+
+  const unreadByRoom = await getUnreadCounts(db, roomIds, actorId);
 
   const allParticipants = await db.select({
     id: matchParticipants.id,
@@ -234,6 +239,7 @@ export async function listTeams(db: Db, actorId: string): Promise<PlayerTeam[]> 
       cancelReason: room.cancelReason,
       refundTotal: summary.total,
       pendingRefundCount: summary.pending,
+      chatUnreadCount: unreadByRoom.get(room.id) ?? 0,
     };
   });
 }
@@ -296,6 +302,13 @@ export async function getTeamDetail(db: Db, actorId: string, roomId: string) {
   const isMember = participants.some((participant) => participant.userId === actorId);
   if (!isHost && !isMember) throw new HTTPException(403, { message: "Permission denied" });
 
+  const now = new Date();
+  const canChat = isHost || participants.some((participant) =>
+    participant.userId === actorId && isActiveChatMember(participant, now));
+  const chatSummary = canChat
+    ? await getTeamChatSummary(db, roomId, actorId)
+    : { unreadCount: 0, lastMessage: null };
+
   const refunds = await db.select({
     id: matchRefunds.id,
     userId: matchRefunds.userId,
@@ -356,6 +369,12 @@ export async function getTeamDetail(db: Db, actorId: string, roomId: string) {
       courtName: room.courtName,
     },
     participants: cleanParticipants,
+    chat: {
+      canChat,
+      canSend: canChat && !isChatReadOnly(room.status),
+      unreadCount: chatSummary.unreadCount,
+      lastMessage: chatSummary.lastMessage,
+    },
     refunds: refunds.map((refund) => ({
       id: refund.id,
       userId: refund.userId,

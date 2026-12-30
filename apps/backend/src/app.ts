@@ -18,6 +18,7 @@ import { publicSettingsRoutes } from "./modules/system/settings/public-settings.
 import { directBookingRoutes } from "./modules/venue/direct-bookings/direct-bookings.routes.js";
 import { adminRoutes, reputationAppealRoutes, violationReportRoutes } from "./modules/admin/admin/admin.routes.js";
 import { reviewsRoutes } from "./modules/player/reviews/reviews.routes.js";
+import { chatRoutes } from "./modules/player/chat/chat.routes.js";
 import { playerRoutes } from "./modules/player/player/player.routes.js";
 import type { AppEnv } from "./types.js";
 
@@ -63,6 +64,7 @@ app.route("/admin", adminRoutes);
 app.route("/reports", violationReportRoutes);
 app.route("/reputation", reputationAppealRoutes);
 app.route("/reviews", reviewsRoutes);
+app.route("/players/teams", chatRoutes);
 app.route("/players", playerRoutes);
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));

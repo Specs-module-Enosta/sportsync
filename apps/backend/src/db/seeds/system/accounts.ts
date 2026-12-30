@@ -6,10 +6,11 @@ const SEED_PASSWORD = "SportSync@123";
 const BCRYPT_COST = 12;
 
 const PLAYER_SEED_BALANCE = "10000000";
+// ADMIN accounts have no personal wallet, so the seed must not create one.
 const accounts = [
-  { email: "player@sportsync.dev", role: "PLAYER", displayName: "Người chơi mẫu", phone: "0900000001", walletBalance: PLAYER_SEED_BALANCE },
-  { email: "owner@sportsync.dev", role: "VENUE_OWNER", displayName: "Chủ sân mẫu", phone: "0900000002", walletBalance: "0" },
-  { email: "admin@sportsync.dev", role: "ADMIN", displayName: "Quản trị viên", phone: "0900000003", walletBalance: "0" },
+  { email: "player@sportsync.dev", role: "PLAYER", displayName: "Người chơi mẫu", phone: "0900000001", walletBalance: PLAYER_SEED_BALANCE, createWallet: true },
+  { email: "owner@sportsync.dev", role: "VENUE_OWNER", displayName: "Chủ sân mẫu", phone: "0900000002", walletBalance: "0", createWallet: true },
+  { email: "admin@sportsync.dev", role: "ADMIN", displayName: "Quản trị viên", phone: "0900000003", walletBalance: "0", createWallet: false },
 ] as const;
 
 async function seedAccounts(): Promise<void> {
@@ -38,7 +39,7 @@ async function seedAccounts(): Promise<void> {
         })
         .returning({ id: users.id, email: users.email, role: users.role, status: users.status });
 
-      if (account.walletBalance !== "0") {
+      if (account.createWallet && account.walletBalance !== "0") {
         await db
           .insert(wallets)
           .values({ userId: seeded.id, walletType: "PERSONAL", balance: account.walletBalance })
@@ -46,7 +47,7 @@ async function seedAccounts(): Promise<void> {
             target: wallets.userId,
             set: { balance: account.walletBalance, updatedAt: new Date() },
           });
-      } else {
+      } else if (account.createWallet) {
         await db
           .insert(wallets)
           .values({ userId: seeded.id, walletType: "PERSONAL" })

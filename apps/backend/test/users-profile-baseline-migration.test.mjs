@@ -51,8 +51,8 @@ test("baseline migration creates the full schema including profile and match loc
   assert.match(completionSql, /ADD COLUMN IF NOT EXISTS "open_time" varchar\(5\) DEFAULT '00:00' NOT NULL/);
   assert.match(completionSql, /ADD COLUMN IF NOT EXISTS "close_time" varchar\(5\) DEFAULT '24:00' NOT NULL/);
   assert.match(completionSql, /IF NOT EXISTS \([\s\S]*users_username_unique/);
-  assert.equal(journal.entries.length, 8);
-  assert.deepEqual(journal.entries.map((entry) => entry.idx), [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(journal.entries.length, 10);
+  assert.deepEqual(journal.entries.map((entry) => entry.idx), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
   assert.equal(journal.entries[0].tag, "0000_baseline");
   assert.equal(journal.entries[1].tag, "player/0001_wallet_payment");
   assert.equal(journal.entries[2].tag, "venue/0002_venue_coordinates_and_match_formats");
@@ -61,6 +61,11 @@ test("baseline migration creates the full schema including profile and match loc
   assert.equal(journal.entries[5].tag, "venue/0005_venue_images_and_match_room");
   assert.equal(journal.entries[6].tag, "venue/0006_restore_match_room_team_columns");
   assert.equal(journal.entries[7].tag, "player/0007_restore_match_room_columns");
+  assert.equal(journal.entries[8].tag, "player/0008_team_chat");
+  assert.equal(journal.entries[9].tag, "player/0009_backfill_user_wallets");
+  const chatSql = readFileSync(`${migrations}player/0008_team_chat.sql`, "utf8");
+  assert.match(chatSql, /CREATE TABLE "team_messages"/);
+  assert.match(chatSql, /CREATE TABLE "team_chat_reads"/);
   const teamColumnsSql = readFileSync(`${migrations}venue/0006_restore_match_room_team_columns.sql`, "utf8");
   for (const column of ["team_name", "description", "play_type", "level"]) {
     assert.match(teamColumnsSql, new RegExp(`ADD COLUMN IF NOT EXISTS "${column}"`));
@@ -77,7 +82,7 @@ test("baseline migration creates the full schema including profile and match loc
     assert.match(roomColumnsSql, new RegExp(`ADD COLUMN IF NOT EXISTS "${column}"`));
   }
   const snapshots = readdirSync(metadata).filter((name) => name.endsWith("_snapshot.json")).sort();
-  assert.deepEqual(snapshots, ["0000_snapshot.json", "0001_snapshot.json", "0002_snapshot.json", "0003_snapshot.json", "0004_snapshot.json", "0005_snapshot.json"]);
+  assert.deepEqual(snapshots, ["0000_snapshot.json", "0001_snapshot.json", "0002_snapshot.json", "0003_snapshot.json", "0004_snapshot.json", "0005_snapshot.json", "0006_snapshot.json"]);
   const mergedSql = readFileSync(`${migrations}venue/0005_venue_images_and_match_room.sql`, "utf8");
   assert.match(mergedSql, /ADD COLUMN IF NOT EXISTS "image_url" text/);
   assert.match(mergedSql, /ADD COLUMN IF NOT EXISTS "image_public_id" text/);
@@ -116,4 +121,13 @@ test("baseline migration creates the full schema including profile and match loc
     assert.equal(roomColumns[property].notNull, true);
     assert.equal(roomColumns[property].default, defaultValue);
   }
+});
+
+test("backfill migration gives existing non-admin users their personal wallet", () => {
+  const sql = readFileSync(`${migrations}player/0009_backfill_user_wallets.sql`, "utf8");
+  assert.match(sql, /INSERT INTO "wallets" \("user_id", "wallet_type"\)/);
+  assert.match(sql, /SELECT "id", 'PERSONAL' FROM "users"/);
+  assert.match(sql, /WHERE "role" <> 'ADMIN'/);
+  assert.match(sql, /ON CONFLICT \("user_id"\) DO NOTHING/);
+  assert.doesNotMatch(sql, /DROP\s+(TABLE|SCHEMA|COLUMN)|TRUNCATE|DELETE\s+FROM/i);
 });

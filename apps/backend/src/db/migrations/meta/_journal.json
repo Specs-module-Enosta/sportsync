@@ -57,6 +57,20 @@
       "when": 1798528000000,
       "tag": "player/0007_restore_match_room_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798594692955,
+      "tag": "player/0008_team_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798594700000,
+      "tag": "player/0009_backfill_user_wallets",
+      "breakpoints": true
     }
   ]
 }

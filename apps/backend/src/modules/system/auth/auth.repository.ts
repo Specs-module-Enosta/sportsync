@@ -1,6 +1,6 @@
 import { and, eq, or, sql } from "drizzle-orm";
 import type { Db } from "../../../db/client.js";
-import { users } from "../../../db/schema/index.js";
+import { users, wallets } from "../../../db/schema/index.js";
 import { createNotification } from "../notifications/notifications.service.js";
 import type { SignUpInput } from "./auth.schema.js";
 import { normalizePhone } from "./auth.phone.js";
@@ -55,6 +55,10 @@ export async function createAccount(db: Db, data: CreateAccountInput) {
             createdAt: new Date(),
         }).onConflictDoNothing().returning();
         if (!user) return user;
+        // A new account always gets its personal wallet in the same transaction, so the
+        // account and the wallet exist together or not at all.
+        await tx.insert(wallets).values({ userId: user.id, walletType: "PERSONAL" })
+            .onConflictDoNothing({ target: wallets.userId });
         await createNotification(tx, {
             userId: user.id,
             type: "ACCOUNT_REGISTERED",
