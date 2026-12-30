@@ -1,6 +1,6 @@
 import type { MiddlewareHandler } from "hono";
 import type { AppEnv } from "../types.js";
-import { getMaintenanceSettings, maintenanceWindow } from "../modules/settings/settings.service.js";
+import { getMaintenanceSettings, maintenanceWindow } from "../modules/system/settings/settings.service.js";
 
 const EXEMPT_PREFIXES = ["/health", "/public/settings", "/admin", "/users/signIn", "/users/signOut", "/users/me", "/payments/payos/webhook"];
 

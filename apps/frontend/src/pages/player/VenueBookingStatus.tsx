@@ -209,6 +209,7 @@ function BookingStatus() {
             )}
 
             <div className="flex w-full items-center gap-3 mobile:flex-col mobile:items-stretch">
+              <Button variant="secondary" onClick={() => navigate("/nguoi-choi/san-da-dat")}>Sân đã đặt &amp; chuẩn bị đá</Button>
               <Button variant="secondary" onClick={() => navigate("/chi-tiet-san")}>Về trang chi tiết sân</Button>
               {rejected && (
                 <Button variant="primary" onClick={() => navigate("/dat-san-chon-khung-gio")}>Chọn khung giờ khác</Button>

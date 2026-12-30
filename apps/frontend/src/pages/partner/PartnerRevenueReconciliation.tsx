@@ -248,13 +248,6 @@ function PartnerRevenueSettlement() {
             onChange={(event) => handleMonthChange(event.target.value)}
           />
         </div>
-        <button
-          type="button"
-          className="rounded-md bg-[#1f5eff] px-4 py-2.5 text-body-bold font-body-bold text-white"
-          onClick={() => navigate("/doi-tac/dat-san-ho-khach")}
-        >
-          + Đặt sân hộ khách
-        </button>
       </div>
 
       <main className="mx-auto flex w-full max-w-[1280px] flex-col items-start gap-5 px-8 py-7 mobile:px-4 mobile:py-5">

@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { createAdaptorServer } from "@hono/node-server"
 import { app } from "../dist/app.js";
+import { users } from "../dist/db/schema/system/users.js";
 import worker from "../dist/worker.js";
-import { signUpSchema } from "../dist/modules/auth/auth.schema.js";
-import { createAccount } from "../dist/modules/auth/auth.repository.js";
+import { signUpSchema } from "../dist/modules/system/auth/auth.schema.js";
+import { createAccount } from "../dist/modules/system/auth/auth.repository.js";
 
 let server;
 let baseUrl;
@@ -165,7 +166,7 @@ test("sign-in validates malformed input before requiring the database", async ()
 });
 
 test("signup permits only player and venue owner roles, defaulting legacy clients to player", () => {
-  const input = { email: " Owner@Example.com ", password: "password-123" };
+  const input = { email: " Owner@Example.com ", username: "owner", phone: "0905123456", password: "password-123" };
   assert.equal(signUpSchema.parse({ ...input, role: "VENUE_OWNER" }).role, "VENUE_OWNER");
   assert.equal(signUpSchema.parse({ ...input, role: "PLAYER" }).role, "PLAYER");
   assert.equal(signUpSchema.parse(input).role, "PLAYER");
@@ -175,23 +176,59 @@ test("signup permits only player and venue owner roles, defaulting legacy client
   }
 });
 
-test("signup persists the validated venue owner role and an active account", async () => {
-  let values;
-  const db = {
+function fakeSignupDb() {
+  const writes = [];
+  const tx = {
     insert: () => ({
       values: (data) => {
-        values = data;
+        writes.push({ data });
         return { onConflictDoNothing: () => ({ returning: async () => [data] }) };
       },
     }),
   };
+  return { db: { transaction: async (run) => run(tx) }, writes };
+}
+
+test("signup persists the validated venue owner role and an active account", async () => {
+  const { db, writes } = fakeSignupDb();
   const user = await createAccount(db, {
     email: "owner@example.com", password: "password-123",
     passwordHash: "hashed", role: "VENUE_OWNER",
   });
-  assert.equal(values.role, "VENUE_OWNER");
-  assert.equal(values.status, "ACTIVE");
+  const userValues = writes[0].data;
+  assert.equal(userValues.role, "VENUE_OWNER");
+  assert.equal(userValues.status, "ACTIVE");
   assert.equal(user.role, "VENUE_OWNER");
+});
+
+test("signup creates the personal wallet in the same transaction as the account", async () => {
+  const { db, writes } = fakeSignupDb();
+  const user = await createAccount(db, {
+    email: "player@example.com", password: "password-123",
+    passwordHash: "hashed", role: "PLAYER",
+  });
+  assert.equal(writes.length, 3);
+  assert.equal(writes[1].data.userId, user.id);
+  assert.equal(writes[1].data.walletType, "PERSONAL");
+  assert.equal(writes[1].data.balance, undefined);
+});
+
+test("signup does not create a wallet when the email already exists", async () => {
+  const writes = [];
+  const tx = {
+    insert: () => ({
+      values: (data) => {
+        writes.push(data);
+        return { onConflictDoNothing: () => ({ returning: async () => [] }) };
+      },
+    }),
+  };
+  const user = await createAccount({ transaction: async (run) => run(tx) }, {
+    email: "taken@example.com", password: "password-123",
+    passwordHash: "hashed", role: "PLAYER",
+  });
+  assert.equal(user, undefined);
+  assert.equal(writes.length, 1);
 });
 
 test("signup rejects administrator registration on Node and Worker before database access", async () => {

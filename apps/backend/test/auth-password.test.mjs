@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { hash } from "bcryptjs";
-import { signInUser } from "../dist/modules/auth/auth.service.js";
+import { signInUser } from "../dist/modules/system/auth/auth.service.js";
 import {
   hashPassword,
   passwordNeedsRehash,
   verifyPassword,
-} from "../dist/modules/auth/auth.password.js";
+} from "../dist/modules/system/auth/auth.password.js";
 
 test("PBKDF2 hashes have unique salts and verify only the matching password", async () => {
   const firstHash = await hashPassword("correct horse battery staple");

@@ -17,7 +17,7 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
 
   useEffect(() => {
     if (!containerRef.current) return;
-    const map = L.map(containerRef.current, { scrollWheelZoom: false })
+    const map = L.map(containerRef.current, { scrollWheelZoom: true })
       .setView([DANANG_CENTER.lat, DANANG_CENTER.lng], 13);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
@@ -50,7 +50,7 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
   }, [value]);
 
   return (
-    <div className="h-[300px] w-full overflow-hidden rounded-lg border border-neutral-border bg-[#edf1ed]">
+    <div className="relative isolate h-[300px] w-full overflow-hidden rounded-lg border border-neutral-border bg-[#edf1ed]">
       <div ref={containerRef} className="h-full w-full" aria-label="Chỉnh vị trí cụm sân trên bản đồ" />
     </div>
   );

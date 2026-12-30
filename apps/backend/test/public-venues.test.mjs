@@ -4,9 +4,9 @@ import { createAdaptorServer } from "@hono/node-server";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { app } from "../dist/app.js";
 import worker from "../dist/worker.js";
-import { publicVenueQuerySchema, vietnamDay } from "../dist/modules/public-venues/public-venues.schema.js";
-import { vietnamToday, listPublicVenues } from "../dist/modules/public-venues/public-venues.service.js";
-import { publicVenueStatement } from "../dist/modules/public-venues/public-venues.repository.js";
+import { publicVenueQuerySchema, vietnamDay } from "../dist/modules/public/public-venues/public-venues.schema.js";
+import { vietnamToday, listPublicVenues } from "../dist/modules/public/public-venues/public-venues.service.js";
+import { publicVenueStatement } from "../dist/modules/public/public-venues/public-venues.repository.js";
 import { geocodeAddress } from "../dist/geocoding.js";
 
 const query = (input) => new PgDialect().sqlToQuery(publicVenueStatement(

@@ -49,7 +49,7 @@ export interface ReputationAppealView {
 }
 
 export interface MyReputation {
-  user: { id: string; email: string; displayName: string; reputationScore: number; reputationUpdatedAt: string | null };
+  user: { id: string; email: string | null; displayName: string; reputationScore: number; reputationUpdatedAt: string | null };
   events: ReputationEventView[];
   appeals: ReputationAppealView[];
 }

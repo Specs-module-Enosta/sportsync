@@ -34,6 +34,7 @@ export interface Payment {
   id: string;
   status: string;
   amount: number;
+  method?: string | null;
   checkoutUrl?: string | null;
   qrCode?: string | null;
 }
@@ -107,15 +108,6 @@ export interface CancelOwnerBookingInput {
   };
 }
 
-export interface GuestBookingInput {
-  courtSlotId: string;
-  guestName: string;
-  guestPhone: string;
-  note?: string;
-  paymentMethod: GuestPaymentMethod;
-  paymentStatus: GuestPaymentStatus;
-}
-
 export function bookingStatusLabel(status: string): string {
   switch (status) {
     case "PENDING_APPROVAL":
@@ -152,6 +144,8 @@ export function bookingPaymentMethodLabel(method: string | null | undefined): st
       return "Tiền mặt";
     case "BANK_TRANSFER":
       return "Chuyển khoản";
+    case "WALLET":
+      return "Ví SportSync";
     default:
       return "Chưa ghi nhận";
   }
@@ -311,19 +305,12 @@ export interface TeamDetailsInput {
   level?: TeamLevel;
 }
 
-export type CreateMatchInput = TeamDetailsInput & (
-  | { courtSlotId: string; minPlayers: number; maxPlayers: number }
-  | {
-      locationType: "MANUAL";
-      sportCode: MatchSportCode;
-      locationName: string;
-      locationAddress: string;
-      startsAt: string;
-      endsAt: string;
-      courtPrice: number;
-      minPlayers: number;
-      maxPlayers: number;
-    });
+export type CreateMatchInput = TeamDetailsInput & {
+  courtSlotId: string;
+  courtSlotIds?: string[];
+  minPlayers: number;
+  maxPlayers: number;
+};
 
 export async function createMatch(input: CreateMatchInput): Promise<MatchDetails> {
   const data = await request<MatchDetails>("/matches", "POST", input);
@@ -370,8 +357,9 @@ export async function getOpenMatches(
   return data.matches.filter(match => match.status.toUpperCase() === "OPEN");
 }
 
-export async function getBookings(signal?: AbortSignal): Promise<Booking[]> {
-  const data = await request<{ bookings: Booking[] }>("/bookings", "GET", undefined, signal);
+export async function getBookings(signal?: AbortSignal, date?: string): Promise<Booking[]> {
+  const path = date ? `/bookings?date=${encodeURIComponent(date)}` : "/bookings";
+  const data = await request<{ bookings: Booking[] }>(path, "GET", undefined, signal);
   if (!Array.isArray(data.bookings) || data.bookings.some(booking =>
     !validUuid(booking?.id) || typeof booking.status !== "string" ||
     typeof booking.bookingType !== "string" ||
@@ -383,19 +371,6 @@ export async function getBookings(signal?: AbortSignal): Promise<Booking[]> {
     throw new Error("Danh sách lượt đặt không hợp lệ.");
   }
   return data.bookings;
-}
-
-export async function createGuestBooking(input: GuestBookingInput): Promise<Booking> {
-  const data = await request<{ booking: Booking }>("/bookings/guest", "POST", input);
-  const booking = data.booking;
-  if (!booking || !validUuid(booking.id) || booking.bookingType !== "GUEST" ||
-      booking.status !== "CONFIRMED" || booking.matchId !== null ||
-      typeof booking.startsAt !== "string" || !Number.isFinite(Date.parse(booking.startsAt)) ||
-      typeof booking.venueName !== "string" || typeof booking.guestName !== "string" ||
-      typeof booking.guestPhone !== "string") {
-    throw new Error("Xác nhận đặt hộ khách không hợp lệ.");
-  }
-  return booking;
 }
 
 function validateBooking(booking: unknown): Booking {
@@ -455,6 +430,16 @@ export async function cancelOwnerBooking(
 export async function issuePaymentLink(id: string): Promise<Payment> {
   const data = await request<{ payment: Payment }>(`/matches/${encodeURIComponent(id)}/payment-link`, "POST");
   if (!data.payment?.id || typeof data.payment.status !== "string") throw new Error("Liên kết thanh toán không hợp lệ.");
+  return data.payment;
+}
+
+export async function payWithWallet(id: string, kind: "DEPOSIT" | "SETTLEMENT"): Promise<Payment> {
+  const data = await request<{ payment: Payment }>(
+    `/matches/${encodeURIComponent(id)}/payments/wallet`, "POST", { kind },
+  );
+  if (!data.payment?.id || typeof data.payment.status !== "string" || typeof data.payment.amount !== "number") {
+    throw new Error("Xác nhận thanh toán bằng ví không hợp lệ.");
+  }
   return data.payment;
 }
 

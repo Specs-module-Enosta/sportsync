@@ -35,7 +35,7 @@ function PartnerBookingRecordedState() {
         </p>
         <Button
           className="h-10 w-full flex-none"
-          onClick={(e) => { e.stopPropagation(); navigate("/doi-tac/dat-san-ho-khach"); }}
+          onClick={(e) => { e.stopPropagation(); navigate("/doi-tac/quan-ly-luot-dat"); }}
         >
           Quay lại quản lý
         </Button>

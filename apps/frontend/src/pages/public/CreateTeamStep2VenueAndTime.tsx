@@ -11,7 +11,6 @@ import {
   validVenueDate,
   type PublicVenue,
   type PublicVenueDetails,
-  type PublicVenueSport,
 } from "@/lib/public-venues-api";
 import {
   formatVietnamTime,
@@ -19,6 +18,7 @@ import {
 } from "@/lib/matches-api";
 import {
   formatDateDotTime,
+  matchFormatOption,
   readCreateTeamDraft,
   saveCreateTeamDraft,
   type CreateTeamLocationDraft,
@@ -29,7 +29,6 @@ const SPORTS: { code: MatchSportCode; label: string }[] = [
   { code: "BADMINTON", label: "Cầu lông" },
   { code: "PICKLEBALL", label: "Pickleball" },
 ];
-const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 const inputClass = "w-full rounded-md border border-solid border-neutral-300 px-3 py-3 text-body font-body text-default-font outline-none";
 const labelClass = "w-full text-body-bold font-body-bold text-default-font";
 
@@ -42,21 +41,16 @@ function CreateTeamStep2VenueTime() {
   const [initial] = useState(readCreateTeamDraft);
   const saved = initial.location;
   const savedPartner = saved?.locationType === "PARTNER_VENUE" ? saved : undefined;
-  const savedManual = saved?.locationType === "MANUAL" ? saved : undefined;
   const teamSport = SPORTS.find((sport) => sport.code === initial.sportCode)?.code;
-  const savedPartnerSport = SPORTS.find((sport) => sport.code === savedPartner?.sportCode)?.code;
+  const teamSportLabel = SPORTS.find((sport) => sport.code === teamSport)?.label ?? "";
+  const teamFormat = matchFormatOption(teamSport, initial.matchFormat)?.code;
+  const teamFormatLabel = matchFormatOption(teamSport, initial.matchFormat)?.label ?? "";
   const step1Ready = Boolean(initial.teamName && initial.sportCode && initial.maxPlayers);
 
-  const [mode, setMode] = useState<"PARTNER_VENUE" | "MANUAL">(
-    saved?.locationType === "MANUAL" ? "MANUAL" : "PARTNER_VENUE",
-  );
   const [formError, setFormError] = useState("");
 
   // Partner venue state
   const [date, setDate] = useState(savedPartner?.date ?? todayVietnamVenueDate());
-  const [sportFilter, setSportFilter] = useState<"" | PublicVenueSport>(
-    savedPartnerSport ?? teamSport ?? "",
-  );
   const [venues, setVenues] = useState<PublicVenue[]>([]);
   const [venuesLoading, setVenuesLoading] = useState(true);
   const [venuesError, setVenuesError] = useState("");
@@ -67,18 +61,9 @@ function CreateTeamStep2VenueTime() {
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState("");
   const [detailsRevision, setDetailsRevision] = useState(0);
-  const [selectedSlotId, setSelectedSlotId] = useState(savedPartner?.courtSlotId ?? "");
-
-  // Manual location state
-  const [manualSport, setManualSport] = useState<MatchSportCode>(
-    savedManual?.sportCode ?? teamSport ?? "FOOTBALL",
+  const [selectedSlotIds, setSelectedSlotIds] = useState<string[]>(
+    savedPartner?.courtSlotIds ?? (savedPartner?.courtSlotId ? [savedPartner.courtSlotId] : []),
   );
-  const [manualName, setManualName] = useState(savedManual?.locationName ?? "");
-  const [manualAddress, setManualAddress] = useState(savedManual?.locationAddress ?? "");
-  const [manualDate, setManualDate] = useState(savedManual?.date ?? todayVietnamVenueDate());
-  const [startTime, setStartTime] = useState(savedManual?.startTime ?? "18:00");
-  const [endTime, setEndTime] = useState(savedManual?.endTime ?? "19:00");
-  const [courtPrice, setCourtPrice] = useState(savedManual ? String(savedManual.courtPrice) : "200000");
 
   const dateValid = validVenueDate(date);
 
@@ -87,10 +72,10 @@ function CreateTeamStep2VenueTime() {
   }, [step1Ready, navigate]);
 
   useEffect(() => {
-    if (!step1Ready || mode !== "PARTNER_VENUE" || !dateValid) return;
+    if (!step1Ready || !dateValid) return;
     const controller = new AbortController();
     getPublicVenues(
-      { date, ...(sportFilter ? { sport: sportFilter } : {}) },
+      { date, ...(teamSport ? { sport: teamSport } : {}), ...(teamFormat ? { format: teamFormat } : {}) },
       controller.signal,
     ).then((list) => {
       if (controller.signal.aborted) return;
@@ -104,10 +89,10 @@ function CreateTeamStep2VenueTime() {
       if (!controller.signal.aborted) setVenuesLoading(false);
     });
     return () => controller.abort();
-  }, [step1Ready, mode, date, dateValid, sportFilter, venuesRevision]);
+  }, [step1Ready, date, dateValid, teamSport, teamFormat, venuesRevision]);
 
   useEffect(() => {
-    if (!step1Ready || mode !== "PARTNER_VENUE" || !selectedVenueId || !validVenueDate(date)) return;
+    if (!step1Ready || !selectedVenueId || !validVenueDate(date)) return;
     const controller = new AbortController();
     getPublicVenueDetails(selectedVenueId, date, controller.signal).then((details) => {
       if (controller.signal.aborted) return;
@@ -115,9 +100,9 @@ function CreateTeamStep2VenueTime() {
       setVenueDetails(details);
       setDetailsNow(now);
       setDetailsError("");
-      setSelectedSlotId((current) => details.slots.some((slot) =>
-        slot.id === current && slot.cutoffMinutes !== null &&
-        Date.parse(slot.startsAt) - slot.cutoffMinutes * 60_000 > now) ? current : "");
+      setSelectedSlotIds((current) => current.filter((id) => details.slots.some((slot) =>
+        slot.id === id && slot.cutoffMinutes !== null &&
+        Date.parse(slot.startsAt) - slot.cutoffMinutes * 60_000 > now)));
     }).catch((cause: unknown) => {
       if (!controller.signal.aborted) {
         setDetailsError(cause instanceof Error ? cause.message : "Không thể tải khung giờ của sân.");
@@ -126,11 +111,11 @@ function CreateTeamStep2VenueTime() {
       if (!controller.signal.aborted) setDetailsLoading(false);
     });
     return () => controller.abort();
-  }, [step1Ready, mode, selectedVenueId, date, detailsRevision]);
+  }, [step1Ready, selectedVenueId, date, detailsRevision]);
 
   function changeDate(value: string) {
     setDate(value);
-    setSelectedSlotId("");
+    setSelectedSlotIds([]);
     setVenuesLoading(true);
     if (selectedVenueId) {
       setVenueDetails(null);
@@ -138,92 +123,66 @@ function CreateTeamStep2VenueTime() {
     }
   }
 
-  function changeSportFilter(value: "" | PublicVenueSport) {
-    setSportFilter(value);
-    setVenuesLoading(true);
-  }
-
   const venuesShownError = !dateValid ? "Ngày thi đấu không hợp lệ." : venuesError;
 
   const selectedVenue = venues.find((venue) => venue.id === selectedVenueId);
   const bookableSlots = (venueDetails?.slots ?? []).filter((slot) =>
+    (!teamFormat || slot.matchFormats.length === 0 || slot.matchFormats.includes(teamFormat)) &&
     slot.cutoffMinutes !== null &&
     Date.parse(slot.startsAt) - slot.cutoffMinutes * 60_000 > detailsNow);
-  const selectedSlot = bookableSlots.find((slot) => slot.id === selectedSlotId);
-  const selectedSlotCutoffAt = selectedSlot && selectedSlot.cutoffMinutes !== null
-    ? new Date(Date.parse(selectedSlot.startsAt) - selectedSlot.cutoffMinutes * 60_000).toISOString()
+  const selectedSlots = bookableSlots
+    .filter((slot) => selectedSlotIds.includes(slot.id))
+    .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  const firstSlot = selectedSlots[0];
+  const lastSlot = selectedSlots[selectedSlots.length - 1];
+  const selectionPrice = selectedSlots.reduce((sum, slot) => sum + slot.price, 0);
+  const selectedSlotCutoffAt = firstSlot && firstSlot.cutoffMinutes !== null
+    ? new Date(Date.parse(firstSlot.startsAt) - firstSlot.cutoffMinutes * 60_000).toISOString()
     : null;
+
+  function toggleSlot(slot: PublicVenueDetails["slots"][number]) {
+    setSelectedSlotIds((current) => {
+      const chosen = bookableSlots
+        .filter((item) => current.includes(item.id))
+        .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+      if (chosen.length === 0) return [slot.id];
+      // A match plays on one court, so a slot on another court starts a new selection.
+      if (chosen.some((item) => item.courtId !== slot.courtId)) return [slot.id];
+      if (chosen.some((item) => item.id === slot.id)) {
+        return chosen.filter((item) => item.id !== slot.id).map((item) => item.id);
+      }
+      const next = [...chosen, slot].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+      const contiguous = next.every((item, index) => index === 0 ||
+        Date.parse(next[index - 1].endsAt) === Date.parse(item.startsAt));
+      // Pick non-adjacent slots as a fresh one-hour selection.
+      if (!contiguous) return [slot.id];
+      if (next.length > 6) return current;
+      return next.map((item) => item.id);
+    });
+  }
   const selectedVenueName = venueDetails?.name ?? selectedVenue?.name ?? savedPartner?.venueName ?? "";
   const selectedVenueAddress = venueDetails?.address ?? selectedVenue?.address ?? savedPartner?.venueAddress ?? "";
 
   function continueToFund() {
     setFormError("");
-    let location: CreateTeamLocationDraft;
-    if (mode === "PARTNER_VENUE") {
-      if (!selectedVenueId || !selectedSlot || !venueDetails) {
-        setFormError("Hãy chọn sân đối tác và một khung giờ còn trống.");
-        return;
-      }
-      location = {
-        locationType: "PARTNER_VENUE",
-        venueId: selectedVenueId,
-        venueName: venueDetails.name,
-        venueAddress: venueDetails.address,
-        date,
-        courtSlotId: selectedSlot.id,
-        courtName: selectedSlot.courtName,
-        sportCode: selectedSlot.sportCode,
-        startsAt: selectedSlot.startsAt,
-        endsAt: selectedSlot.endsAt,
-        price: selectedSlot.price,
-      };
-    } else {
-      const name = manualName.trim();
-      const address = manualAddress.trim();
-      const price = Number(courtPrice);
-      if (name.length < 2 || name.length > 120) {
-        setFormError("Tên địa điểm phải từ 2 đến 120 ký tự.");
-        return;
-      }
-      if (address.length < 2 || address.length > 300) {
-        setFormError("Địa chỉ phải từ 2 đến 300 ký tự.");
-        return;
-      }
-      if (!validVenueDate(manualDate)) {
-        setFormError("Ngày thi đấu không hợp lệ.");
-        return;
-      }
-      if (!TIME_PATTERN.test(startTime) || !TIME_PATTERN.test(endTime)) {
-        setFormError("Giờ bắt đầu và kết thúc không hợp lệ.");
-        return;
-      }
-      if (!Number.isInteger(price) || price <= 0 || price > 2_147_483_647) {
-        setFormError("Tiền sân phải là số nguyên dương.");
-        return;
-      }
-      const startsAt = new Date(`${manualDate}T${startTime}:00+07:00`);
-      const endsAt = new Date(`${manualDate}T${endTime}:00+07:00`);
-      if (endsAt <= startsAt) {
-        setFormError("Giờ kết thúc phải sau giờ bắt đầu.");
-        return;
-      }
-      if (startsAt <= new Date()) {
-        setFormError("Thời gian bắt đầu phải ở tương lai.");
-        return;
-      }
-      location = {
-        locationType: "MANUAL",
-        sportCode: manualSport,
-        locationName: name,
-        locationAddress: address,
-        date: manualDate,
-        startTime,
-        endTime,
-        startsAt: startsAt.toISOString(),
-        endsAt: endsAt.toISOString(),
-        courtPrice: price,
-      };
+    if (!selectedVenueId || !firstSlot || !lastSlot || !venueDetails) {
+      setFormError("Hãy chọn sân đối tác và ít nhất một khung giờ còn trống.");
+      return;
     }
+    const location: CreateTeamLocationDraft = {
+      locationType: "PARTNER_VENUE",
+      venueId: selectedVenueId,
+      venueName: venueDetails.name,
+      venueAddress: venueDetails.address,
+      date,
+      courtSlotId: firstSlot.id,
+      courtSlotIds: selectedSlots.map((slot) => slot.id),
+      courtName: firstSlot.courtName,
+      sportCode: firstSlot.sportCode,
+      startsAt: firstSlot.startsAt,
+      endsAt: lastSlot.endsAt,
+      price: selectionPrice,
+    };
     saveCreateTeamDraft({ location });
     navigate("/tao-doi-3-thiet-lap-quy-chung");
   }
@@ -247,42 +206,22 @@ function CreateTeamStep2VenueTime() {
         </nav>
         <section className="flex w-full flex-col items-start gap-5 rounded-lg border border-solid border-neutral-border bg-white px-6 py-6" data-layer-name="Step form">
           <h2 className="text-heading-2 font-heading-2 text-default-font">Sân và thời gian</h2>
-          <div className="grid w-full grid-cols-2 gap-2 mobile:grid-cols-1" role="tablist" aria-label="Hình thức chọn địa điểm">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "PARTNER_VENUE"}
-              onClick={() => { setMode("PARTNER_VENUE"); setFormError(""); }}
-              className={`rounded-lg border px-4 py-3 text-left text-body-bold ${mode === "PARTNER_VENUE" ? "border-brand-600 bg-brand-50 text-brand-700" : "border-neutral-300 bg-white text-neutral-700"}`}
-            >
-              Sân đối tác
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "MANUAL"}
-              onClick={() => { setMode("MANUAL"); setFormError(""); }}
-              className={`rounded-lg border px-4 py-3 text-left text-body-bold ${mode === "MANUAL" ? "border-brand-600 bg-brand-50 text-brand-700" : "border-neutral-300 bg-white text-neutral-700"}`}
-            >
-              Địa điểm nhập tay
-            </button>
-          </div>
-
-          {mode === "PARTNER_VENUE" ? (
-            <>
-              <div className="grid w-full grid-cols-2 gap-4 mobile:grid-cols-1">
-                <label className="flex flex-col items-start gap-2">
-                  <span className={labelClass}>Ngày thi đấu *</span>
-                  <input type="date" value={date} onChange={(event) => changeDate(event.target.value)} className={inputClass} />
-                </label>
-                <label className="flex flex-col items-start gap-2">
-                  <span className={labelClass}>Môn thể thao</span>
-                  <select value={sportFilter} onChange={(event) => changeSportFilter(event.target.value as "" | PublicVenueSport)} className={inputClass}>
-                    <option value="">Tất cả môn</option>
-                    {SPORTS.map((sport) => <option key={sport.code} value={sport.code}>{sport.label}</option>)}
-                  </select>
-                </label>
+          <>
+              <div className="flex w-full flex-col items-start gap-2">
+                <span className={labelClass}>Môn thể thao</span>
+                <span className="text-body font-body text-neutral-700">
+                  {teamSportLabel || "Chưa chọn"} · đã chọn ở bước 1
+                </span>
+                {teamFormatLabel && (
+                  <span className="text-caption font-caption text-neutral-600">
+                    Loại đấu: {teamFormatLabel} · Chỉ hiện sân và khung giờ còn trống hỗ trợ loại đấu này.
+                  </span>
+                )}
               </div>
+              <label className="flex w-full flex-col items-start gap-2">
+                <span className={labelClass}>Ngày thi đấu *</span>
+                <input type="date" value={date} onChange={(event) => changeDate(event.target.value)} className={inputClass} />
+              </label>
               {dateValid && venuesLoading && <p role="status" className="text-body text-neutral-600">Đang tải sân đối tác…</p>}
               {venuesShownError && (
                 <p role="alert" className="text-body text-error-700">
@@ -301,7 +240,7 @@ function CreateTeamStep2VenueTime() {
                       <button
                         key={venue.id}
                         type="button"
-                        onClick={() => { setSelectedVenueId(venue.id); setSelectedSlotId(""); setVenueDetails(null); setDetailsLoading(true); }}
+                        onClick={() => { setSelectedVenueId(venue.id); setSelectedSlotIds([]); setVenueDetails(null); setDetailsLoading(true); }}
                         className={`w-full rounded-md border px-4 py-3 text-left ${selectedVenueId === venue.id ? "border-brand-600 bg-brand-50" : "border-neutral-300 bg-white"}`}
                       >
                         <strong className="block text-body-bold text-default-font">{venue.name}</strong>
@@ -330,30 +269,40 @@ function CreateTeamStep2VenueTime() {
                     <p role="status" className="text-body text-neutral-600">Các khung giờ còn trống đều đã quá hạn đóng cọc cho trận đấu. Hãy chọn ngày khác.</p>
                   )}
                   {!detailsLoading && !detailsError && bookableSlots.length > 0 && (
-                    <div className="flex w-full flex-wrap gap-2 items-stretch">
-                      {bookableSlots.map((slot) => (
-                        <button
-                          key={slot.id}
-                          type="button"
-                          onClick={() => setSelectedSlotId(slot.id)}
-                          className={`rounded-md border px-3 py-2 text-body ${selectedSlotId === slot.id ? "border-brand-600 bg-brand-600 text-white" : "border-neutral-300 bg-white text-default-font"}`}
-                        >
-                          {slot.courtName} · {formatVietnamTime(slot.startsAt)}–{formatVietnamTime(slot.endsAt)} · {formatVnd(slot.price)}
-                        </button>
-                      ))}
+                    <div className="flex w-full flex-col gap-2">
+                      <p className="text-caption font-caption text-neutral-600">
+                        Chọn một hoặc nhiều khung giờ liền nhau trên cùng một sân (tối đa 6 tiếng). Bấm lại để bỏ chọn.
+                      </p>
+                      <div className="flex w-full flex-wrap gap-2 items-stretch">
+                        {bookableSlots.map((slot) => (
+                          <button
+                            key={slot.id}
+                            type="button"
+                            aria-pressed={selectedSlotIds.includes(slot.id)}
+                            onClick={() => toggleSlot(slot)}
+                            className={`rounded-md border px-3 py-2 text-body ${selectedSlotIds.includes(slot.id) ? "border-brand-600 bg-brand-600 text-white" : "border-neutral-300 bg-white text-default-font"}`}
+                          >
+                            {slot.courtName} · {formatVietnamTime(slot.startsAt)}–{formatVietnamTime(slot.endsAt)} · {formatVnd(slot.price)}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   )}
                 </div>
               )}
-              {selectedSlot && (
+              {firstSlot && lastSlot && (
                 <div className="flex w-full flex-col items-start gap-3 rounded-md border border-solid border-brand-600 bg-brand-50 px-4 py-4">
                   <div className="flex w-full items-start justify-between gap-3">
+                    <span className="text-body font-body text-neutral-700">Số khung giờ</span>
+                    <span className="text-body-bold font-body-bold text-default-font">{selectedSlots.length} tiếng</span>
+                  </div>
+                  <div className="flex w-full items-start justify-between gap-3">
                     <span className="text-body font-body text-neutral-700">Giờ bắt đầu</span>
-                    <span className="text-body-bold font-body-bold text-default-font">{formatDateDotTime(selectedSlot.startsAt)}</span>
+                    <span className="text-body-bold font-body-bold text-default-font">{formatDateDotTime(firstSlot.startsAt)}</span>
                   </div>
                   <div className="flex w-full items-start justify-between gap-3">
                     <span className="text-body font-body text-neutral-700">Giờ kết thúc</span>
-                    <span className="text-body-bold font-body-bold text-default-font">{formatDateDotTime(selectedSlot.endsAt)}</span>
+                    <span className="text-body-bold font-body-bold text-default-font">{formatDateDotTime(lastSlot.endsAt)}</span>
                   </div>
                   {selectedSlotCutoffAt && (
                     <div className="flex w-full items-start justify-between gap-3">
@@ -364,55 +313,14 @@ function CreateTeamStep2VenueTime() {
                   <hr className="w-full border-neutral-200" />
                   <div className="flex w-full items-start justify-between gap-3">
                     <span className="text-body font-body text-default-font">Tổng chi phí thuê sân</span>
-                    <span className="text-heading-3 font-heading-3 text-default-font">{formatVnd(selectedSlot.price)}</span>
+                    <span className="text-heading-3 font-heading-3 text-default-font">{formatVnd(selectionPrice)}</span>
                   </div>
                 </div>
               )}
               <p className="text-caption font-caption text-neutral-600">
                 Đây chưa phải xác nhận đặt sân. Quỹ phải đủ và đối tác sân phải xác nhận trước khi lịch thi đấu được chốt.
               </p>
-            </>
-          ) : (
-            <>
-              <div className="grid w-full grid-cols-2 gap-4 mobile:grid-cols-1">
-                <label className="flex flex-col items-start gap-2">
-                  <span className={labelClass}>Môn thể thao *</span>
-                  <select value={manualSport} onChange={(event) => setManualSport(event.target.value as MatchSportCode)} className={inputClass}>
-                    {SPORTS.map((sport) => <option key={sport.code} value={sport.code}>{sport.label}</option>)}
-                  </select>
-                </label>
-                <label className="flex flex-col items-start gap-2">
-                  <span className={labelClass}>Ngày thi đấu *</span>
-                  <input type="date" value={manualDate} onChange={(event) => setManualDate(event.target.value)} className={inputClass} />
-                </label>
-              </div>
-              <label className="flex w-full flex-col items-start gap-2">
-                <span className={labelClass}>Tên địa điểm *</span>
-                <input type="text" maxLength={120} value={manualName} onChange={(event) => setManualName(event.target.value)} placeholder="Ví dụ: Sân bóng đá Tuyên Sơn" className={inputClass} />
-              </label>
-              <label className="flex w-full flex-col items-start gap-2">
-                <span className={labelClass}>Địa chỉ *</span>
-                <input type="text" maxLength={300} value={manualAddress} onChange={(event) => setManualAddress(event.target.value)} placeholder="Số nhà, đường, phường, thành phố" className={inputClass} />
-              </label>
-              <div className="grid w-full grid-cols-3 gap-4 mobile:grid-cols-1">
-                <label className="flex flex-col items-start gap-2">
-                  <span className={labelClass}>Giờ bắt đầu *</span>
-                  <input type="time" value={startTime} onChange={(event) => setStartTime(event.target.value)} className={inputClass} />
-                </label>
-                <label className="flex flex-col items-start gap-2">
-                  <span className={labelClass}>Giờ kết thúc *</span>
-                  <input type="time" value={endTime} onChange={(event) => setEndTime(event.target.value)} className={inputClass} />
-                </label>
-                <label className="flex flex-col items-start gap-2">
-                  <span className={labelClass}>Tiền sân (VND) *</span>
-                  <input type="number" min="1" step="1000" value={courtPrice} onChange={(event) => setCourtPrice(event.target.value)} className={inputClass} />
-                </label>
-              </div>
-              <p className="text-caption font-caption text-neutral-600">
-                Trận tại địa điểm nhập tay không cần đối tác duyệt sân. Tiền cọc mỗi thành viên và hạn đóng cọc do cấu hình môn quyết định.
-              </p>
-            </>
-          )}
+          </>
           {formError && <p role="alert" className="text-body text-error-700">{formError}</p>}
         </section>
         <div className="flex w-full flex-wrap justify-between gap-3 items-stretch" data-layer-name="Step actions">

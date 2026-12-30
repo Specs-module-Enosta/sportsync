@@ -73,7 +73,7 @@ export default function AdminPartnerApproval() {
                 </div>
                 <div className="rounded-xl bg-neutral-50 px-3.5 py-2.5 text-right">
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-neutral-500">Tài khoản đăng ký</p>
-                  <p className="mt-0.5 text-sm font-medium text-neutral-800">{venue.ownerEmail}</p>
+                  <p className="mt-0.5 text-sm font-medium text-neutral-800">{venue.ownerEmail || "Không cung cấp email"}</p>
                 </div>
               </div>
 

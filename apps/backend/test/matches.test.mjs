@@ -3,17 +3,22 @@ import { after, before, test } from "node:test";
 import { createAdaptorServer } from "@hono/node-server";
 import { app } from "../dist/app.js";
 import worker from "../dist/worker.js";
-import { createPaymentLink, getPaymentRequest, verifyWebhook } from "../dist/modules/matches/payos.js";
-import { cutoffDecision } from "../dist/modules/matches/matches.policy.js";
+import { createPaymentLink, getPaymentRequest, verifyWebhook } from "../dist/modules/player/matches/payos.js";
+import { cutoffDecision } from "../dist/modules/player/matches/matches.policy.js";
 import { PgDialect } from "drizzle-orm/pg-core";
-import { createMatchSchema, openMatchesQuerySchema } from "../dist/modules/matches/matches.schema.js";
-import { listMatches } from "../dist/modules/matches/matches.controller.js";
-import { openRooms, processDueRooms } from "../dist/modules/matches/matches.repository.js";
-import { verifyPassword } from "../dist/modules/auth/auth.password.js";
-import { createTopupSchema } from "../dist/modules/wallets/wallets.schema.js";
+import { createMatchSchema, openMatchesQuerySchema } from "../dist/modules/player/matches/matches.schema.js";
+import { listMatches } from "../dist/modules/player/matches/matches.controller.js";
+import { openRooms, payWithWallet, processDueRooms } from "../dist/modules/player/matches/matches.repository.js";
+import { verifyPassword } from "../dist/modules/system/auth/auth.password.js";
+import { createTopupSchema } from "../dist/modules/player/wallets/wallets.schema.js";
+import { walletPaymentSchema } from "../dist/modules/player/matches/matches.schema.js";
+import { HTTPException } from "hono/http-exception";
+import {
+  matchParticipants, matchPayments, matchRefunds, matchRooms, walletTransactions, wallets,
+} from "../dist/db/schema/index.js";
 import {
   evaluateTopupPayment, TOPUP_LINK_TTL_MS, TOPUP_MAX_AMOUNT, TOPUP_MIN_AMOUNT, topupDescription,
-} from "../dist/modules/wallets/wallets.policy.js";
+} from "../dist/modules/player/wallets/wallets.policy.js";
 
 let server;
 let baseUrl;
@@ -27,11 +32,13 @@ after(async () => {
 });
 
 for (const path of ["/matches", "/matches/00000000-0000-0000-0000-000000000000",
-  "/matches/00000000-0000-0000-0000-000000000000/refunds", "/admin/sports/FOOTBALL",
+  "/matches/00000000-0000-0000-0000-000000000000/refunds",
+  "/matches/00000000-0000-0000-0000-000000000000/payments/wallet", "/admin/sports/FOOTBALL",
   "/wallets/me", "/wallets/topups", "/wallets/topups/00000000-0000-0000-0000-000000000000",
   "/wallets/topups/00000000-0000-0000-0000-000000000000/link"]) {
   test(`protected ${path} requires authentication in Node and Worker`, async () => {
-    const method = path === "/matches" || path === "/wallets/topups" || path.endsWith("/link") ? "POST" :
+    const method = path === "/matches" || path === "/wallets/topups" || path.endsWith("/link") ||
+      path.endsWith("/payments/wallet") ? "POST" :
       path.startsWith("/admin") ? "PATCH" : "GET";
     const node = await fetch(baseUrl + path, { method });
     const edge = await worker.fetch(new Request(`https://sportsync.test${path}`, { method }), {
@@ -301,6 +308,143 @@ test("top-up payment evaluation only credits matching pending or expired VND ord
   assert.equal(evaluateTopupPayment({ topup, order: { ...order, reference: "" } }), "NEEDS_RECONCILIATION");
   assert.equal(evaluateTopupPayment({ topup: { ...topup, checkoutUrl: null }, order }), "NEEDS_RECONCILIATION");
   assert.equal(evaluateTopupPayment({ topup: { ...topup, status: "CANCELLED" }, order }), "NOT_PENDING");
+});
+
+test("wallet payment schema accepts only deposit or settlement", () => {
+  assert.equal(walletPaymentSchema.safeParse({ kind: "DEPOSIT" }).success, true);
+  assert.equal(walletPaymentSchema.safeParse({ kind: "SETTLEMENT" }).success, true);
+  for (const payload of [{ kind: "TOPUP" }, { kind: "DEPOSIT", extra: true }, {}, null]) {
+    assert.equal(walletPaymentSchema.safeParse(payload).success, false, JSON.stringify(payload));
+  }
+});
+
+const walletActorId = "77777777-7777-4777-8777-777777777777";
+const walletRoomId = "88888888-8888-4888-8888-888888888888";
+const walletParticipantId = "99999999-9999-4999-8999-999999999999";
+const walletPaymentId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const walletId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
+function mockWalletPayDb({ room, payment, participant = null, wallet, paidPayments = [] }) {
+  const state = { executed: [], updates: [], inserts: [] };
+  const paid = { ...payment, status: "PAID", method: "WALLET" };
+  const paymentQueue = payment.status === "PAID" ? [[payment]] :
+    payment.kind === "SETTLEMENT" ? [[payment], paidPayments, [paid]] : [[payment], [paid]];
+  const queues = new Map([
+    [matchRooms, [[room]]],
+    [matchPayments, paymentQueue],
+    [matchParticipants, participant ? [[participant], [participant]] : [[{ userId: walletActorId }]]],
+    [wallets, [[wallet]]],
+  ]);
+  const chain = (rows) => {
+    const builder = {
+      from: () => builder,
+      where: () => builder,
+      orderBy: () => builder,
+      limit: () => Promise.resolve(rows),
+      then: (resolve, reject) => Promise.resolve(rows).then(resolve, reject),
+    };
+    return builder;
+  };
+  const tx = {
+    execute: async (statement) => { state.executed.push(statement); },
+    select: () => ({ from: (table) => chain(queues.get(table)?.shift() ?? []) }),
+    update: (table) => ({
+      set: (values) => ({ where: async () => { state.updates.push({ table, values }); } }),
+    }),
+    insert: (table) => ({
+      values: async (value) => { state.inserts.push({ table, value }); return [{ id: walletPaymentId }]; },
+    }),
+  };
+  return { db: { transaction: (run) => run(tx) }, state };
+}
+
+function walletFixture(overrides = {}) {
+  const future = new Date(Date.now() + 10 * 60_000);
+  return {
+    room: {
+      id: walletRoomId, hostUserId: walletActorId, courtBookingId: null, status: "DRAFT",
+      cutoffAt: future, courtPrice: 100_000, depositAmount: 20_000, settlementDeadline: null,
+      minPlayers: 2, maxPlayers: 4,
+    },
+    participant: {
+      id: walletParticipantId, matchRoomId: walletRoomId, userId: walletActorId,
+      status: "HOLD", joinedAt: new Date(), holdExpiresAt: future,
+    },
+    payment: {
+      id: walletPaymentId, matchRoomId: walletRoomId, userId: walletActorId,
+      matchParticipantId: walletParticipantId, kind: "DEPOSIT", amount: 20_000,
+      status: "PENDING", method: "PAYOS", checkoutUrl: null, qrCode: null, refundedAmount: 0,
+    },
+    wallet: { id: walletId, userId: walletActorId, walletType: "PERSONAL", balance: "50000.00", status: "ACTIVE" },
+    paidPayments: [],
+    ...overrides,
+  };
+}
+
+test("wallet deposit payment debits the wallet once and confirms the seat", async () => {
+  const fixture = walletFixture();
+  const { db, state } = mockWalletPayDb(fixture);
+  const result = await payWithWallet(db, walletRoomId, walletActorId, "DEPOSIT");
+  assert.equal(result.payment.status, "PAID");
+  assert.equal(result.payment.method, "WALLET");
+  const dialect = new PgDialect();
+  assert.ok(state.executed.some((statement) => /FROM wallets WHERE user_id =/.test(dialect.sqlToQuery(statement).sql)));
+  const walletUpdate = state.updates.find((item) => item.table === wallets);
+  assert.ok(walletUpdate && "balance" in walletUpdate.values);
+  const paymentUpdate = state.updates.find((item) => item.table === matchPayments);
+  assert.equal(paymentUpdate.values.status, "PAID");
+  assert.equal(paymentUpdate.values.method, "WALLET");
+  assert.equal(state.updates.find((item) => item.table === matchParticipants).values.status, "PAID");
+  assert.equal(state.updates.find((item) => item.table === matchRooms).values.status, "OPEN");
+  const debit = state.inserts.find((item) => item.table === walletTransactions)?.value;
+  assert.ok(debit);
+  assert.equal(debit.fromWalletId, walletId);
+  assert.equal(debit.toWalletId, undefined);
+  assert.equal(debit.transactionType, "DEPOSIT_PAYMENT");
+  assert.equal(debit.matchPaymentId, walletPaymentId);
+  assert.equal(debit.amount, "20000");
+  assert.equal(state.inserts.some((item) => item.table === matchRefunds), false);
+});
+
+test("wallet payment rejects an insufficient balance without changing the payment", async () => {
+  const fixture = walletFixture({ wallet: { ...walletFixture().wallet, balance: "10000.00" } });
+  const { db, state } = mockWalletPayDb(fixture);
+  await assert.rejects(() => payWithWallet(db, walletRoomId, walletActorId, "DEPOSIT"),
+    (error) => error instanceof HTTPException && error.status === 409 &&
+      /Insufficient wallet balance/.test(error.message));
+  assert.equal(state.updates.some((item) => item.table === matchPayments), false);
+  assert.equal(state.inserts.some((item) => item.table === walletTransactions), false);
+});
+
+test("wallet payment is idempotent for an already paid deposit", async () => {
+  const base = walletFixture();
+  const fixture = walletFixture({ payment: { ...base.payment, status: "PAID", method: "WALLET" } });
+  const { db, state } = mockWalletPayDb(fixture);
+  const result = await payWithWallet(db, walletRoomId, walletActorId, "DEPOSIT");
+  assert.equal(result.payment.id, walletPaymentId);
+  assert.equal(state.updates.length, 0);
+  assert.equal(state.inserts.length, 0);
+});
+
+test("wallet settlement payment confirms the match when it covers the court price", async () => {
+  const future = new Date(Date.now() + 10 * 60_000);
+  const base = walletFixture();
+  const payment = {
+    ...base.payment, matchParticipantId: null, kind: "SETTLEMENT", amount: 100_000,
+  };
+  const fixture = walletFixture({
+    room: { ...base.room, status: "PENDING_SETTLEMENT", settlementDeadline: future, cutoffAt: new Date(Date.now() - 60_000) },
+    payment,
+    participant: null,
+    wallet: { ...base.wallet, balance: "150000.00" },
+    paidPayments: [{ ...payment, status: "PAID", method: "WALLET" }],
+  });
+  const { db, state } = mockWalletPayDb(fixture);
+  const result = await payWithWallet(db, walletRoomId, walletActorId, "SETTLEMENT");
+  assert.equal(result.payment.status, "PAID");
+  const debit = state.inserts.find((item) => item.table === walletTransactions)?.value;
+  assert.equal(debit.transactionType, "SETTLEMENT_PAYMENT");
+  assert.equal(state.updates.find((item) => item.table === matchRooms).values.status, "CONFIRMED");
 });
 
 test("legacy seeded PBKDF2 accounts remain usable without accepting a wrong password", async () => {

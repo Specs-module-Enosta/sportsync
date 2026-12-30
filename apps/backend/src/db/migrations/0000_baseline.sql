@@ -54,7 +54,10 @@ CREATE TABLE "court_slots" (
 	"starts_at" timestamp with time zone NOT NULL,
 	"ends_at" timestamp with time zone NOT NULL,
 	"price" numeric(12, 2) NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"locked_at" timestamp with time zone,
+	"lock_reason" varchar(255),
+	"locked_by_user_id" uuid
 );
 --> statement-breakpoint
 CREATE TABLE "courts" (
@@ -74,7 +77,13 @@ CREATE TABLE "venues" (
 	"area_name" varchar(120) NOT NULL,
 	"city" varchar(120) DEFAULT 'Da Nang' NOT NULL,
 	"status" varchar(20) NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"suspended_at" timestamp with time zone,
+	"suspended_by_user_id" uuid,
+	"suspension_reason" varchar(500),
+	"reviewed_at" timestamp with time zone,
+	"reviewed_by_user_id" uuid,
+	"review_note" varchar(500)
 );
 --> statement-breakpoint
 CREATE TABLE "booking_manual_events" (
@@ -135,7 +144,11 @@ CREATE TABLE "match_reviews" (
 	"rating" smallint NOT NULL,
 	"comment" text,
 	"recommended_level" numeric(2, 1),
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"moderation_status" varchar(20) DEFAULT 'VISIBLE' NOT NULL,
+	"moderation_note" varchar(500),
+	"moderated_at" timestamp with time zone,
+	"moderated_by_user_id" uuid
 );
 --> statement-breakpoint
 CREATE TABLE "match_rooms" (
@@ -146,6 +159,10 @@ CREATE TABLE "match_rooms" (
 	"sport_id" smallint NOT NULL,
 	"location_name" varchar(120) NOT NULL,
 	"location_address" text NOT NULL,
+	"team_name" varchar(120) DEFAULT '' NOT NULL,
+	"description" text DEFAULT '' NOT NULL,
+	"play_type" varchar(20) DEFAULT 'FRIENDLY' NOT NULL,
+	"level" varchar(20) DEFAULT 'ANY' NOT NULL,
 	"starts_at" timestamp with time zone NOT NULL,
 	"ends_at" timestamp with time zone NOT NULL,
 	"min_players" smallint NOT NULL,
@@ -162,6 +179,9 @@ CREATE TABLE "match_rooms" (
 	"closed_at" timestamp with time zone,
 	"status" varchar(20) NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"hidden_at" timestamp with time zone,
+	"hidden_by_user_id" uuid,
+	"hidden_reason" varchar(500),
 	CONSTRAINT "match_rooms_court_booking_id_unique" UNIQUE("court_booking_id")
 );
 --> statement-breakpoint
@@ -212,6 +232,12 @@ CREATE TABLE "match_refunds" (
 	"reason" varchar(255) NOT NULL,
 	"status" varchar(20) DEFAULT 'PENDING' NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"reconciliation_status" varchar(20) DEFAULT 'NONE' NOT NULL,
+	"reconciliation_note" varchar(500),
+	"reconciliation_requested_at" timestamp with time zone,
+	"reconciliation_requested_by_user_id" uuid,
+	"reconciliation_resolved_at" timestamp with time zone,
+	"reconciliation_resolved_by_user_id" uuid,
 	CONSTRAINT "match_refunds_payment_id_unique" UNIQUE("payment_id")
 );
 --> statement-breakpoint
@@ -336,14 +362,88 @@ CREATE TABLE "notifications" (
 	"push_sent_at" timestamp with time zone
 );
 --> statement-breakpoint
+CREATE TABLE "admin_audit_log" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"actor_user_id" uuid NOT NULL,
+	"entity_type" varchar(40) NOT NULL,
+	"entity_id" varchar(64) NOT NULL,
+	"action" varchar(60) NOT NULL,
+	"note" varchar(500),
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "platform_settings" (
+	"id" boolean PRIMARY KEY DEFAULT true NOT NULL,
+	"system_name" varchar(120) DEFAULT 'SportSync' NOT NULL,
+	"support_email" varchar(255),
+	"support_phone" varchar(30),
+	"maintenance_start_at" timestamp with time zone,
+	"maintenance_end_at" timestamp with time zone,
+	"maintenance_message" text DEFAULT '' NOT NULL,
+	"maintenance_active" boolean DEFAULT false NOT NULL,
+	"payment_timeout_minutes" integer,
+	"withdrawal_cutoff_hours" integer,
+	"booking_cancel_cutoff_hours" integer,
+	"cancellation_policy" text DEFAULT '' NOT NULL,
+	"draft" jsonb,
+	"last_apply_note" varchar(500),
+	"last_applied_at" timestamp with time zone,
+	"last_applied_by_user_id" uuid,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_by_user_id" uuid
+);
+--> statement-breakpoint
+CREATE TABLE "reputation_appeals" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" uuid NOT NULL,
+	"reputation_event_id" uuid,
+	"reason" varchar(1000) NOT NULL,
+	"evidence" text,
+	"status" varchar(20) DEFAULT 'PENDING' NOT NULL,
+	"decision_note" varchar(500),
+	"decided_by_user_id" uuid,
+	"decided_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "violation_reports" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"reporter_user_id" uuid NOT NULL,
+	"reported_user_id" uuid NOT NULL,
+	"match_room_id" uuid,
+	"category" varchar(40) NOT NULL,
+	"description" text NOT NULL,
+	"status" varchar(30) DEFAULT 'PENDING' NOT NULL,
+	"resolution_note" varchar(500),
+	"handled_by_user_id" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"closed_at" timestamp with time zone
+);
+--> statement-breakpoint
+CREATE TABLE "urgent_player_requests" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"host_user_id" uuid NOT NULL,
+	"match_room_id" uuid NOT NULL,
+	"needed_players" smallint NOT NULL,
+	"radius_km" smallint NOT NULL,
+	"status" varchar(20) DEFAULT 'OPEN' NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"closed_at" timestamp with time zone
+);
+--> statement-breakpoint
 ALTER TABLE "player_sport_profiles" ADD CONSTRAINT "player_sport_profiles_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "player_sport_profiles" ADD CONSTRAINT "player_sport_profiles_sport_id_sports_id_fk" FOREIGN KEY ("sport_id") REFERENCES "public"."sports"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "player_sport_profiles" ADD CONSTRAINT "player_sport_profiles_last_assessed_by_review_id_match_reviews_id_fk" FOREIGN KEY ("last_assessed_by_review_id") REFERENCES "public"."match_reviews"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "court_schedules" ADD CONSTRAINT "court_schedules_court_id_courts_id_fk" FOREIGN KEY ("court_id") REFERENCES "public"."courts"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "court_slots" ADD CONSTRAINT "court_slots_court_id_courts_id_fk" FOREIGN KEY ("court_id") REFERENCES "public"."courts"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "court_slots" ADD CONSTRAINT "court_slots_locked_by_user_id_users_id_fk" FOREIGN KEY ("locked_by_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "courts" ADD CONSTRAINT "courts_venue_id_venues_id_fk" FOREIGN KEY ("venue_id") REFERENCES "public"."venues"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "courts" ADD CONSTRAINT "courts_sport_id_sports_id_fk" FOREIGN KEY ("sport_id") REFERENCES "public"."sports"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "venues" ADD CONSTRAINT "venues_owner_user_id_users_id_fk" FOREIGN KEY ("owner_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "venues" ADD CONSTRAINT "venues_suspended_by_user_id_users_id_fk" FOREIGN KEY ("suspended_by_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "venues" ADD CONSTRAINT "venues_reviewed_by_user_id_users_id_fk" FOREIGN KEY ("reviewed_by_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "booking_manual_events" ADD CONSTRAINT "booking_manual_events_booking_id_court_bookings_id_fk" FOREIGN KEY ("booking_id") REFERENCES "public"."court_bookings"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "booking_manual_events" ADD CONSTRAINT "booking_manual_events_actor_user_id_users_id_fk" FOREIGN KEY ("actor_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "court_bookings" ADD CONSTRAINT "court_bookings_court_slot_id_court_slots_id_fk" FOREIGN KEY ("court_slot_id") REFERENCES "public"."court_slots"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -355,9 +455,11 @@ ALTER TABLE "match_participants" ADD CONSTRAINT "match_participants_user_id_user
 ALTER TABLE "match_reviews" ADD CONSTRAINT "match_reviews_match_room_id_match_rooms_id_fk" FOREIGN KEY ("match_room_id") REFERENCES "public"."match_rooms"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "match_reviews" ADD CONSTRAINT "match_reviews_reviewer_participant_id_match_participants_id_fk" FOREIGN KEY ("reviewer_participant_id") REFERENCES "public"."match_participants"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "match_reviews" ADD CONSTRAINT "match_reviews_reviewee_participant_id_match_participants_id_fk" FOREIGN KEY ("reviewee_participant_id") REFERENCES "public"."match_participants"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "match_reviews" ADD CONSTRAINT "match_reviews_moderated_by_user_id_users_id_fk" FOREIGN KEY ("moderated_by_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "match_rooms" ADD CONSTRAINT "match_rooms_host_user_id_users_id_fk" FOREIGN KEY ("host_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "match_rooms" ADD CONSTRAINT "match_rooms_court_booking_id_court_bookings_id_fk" FOREIGN KEY ("court_booking_id") REFERENCES "public"."court_bookings"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "match_rooms" ADD CONSTRAINT "match_rooms_sport_id_sports_id_fk" FOREIGN KEY ("sport_id") REFERENCES "public"."sports"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "match_rooms" ADD CONSTRAINT "match_rooms_hidden_by_user_id_users_id_fk" FOREIGN KEY ("hidden_by_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "match_audit_log" ADD CONSTRAINT "match_audit_log_match_room_id_match_rooms_id_fk" FOREIGN KEY ("match_room_id") REFERENCES "public"."match_rooms"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "match_audit_log" ADD CONSTRAINT "match_audit_log_actor_user_id_users_id_fk" FOREIGN KEY ("actor_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "match_payment_webhooks" ADD CONSTRAINT "match_payment_webhooks_payment_id_match_payments_id_fk" FOREIGN KEY ("payment_id") REFERENCES "public"."match_payments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -367,6 +469,8 @@ ALTER TABLE "match_payments" ADD CONSTRAINT "match_payments_match_participant_id
 ALTER TABLE "match_refunds" ADD CONSTRAINT "match_refunds_payment_id_match_payments_id_fk" FOREIGN KEY ("payment_id") REFERENCES "public"."match_payments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "match_refunds" ADD CONSTRAINT "match_refunds_match_room_id_match_rooms_id_fk" FOREIGN KEY ("match_room_id") REFERENCES "public"."match_rooms"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "match_refunds" ADD CONSTRAINT "match_refunds_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "match_refunds" ADD CONSTRAINT "match_refunds_reconciliation_requested_by_user_id_users_id_fk" FOREIGN KEY ("reconciliation_requested_by_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "match_refunds" ADD CONSTRAINT "match_refunds_reconciliation_resolved_by_user_id_users_id_fk" FOREIGN KEY ("reconciliation_resolved_by_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "reputation_events" ADD CONSTRAINT "reputation_events_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "reputation_events" ADD CONSTRAINT "reputation_events_match_review_id_match_reviews_id_fk" FOREIGN KEY ("match_review_id") REFERENCES "public"."match_reviews"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "reputation_events" ADD CONSTRAINT "reputation_events_created_by_user_id_users_id_fk" FOREIGN KEY ("created_by_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -387,10 +491,26 @@ ALTER TABLE "fcm_device_tokens" ADD CONSTRAINT "fcm_device_tokens_user_id_users_
 ALTER TABLE "notifications" ADD CONSTRAINT "notifications_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "notifications" ADD CONSTRAINT "notifications_match_room_id_match_rooms_id_fk" FOREIGN KEY ("match_room_id") REFERENCES "public"."match_rooms"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "notifications" ADD CONSTRAINT "notifications_court_booking_id_court_bookings_id_fk" FOREIGN KEY ("court_booking_id") REFERENCES "public"."court_bookings"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "admin_audit_log" ADD CONSTRAINT "admin_audit_log_actor_user_id_users_id_fk" FOREIGN KEY ("actor_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "platform_settings" ADD CONSTRAINT "platform_settings_last_applied_by_user_id_users_id_fk" FOREIGN KEY ("last_applied_by_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "platform_settings" ADD CONSTRAINT "platform_settings_updated_by_user_id_users_id_fk" FOREIGN KEY ("updated_by_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "reputation_appeals" ADD CONSTRAINT "reputation_appeals_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "reputation_appeals" ADD CONSTRAINT "reputation_appeals_reputation_event_id_reputation_events_id_fk" FOREIGN KEY ("reputation_event_id") REFERENCES "public"."reputation_events"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "reputation_appeals" ADD CONSTRAINT "reputation_appeals_decided_by_user_id_users_id_fk" FOREIGN KEY ("decided_by_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "violation_reports" ADD CONSTRAINT "violation_reports_reporter_user_id_users_id_fk" FOREIGN KEY ("reporter_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "violation_reports" ADD CONSTRAINT "violation_reports_reported_user_id_users_id_fk" FOREIGN KEY ("reported_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "violation_reports" ADD CONSTRAINT "violation_reports_match_room_id_match_rooms_id_fk" FOREIGN KEY ("match_room_id") REFERENCES "public"."match_rooms"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "violation_reports" ADD CONSTRAINT "violation_reports_handled_by_user_id_users_id_fk" FOREIGN KEY ("handled_by_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "urgent_player_requests" ADD CONSTRAINT "urgent_player_requests_host_user_id_users_id_fk" FOREIGN KEY ("host_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "urgent_player_requests" ADD CONSTRAINT "urgent_player_requests_match_room_id_match_rooms_id_fk" FOREIGN KEY ("match_room_id") REFERENCES "public"."match_rooms"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "booking_manual_events_booking_idx" ON "booking_manual_events" USING btree ("booking_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "court_bookings_active_slot_unique" ON "court_bookings" USING btree ("court_slot_id") WHERE "court_bookings"."status" IN ('PENDING_APPROVAL', 'APPROVED', 'CONFIRMED');--> statement-breakpoint
 CREATE UNIQUE INDEX "reconciliation_statements_venue_period_unique" ON "reconciliation_statements" USING btree ("venue_id","period_key");--> statement-breakpoint
 CREATE INDEX "reconciliation_statements_status_idx" ON "reconciliation_statements" USING btree ("status");--> statement-breakpoint
 CREATE UNIQUE INDEX "fcm_device_tokens_token_unique" ON "fcm_device_tokens" USING btree ("token");--> statement-breakpoint
 CREATE INDEX "fcm_device_tokens_user_active_idx" ON "fcm_device_tokens" USING btree ("user_id","active");--> statement-breakpoint
-CREATE INDEX "notifications_push_pending_idx" ON "notifications" USING btree ("push_sent_at","push_claimed_at");
+CREATE INDEX "notifications_push_pending_idx" ON "notifications" USING btree ("push_sent_at","push_claimed_at");--> statement-breakpoint
+CREATE INDEX "admin_audit_log_entity_idx" ON "admin_audit_log" USING btree ("entity_type","entity_id");--> statement-breakpoint
+CREATE INDEX "admin_audit_log_created_at_idx" ON "admin_audit_log" USING btree ("created_at");--> statement-breakpoint
+CREATE INDEX "reputation_appeals_status_idx" ON "reputation_appeals" USING btree ("status","created_at");--> statement-breakpoint
+CREATE INDEX "violation_reports_status_idx" ON "violation_reports" USING btree ("status","created_at");

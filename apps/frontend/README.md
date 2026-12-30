@@ -44,9 +44,12 @@ eligible free slots, it is not shown. The page handles loading, empty results
 and retryable errors. The detail link passes venue ID and date to
 `/chi-tiet-san`, which requests `GET /public/venues/:id?date=` and shows only
 real free slots and prices. A signed-in PLAYER can submit `POST /bookings/direct`
-for a selected slot; 401 prompts sign-in and returns to the detail page, 409
-reloads availability. A confirmed booking is displayed as **uncollected**:
-this flow does not request a PayOS payment or claim that money was received.
+for a selected slot and pay from the wallet shown on the page; 401 prompts sign-in
+and returns to the detail page, 402 prompts a wallet top-up, 409 reloads
+availability. The server confirms the booking and debits the wallet in one
+transaction, so the slot becomes `BOOKED` in the owner's schedule and the owner
+booking list shows wallet payment as collected. Cancelling a wallet-paid direct
+booking before it starts refunds the full amount to the player's wallet.
 The legacy guest detail and slot-selection routes no longer display fabricated
 availability; neither displays photos, ratings or opening hours without data.
 
@@ -128,18 +131,18 @@ From `Sportsync-frontend`, start both services with one command:
 docker compose up --build -d
 ```
 
-Open http://localhost:3000. Both repositories are bind-mounted into their dev
+Open http://localhost:5173. Both repositories are bind-mounted into their dev
 containers: Vite updates frontend files and `tsx watch` restarts the backend
 after TypeScript edits, without rebuilding images or restarting containers.
 The frontend uses `/api` and Vite proxies requests to the backend container;
-check http://localhost:3000/api/health. The backend is also available directly
-at http://localhost:8080/health. Both ports bind only to the local machine.
-The development backend allows the frontend origin `http://localhost:3000`
+check http://localhost:5173/api/health. The backend is also available directly
+at http://localhost:3000/health. Both ports bind only to the local machine.
+The development backend allows the frontend origin `http://localhost:5173`
 for cookie-protected match mutations. Authentication and database routes still
 require `AUTH_SECRET` and `DATABASE_URL` to be supplied for a confirmed
 development database; Compose intentionally does not invent or inject secrets.
 For a separate production Nginx image, pass an absolute API origin at build
-time (for example `--build-arg VITE_API_URL=http://localhost:8080` during a
+time (for example `--build-arg VITE_API_URL=http://localhost:3000` during a
 local-only test). The bundled `nginx.conf` does not proxy `/api`; with the
 default relative `/api` URL, that image alone cannot reach the backend.
 Registration offers player and venue-owner roles. After signup, a venue owner

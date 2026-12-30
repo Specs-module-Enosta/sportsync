@@ -1,7 +1,9 @@
 export type AuthUser = {
     id: string;
     role: string;
-    email: string;
+    email: string | null;
+    username?: string | null;
+    phone?: string | null;
 };
 
 export type AppEnv = {
@@ -18,6 +20,7 @@ export type AppEnv = {
         FIREBASE_PROJECT_ID?: string;
         FIREBASE_CLIENT_EMAIL?: string;
         FIREBASE_PRIVATE_KEY?: string;
+        CLOUDINARY_URL?: string;
     };
     Variables: {
         authUser: AuthUser;

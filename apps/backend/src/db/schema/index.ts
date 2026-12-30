@@ -1,33 +1,35 @@
 import { relations } from "drizzle-orm";
-import { adminAuditLog, platformSettings, reputationAppeals, violationReports } from "./admin.js";
-import { bookingManualEvents, courtBookings } from "./bookings.js";
+import { adminAuditLog, platformSettings, reputationAppeals, violationReports } from "./admin/admin.js";
+import { bookingManualEvents, courtBookings } from "./venue/bookings.js";
+import { teamChatReads, teamMessages } from "./player/chat.js";
 import {
   matchAttendance,
   matchParticipants,
   matchReviews,
   matchRooms,
-} from "./matches.js";
-import { fcmDeviceTokens, notifications } from "./notifications.js";
-import { matchAuditLog, matchPayments, matchPaymentWebhooks, matchRefunds } from "./payments.js";
-import { urgentPlayerRequests } from "./player.js";
-import { reputationEvents } from "./reputation.js";
-import { sports } from "./sports.js";
-import { playerSportProfiles, users } from "./users.js";
-import { courts, courtSchedules, courtSlots, venues } from "./venues.js";
-import { walletTopupWebhooks, walletTopups, walletTransactions, wallets } from "./wallets.js";
+} from "./player/matches.js";
+import { fcmDeviceTokens, notifications } from "./system/notifications.js";
+import { matchAuditLog, matchPayments, matchPaymentWebhooks, matchRefunds } from "./player/payments.js";
+import { urgentPlayerRequests } from "./player/player.js";
+import { reputationEvents } from "./player/reputation.js";
+import { sports } from "./public/sports.js";
+import { playerSportProfiles, users } from "./system/users.js";
+import { courts, courtSchedules, courtSlots, venues } from "./venue/venues.js";
+import { walletTopupWebhooks, walletTopups, walletTransactions, wallets } from "./player/wallets.js";
 
-export * from "./users.js";
-export * from "./sports.js";
-export * from "./venues.js";
-export * from "./bookings.js";
-export * from "./matches.js";
-export * from "./payments.js";
-export * from "./reputation.js";
-export * from "./revenue.js";
-export * from "./wallets.js";
-export * from "./notifications.js";
-export * from "./admin.js";
-export * from "./player.js";
+export * from "./system/users.js";
+export * from "./public/sports.js";
+export * from "./venue/venues.js";
+export * from "./venue/bookings.js";
+export * from "./player/matches.js";
+export * from "./player/payments.js";
+export * from "./player/reputation.js";
+export * from "./venue/revenue.js";
+export * from "./player/wallets.js";
+export * from "./system/notifications.js";
+export * from "./admin/admin.js";
+export * from "./player/player.js";
+export * from "./player/chat.js";
 
 export const usersRelations = relations(users, ({ many, one }) => ({
   playerSportProfiles: many(playerSportProfiles),
@@ -146,6 +148,8 @@ export const matchRoomsRelations = relations(matchRooms, ({ many, one }) => ({
   matchPayments: many(matchPayments),
   matchRefunds: many(matchRefunds),
   auditEntries: many(matchAuditLog),
+  teamMessages: many(teamMessages),
+  teamChatReads: many(teamChatReads),
 }));
 
 export const matchParticipantsRelations = relations(matchParticipants, ({ many, one }) => ({
@@ -341,6 +345,28 @@ export const notificationsRelations = relations(notifications, ({ one }) => ({
 export const fcmDeviceTokensRelations = relations(fcmDeviceTokens, ({ one }) => ({
   user: one(users, {
     fields: [fcmDeviceTokens.userId],
+    references: [users.id],
+  }),
+}));
+
+export const teamMessagesRelations = relations(teamMessages, ({ one }) => ({
+  matchRoom: one(matchRooms, {
+    fields: [teamMessages.matchRoomId],
+    references: [matchRooms.id],
+  }),
+  senderUser: one(users, {
+    fields: [teamMessages.senderUserId],
+    references: [users.id],
+  }),
+}));
+
+export const teamChatReadsRelations = relations(teamChatReads, ({ one }) => ({
+  matchRoom: one(matchRooms, {
+    fields: [teamChatReads.matchRoomId],
+    references: [matchRooms.id],
+  }),
+  user: one(users, {
+    fields: [teamChatReads.userId],
     references: [users.id],
   }),
 }));
