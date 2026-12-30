@@ -4,6 +4,7 @@ import type { Db } from "../../../db/client.js";
 import { courtBookings, courts, courtSlots, sports, venues } from "../../../db/schema/index.js";
 import { isWithinVenueHours } from "../courts/venue-hours.js";
 import { createNotification } from "../../system/notifications/notifications.service.js";
+import { debitWallet } from "../../player/wallets/wallets.repository.js";
 
 export async function insertDirectBooking(db: Db, actorId: string, courtSlotId: string) {
   return db.transaction(async (tx) => {
@@ -39,15 +40,28 @@ export async function insertDirectBooking(db: Db, actorId: string, courtSlotId: 
     const [booking] = await tx.insert(courtBookings).values({
       courtSlotId, bookedByUserId: actorId, bookingType: "DIRECT",
       status: "CONFIRMED", totalPrice: slot.price, depositAmount: "0",
-      paymentMethod: null, paymentStatus: "UNCOLLECTED",
+      paymentMethod: "WALLET", paymentStatus: "COLLECTED",
     }).onConflictDoNothing().returning();
     if (!booking) throw new HTTPException(409, { message: "Court slot is already booked" });
+    let wallet: { walletId: string; balance: number };
+    try {
+      wallet = await debitWallet(tx, {
+        userId: actorId, amount: price, transactionType: "BOOKING_PAYMENT",
+        description: `Dat san ${slot.venueName} - ${slot.courtName}`.slice(0, 255),
+        courtBookingId: booking.id,
+      });
+    } catch (cause) {
+      if (cause instanceof HTTPException && cause.message === "Insufficient wallet balance") {
+        throw new HTTPException(402, { message: "Insufficient wallet balance" });
+      }
+      throw cause;
+    }
     await createNotification(tx, {
       userId: actorId,
       type: "BOOKING_CONFIRMED",
       category: "BOOKING",
       title: "Đặt sân thành công",
-      body: `Lượt đặt tại ${slot.venueName} đã được xác nhận.`,
+      body: `Lượt đặt tại ${slot.venueName} đã được xác nhận và thanh toán bằng ví SportSync.`,
       entityType: "BOOKING",
       entityId: booking.id,
       courtBookingId: booking.id,
@@ -60,7 +74,7 @@ export async function insertDirectBooking(db: Db, actorId: string, courtSlotId: 
         type: "BOOKING_CONFIRMED",
         category: "BOOKING",
         title: "Có lượt đặt sân mới",
-        body: `Lượt đặt tại ${slot.venueName} đã được xác nhận.`,
+        body: `Lượt đặt tại ${slot.venueName} đã được xác nhận và thanh toán bằng ví SportSync.`,
         entityType: "BOOKING",
         entityId: booking.id,
         courtBookingId: booking.id,
@@ -73,7 +87,7 @@ export async function insertDirectBooking(db: Db, actorId: string, courtSlotId: 
       startsAt: slot.startsAt, endsAt: slot.endsAt, venueId: slot.venueId,
       venueName: slot.venueName, courtId: slot.courtId, courtName: slot.courtName,
       totalPrice: booking.totalPrice, paymentStatus: booking.paymentStatus,
-      paymentMethod: booking.paymentMethod,
+      paymentMethod: booking.paymentMethod, walletBalance: wallet.balance,
     };
   });
 }

@@ -6,7 +6,7 @@ import {
   matchPayments, matchRefunds, matchRooms, notifications, sports, users, venues, walletTransactions, wallets,
 } from "../../../db/schema/index.js";
 import { cutoffDecision } from "./matches.policy.js";
-import { debitWallet } from "../wallets/wallets.repository.js";
+import { creditWallet, debitWallet } from "../wallets/wallets.repository.js";
 import { createNotification } from "../../system/notifications/notifications.service.js";
 
 type Connection = Db | Tx;
@@ -897,7 +897,11 @@ export async function cancelOwnerBooking(db: Db, bookingId: string, actorId: str
       conflict("Booking cancellation cutoff has passed");
     }
     const refund = input.refund;
-    if (booking.paymentStatus === "COLLECTED" && !refund) {
+    const walletPaid = booking.paymentStatus === "COLLECTED" && booking.paymentMethod === "WALLET";
+    if (walletPaid && refund) {
+      conflict("Wallet payment is refunded automatically to the wallet");
+    }
+    if (booking.paymentStatus === "COLLECTED" && !walletPaid && !refund) {
       conflict("Collected booking requires a manual refund record before cancellation");
     }
     if (booking.paymentStatus !== "COLLECTED" && refund) {
@@ -905,7 +909,25 @@ export async function cancelOwnerBooking(db: Db, bookingId: string, actorId: str
     }
     const note = input.reason.trim();
     const events = [];
-    if (refund) {
+    if (walletPaid) {
+      await creditWallet(tx, {
+        userId: booking.bookedByUserId,
+        amount: Number(booking.totalPrice),
+        transactionType: "BOOKING_REFUND",
+        description: `Hoan tien dat san ${booking.venueName} - ${booking.courtName}`.slice(0, 255),
+        courtBookingId: bookingId,
+      });
+      const [refundEvent] = await tx.insert(bookingManualEvents).values({
+        bookingId,
+        actorUserId: actorId,
+        action: "REFUND_RECORDED",
+        paymentMethod: "WALLET",
+        amount: booking.totalPrice,
+        reference: "WALLET",
+        note: "Hoàn tiền tự động vào ví SportSync",
+      }).returning(manualEventSelection);
+      events.push(refundEvent);
+    } else if (refund) {
       const [refundEvent] = await tx.insert(bookingManualEvents).values({
         bookingId,
         actorUserId: actorId,
@@ -934,9 +956,11 @@ export async function cancelOwnerBooking(db: Db, bookingId: string, actorId: str
         type: "BOOKING_CANCELLED",
         category: "BOOKING",
         title: "Lượt đặt sân đã bị hủy",
-        body: refund
-          ? `Chủ sân đã hủy lượt đặt: ${note}. Chủ sân ghi nhận đã hoàn tiền thủ công.`
-          : `Chủ sân đã hủy lượt đặt: ${note}.`,
+        body: walletPaid
+          ? `Chủ sân đã hủy lượt đặt: ${note}. Toàn bộ tiền đã được hoàn vào ví SportSync.`
+          : refund
+            ? `Chủ sân đã hủy lượt đặt: ${note}. Chủ sân ghi nhận đã hoàn tiền thủ công.`
+            : `Chủ sân đã hủy lượt đặt: ${note}.`,
         entityType: "BOOKING",
         entityId: bookingId,
         targetUrl: `/nguoi-choi/trang-thai-dat-san?bookingId=${encodeURIComponent(bookingId)}`,

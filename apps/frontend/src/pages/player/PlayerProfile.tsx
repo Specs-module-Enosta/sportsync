@@ -89,6 +89,7 @@ function PlayerProfile() {
                 ["/nguoi-choi/doi-cua-toi", "Đội của tôi"],
                 ["/tao-doi-1-thong-tin-doi", "Tạo đội"],
                 ["/nguoi-choi/lich-su-ghep-tran", "Lịch sử tham gia"],
+                ["/nguoi-choi/san-da-dat", "Sân đã đặt & chuẩn bị đá"],
                 ["/nguoi-choi/trang-thai-dat-san", "Đặt sân của tôi"],
                 ["/nguoi-choi/giao-dich-cua-toi", "Ví và giao dịch"],
                 ["/nguoi-choi/trust-score", "Điểm uy tín và khiếu nại"],

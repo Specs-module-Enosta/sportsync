@@ -13,6 +13,7 @@ import { publicVenueDetailQuerySchema } from "../dist/modules/public/public-venu
 import { getPublicVenue } from "../dist/modules/public/public-venues/public-venues.service.js";
 import { publicVenueSlotsStatement } from "../dist/modules/public/public-venues/public-venues.repository.js";
 import { courtBookings } from "../dist/db/schema/venue/bookings.js";
+import { wallets, walletTransactions } from "../dist/db/schema/index.js";
 
 const slotId = "33333333-3333-4333-8333-333333333333";
 const actorId = "11111111-1111-4111-8111-111111111111";
@@ -41,33 +42,55 @@ function slot(overrides = {}) {
     sportActive: true, sportCode: "BADMINTON", ...overrides,
   };
 }
-function bookingDb(found, conflict = false) {
-  const state = { locks: [], inserted: null };
-  const chain = { innerJoin() { return chain; }, where: async () => found ? [found] : [] };
+function bookingDb(found, conflict = false, wallet = { status: "ACTIVE", balance: "500000.00" }) {
+  const state = { locks: [], inserted: null, walletInserted: null, notifications: [] };
+  const slotChain = { innerJoin() { return slotChain; }, where: async () => found ? [found] : [] };
   const tx = {
     execute: async (query) => { state.locks.push(new PgDialect().sqlToQuery(query)); },
-    select: () => ({ from: () => chain }),
+    select: () => ({ from: (table) => table === wallets
+      ? { where: async () => [{ id: "66666666-6666-4666-8666-666666666666", userId: actorId, ...wallet }] }
+      : slotChain }),
+    update: (table) => ({ set: (values) => ({ where: async () => { state.updatedWallet = { table, values }; } }) }),
     insert: (table) => ({ values: (value) => {
       if (table === courtBookings) state.inserted = value;
-      return { onConflictDoNothing: () => ({ returning: async () =>
-        conflict ? [] : [{ id: "55555555-5555-4555-8555-555555555555", ...value }] }) };
+      if (table === walletTransactions) state.walletInserted = value;
+      if (table !== courtBookings && table !== walletTransactions) state.notifications.push(value);
+      const returning = async () =>
+        table === courtBookings && conflict ? [] : [{ id: "55555555-5555-4555-8555-555555555555", ...value }];
+      return { returning, onConflictDoNothing: () => ({ returning }) };
     } }),
   };
   return { db: { transaction: (callback) => callback(tx) }, state };
 }
-test("direct booking locks the slot and inserts CONFIRMED, uncollected, no provider", async () => {
+test("direct booking locks the slot, charges the wallet and inserts CONFIRMED collected booking", async () => {
   const { db, state } = bookingDb(slot());
   const booking = await insertDirectBooking(db, actorId, slotId);
   assert.match(state.locks[0].sql, /FOR UPDATE/);
   assert.ok(state.locks[0].params.includes(slotId));
+  assert.match(state.locks[2].sql, /wallets/);
+  assert.ok(state.locks[2].params.includes(actorId));
   assert.equal(state.inserted.bookingType, "DIRECT");
   assert.equal(state.inserted.status, "CONFIRMED");
   assert.equal(state.inserted.bookedByUserId, actorId);
-  assert.equal(state.inserted.paymentStatus, "UNCOLLECTED");
-  assert.equal(state.inserted.paymentMethod, null);
+  assert.equal(state.inserted.paymentStatus, "COLLECTED");
+  assert.equal(state.inserted.paymentMethod, "WALLET");
   assert.equal(state.inserted.depositAmount, "0");
+  assert.equal(state.walletInserted.transactionType, "BOOKING_PAYMENT");
+  assert.equal(state.walletInserted.courtBookingId, "55555555-5555-4555-8555-555555555555");
+  assert.equal(state.walletInserted.amount, "120000");
+  assert.equal(state.updatedWallet.table, wallets);
   assert.equal(booking.totalPrice, "120000.00");
-  assert.equal(booking.paymentStatus, "UNCOLLECTED");
+  assert.equal(booking.paymentStatus, "COLLECTED");
+  assert.equal(booking.paymentMethod, "WALLET");
+  assert.equal(booking.walletBalance, 380000);
+  assert.equal(state.notifications.length, 2);
+});
+test("direct booking returns 402 without a wallet charge when the wallet balance is insufficient", async () => {
+  const { db, state } = bookingDb(slot(), false, { status: "ACTIVE", balance: "50000.00" });
+  await assert.rejects(insertDirectBooking(db, actorId, slotId),
+    (error) => error instanceof HTTPException && error.status === 402 && error.message === "Insufficient wallet balance");
+  assert.equal(state.walletInserted, null);
+  assert.equal(state.updatedWallet, undefined);
 });
 test("direct booking rejects nonexistent, inactive, past, bad sport/price and concurrent collision", async () => {
   for (const found of [null, slot({ venueStatus: "PENDING_REVIEW" }),
@@ -84,7 +107,7 @@ test("direct booking rejects nonexistent, inactive, past, bad sport/price and co
     (error) => error instanceof HTTPException && error.status === 409);
 });
 
-test("owner booking list preserves DIRECT, confirmed but uncollected, without a match or guest label", async () => {
+test("owner booking list preserves DIRECT, confirmed and wallet-paid, without a match or guest label", async () => {
   const row = {
     id: "55555555-5555-4555-8555-555555555555",
     venueId,
@@ -92,7 +115,7 @@ test("owner booking list preserves DIRECT, confirmed but uncollected, without a 
     startsAt: slot().startsAt, endsAt: slot().endsAt,
     venueName: "Venue A", courtName: "Court A", totalPrice: "120000.00",
     guestName: null, guestPhone: null, note: null,
-    paymentMethod: null, paymentStatus: "UNCOLLECTED",
+    paymentMethod: "WALLET", paymentStatus: "COLLECTED",
   };
   let projection;
   let ownerFilter;
@@ -109,8 +132,8 @@ test("owner booking list preserves DIRECT, confirmed but uncollected, without a 
   assert.deepEqual(bookings, [row]);
   assert.equal(bookings[0].bookingType, "DIRECT");
   assert.equal(bookings[0].matchId, null);
-  assert.equal(bookings[0].paymentStatus, "UNCOLLECTED");
-  assert.equal(bookings[0].paymentMethod, null);
+  assert.equal(bookings[0].paymentStatus, "COLLECTED");
+  assert.equal(bookings[0].paymentMethod, "WALLET");
 });
 
 test("public venue detail validates calendar dates and filters available slots in SQL", () => {

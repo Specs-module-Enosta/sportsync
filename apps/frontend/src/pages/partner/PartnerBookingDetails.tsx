@@ -27,12 +27,14 @@ function formatBookingTime(booking: Booking): string {
   return `${start} – ${formatVietnamTime(booking.endsAt)}`;
 }
 
-function manualEventLabel(action: string): string {
+function manualEventLabel(action: string, paymentMethod?: string | null): string {
   switch (action) {
     case "PAYMENT_COLLECTED":
       return "Ghi nhận đã thu tiền (thủ công)";
     case "REFUND_RECORDED":
-      return "Ghi nhận hoàn tiền (thủ công, do chủ sân tự khai)";
+      return paymentMethod === "WALLET"
+        ? "Hoàn tiền tự động vào ví SportSync"
+        : "Ghi nhận hoàn tiền (thủ công, do chủ sân tự khai)";
     case "CANCELLED":
       return "Hủy lượt đặt";
     default:
@@ -52,7 +54,7 @@ function ManualEventList({ events }: { events: BookingManualEvent[] }) {
     <ol className="flex flex-col gap-2">
       {events.map((event) => (
         <li key={event.id} className="rounded-lg border border-neutral-border bg-neutral-50 p-3 text-body">
-          <p className="font-semibold text-default-font">{manualEventLabel(event.action)}</p>
+          <p className="font-semibold text-default-font">{manualEventLabel(event.action, event.paymentMethod)}</p>
           <p className="text-caption text-neutral-700">
             Thời điểm hệ thống ghi nhận: {formatVietnamDateTime(event.createdAt)}
           </p>
@@ -107,6 +109,7 @@ export default function PartnerBookingDetail() {
     selectedBooking?.bookingType === "MATCH" &&
     selectedBooking.status.toUpperCase() === "PENDING_APPROVAL";
   const paymentCollected = selectedBooking?.paymentStatus === "COLLECTED";
+  const walletPaid = paymentCollected && selectedBooking?.paymentMethod === "WALLET";
   const startsAtMs = selectedBooking ? Date.parse(selectedBooking.startsAt) : Number.NaN;
   const hasStarted = !Number.isFinite(startsAtMs) || startsAtMs <= nowMs;
   const canCollect =
@@ -241,13 +244,15 @@ export default function PartnerBookingDetail() {
       return;
     }
     const cleanReference = refundReference.trim();
-    if (paymentCollected && (cleanReference.length < 3 || cleanReference.length > 120)) {
+    if (paymentCollected && !walletPaid && (cleanReference.length < 3 || cleanReference.length > 120)) {
       setError("Đơn đã thu tiền cần mã / chứng từ hoàn tiền từ 3 đến 120 ký tự.");
       return;
     }
-    const confirmText = paymentCollected
-      ? "Xác nhận bạn đã thực hiện hoàn tiền thủ công ngoài hệ thống và hủy lượt đặt này? Hệ thống chỉ lưu bản ghi tự khai, không chuyển tiền."
-      : "Xác nhận hủy lượt đặt chưa thu tiền này?";
+    const confirmText = walletPaid
+      ? "Xác nhận hủy lượt đặt này? Hệ thống sẽ tự hoàn toàn bộ tiền vào ví SportSync của người chơi."
+      : paymentCollected
+        ? "Xác nhận bạn đã thực hiện hoàn tiền thủ công ngoài hệ thống và hủy lượt đặt này? Hệ thống chỉ lưu bản ghi tự khai, không chuyển tiền."
+        : "Xác nhận hủy lượt đặt chưa thu tiền này?";
     if (!window.confirm(confirmText)) return;
     setBusy(true);
     setError("");
@@ -255,7 +260,7 @@ export default function PartnerBookingDetail() {
     try {
       const result = await cancelOwnerBooking(bookingId, {
         reason: cleanReason,
-        ...(paymentCollected ? {
+        ...(paymentCollected && !walletPaid ? {
           refund: {
             method: refundMethod,
             reference: cleanReference,
@@ -263,13 +268,16 @@ export default function PartnerBookingDetail() {
           },
         } : {}),
       });
+      if (walletPaid) window.dispatchEvent(new Event("wallet:updated"));
       setDetail(result);
       setCancelReason("");
       setRefundReference("");
       setRefundNote("");
-      setNotice(paymentCollected
-        ? "Đã hủy lượt đặt và lưu bản ghi hoàn tiền thủ công do bạn xác nhận. Hệ thống không chuyển tiền."
-        : "Đã hủy lượt đặt chưa thu tiền.");
+      setNotice(walletPaid
+        ? "Đã hủy lượt đặt và hoàn toàn bộ tiền vào ví SportSync của người chơi."
+        : paymentCollected
+          ? "Đã hủy lượt đặt và lưu bản ghi hoàn tiền thủ công do bạn xác nhận. Hệ thống không chuyển tiền."
+          : "Đã hủy lượt đặt chưa thu tiền.");
       setRevision((current) => current + 1);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Không thể hủy lượt đặt.");
@@ -376,7 +384,7 @@ export default function PartnerBookingDetail() {
                       Tổng tiền sân: <strong>{formatVnd(selectedBooking.totalPrice)}</strong>
                     </p>
                     <p>
-                      Ghi nhận thanh toán thủ công:{" "}
+                      Thanh toán:{" "}
                       <strong>{bookingPaymentMethodLabel(selectedBooking.paymentMethod)}</strong> ·{" "}
                       <strong>{bookingPaymentStatusLabel(selectedBooking.paymentStatus)}</strong>
                     </p>
@@ -403,9 +411,9 @@ export default function PartnerBookingDetail() {
               {isManualBooking ? (
                 <div className="flex flex-col gap-4 border-t border-neutral-border pt-4">
                   <p role="status" className="rounded-lg bg-brand-50 p-4 text-body text-neutral-700">
-                    Chủ sân tự ghi nhận tiền mặt hoặc chuyển khoản ngoài hệ thống; hệ thống không tự động thu
-                    hay chuyển tiền. Mọi thao tác thu, hoàn và hủy đều được lưu lịch sử kèm tài khoản thao tác và
-                    thời điểm.
+                    Lượt đặt trực tiếp của người chơi được thanh toán tự động bằng ví SportSync ngay khi xác
+                    nhận. Chủ sân chỉ ghi nhận thủ công tiền mặt hoặc chuyển khoản cho lượt đặt chưa thu. Mọi
+                    thao tác thu, hoàn và hủy đều được lưu lịch sử kèm tài khoản thao tác và thời điểm.
                   </p>
 
                   {selectedBooking.status === "CANCELLED" ? (
@@ -452,7 +460,11 @@ export default function PartnerBookingDetail() {
                           </button>
                         </section>
                       ) : paymentCollected ? (
-                        <p role="status">Lượt đặt đã được ghi nhận thu tiền thủ công.</p>
+                        <p role="status">
+                          {walletPaid
+                            ? "Lượt đặt đã được thanh toán bằng ví SportSync."
+                            : "Lượt đặt đã được ghi nhận thu tiền thủ công."}
+                        </p>
                       ) : null}
 
                       {canCancel ? (
@@ -474,7 +486,12 @@ export default function PartnerBookingDetail() {
                               className="rounded-lg border border-neutral-300 p-2"
                             />
                           </label>
-                          {paymentCollected && (
+                          {walletPaid ? (
+                            <p className="rounded-lg border border-brand-200 bg-brand-50 p-3 text-caption text-brand-800">
+                              Đơn đã thanh toán bằng ví SportSync: khi hủy, hệ thống tự hoàn toàn bộ tiền vào ví
+                              của người chơi, không cần nhập chứng từ hoàn tiền thủ công.
+                            </p>
+                          ) : paymentCollected && (
                             <div className="flex flex-col gap-3 rounded-lg border border-error-100 bg-error-50 p-3">
                               <p className="text-caption text-error-800">
                                 Đơn đã ghi nhận thu tiền: bắt buộc nhập bản ghi hoàn tiền thủ công trước khi hủy.
@@ -529,9 +546,11 @@ export default function PartnerBookingDetail() {
                           >
                             {busy
                               ? "Đang xử lý…"
-                              : paymentCollected
-                                ? "Lưu hoàn tiền thủ công và hủy lượt đặt"
-                                : "Hủy lượt đặt"}
+                              : walletPaid
+                                ? "Hủy lượt đặt và hoàn tiền vào ví"
+                                : paymentCollected
+                                  ? "Lưu hoàn tiền thủ công và hủy lượt đặt"
+                                  : "Hủy lượt đặt"}
                           </button>
                         </section>
                       ) : hasStarted && selectedBooking.status === "CONFIRMED" ? (
