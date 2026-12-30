@@ -11,6 +11,7 @@ export interface AuthUser {
 export type SignUpRole = "PLAYER" | "VENUE_OWNER";
 
 const CACHED_ROLE_KEY = "sportsync.auth.role";
+let accessToken: string | null = null;
 
 export function cachedUserRole(): AuthUser["role"] | null {
   try {
@@ -31,10 +32,14 @@ function clearCachedUserRole() {
 
 async function authRequest<T>(path: string, method: "GET" | "POST",
   payload?: object, signal?: AbortSignal): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (payload) headers["Content-Type"] = "application/json";
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
   const response = await fetch(`${API_BASE}/users/${path}`, {
     method,
     credentials: "include",
-    ...(payload ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) } : {}),
+    ...(Object.keys(headers).length ? { headers } : {}),
+    ...(payload ? { body: JSON.stringify(payload) } : {}),
     signal,
   });
   if (!response.ok) {
@@ -63,29 +68,53 @@ function checkedUser(value: unknown): AuthUser {
 }
 
 export async function signIn(identifier: string, password: string): Promise<AuthUser> {
-  const response = await authRequest<{ user: unknown }>("signIn", "POST", { identifier, password });
+  const response = await authRequest<{ user: unknown; accessToken: string }>("signIn", "POST", { identifier, password });
+  if (typeof response.accessToken !== "string" || !response.accessToken) {
+    throw new Error("Phản hồi đăng nhập thiếu access token.");
+  }
   const user = checkedUser(response.user);
+  accessToken = response.accessToken;
   cacheUserRole(user);
   return user;
+}
+
+export async function sendSignupOtp(email: string): Promise<void> {
+  await authRequest("sendSignUpOtp", "POST", { email });
 }
 
 export async function signUp(
   email: string,
   password: string,
   role: SignUpRole,
+  verificationCode: string,
   options: { username: string; displayName?: string; phone: string },
 ): Promise<AuthUser> {
-  const response = await authRequest<{ user: unknown }>("signUp", "POST", {
-    ...(email.trim() ? { email: email.trim() } : {}),
+  const response = await authRequest<{ user: unknown; accessToken: string }>("signUp", "POST", {
+    email: email.trim(),
+    verificationCode,
     username: options.username,
     password,
     role,
     ...(options?.displayName ? { displayName: options.displayName } : {}),
     ...(options?.phone ? { phone: options.phone } : {}),
   });
+  if (typeof response.accessToken !== "string" || !response.accessToken) {
+    throw new Error("Phản hồi đăng ký thiếu access token.");
+  }
   const user = checkedUser(response.user);
+  accessToken = response.accessToken;
   cacheUserRole(user);
   return user;
+}
+
+export async function sendPasswordResetOtp(email: string): Promise<void> {
+  await authRequest("forgotPassword", "POST", { email });
+}
+
+export async function resetPassword(email: string, code: string, newPassword: string): Promise<void> {
+  await authRequest("resetPassword", "POST", { email, code, newPassword });
+  accessToken = null;
+  clearCachedUserRole();
 }
 
 export async function currentUser(signal?: AbortSignal): Promise<AuthUser> {
@@ -96,10 +125,16 @@ export async function currentUser(signal?: AbortSignal): Promise<AuthUser> {
 }
 
 export async function signOut(): Promise<void> {
-  await authRequest("signOut", "POST");
-  clearCachedUserRole();
+  try {
+    await authRequest("signOut", "POST");
+  } finally {
+    accessToken = null;
+    clearCachedUserRole();
+  }
 }
 
 export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
   await authRequest("changePassword", "POST", { currentPassword, newPassword });
+  accessToken = null;
+  clearCachedUserRole();
 }

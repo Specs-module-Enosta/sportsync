@@ -6,7 +6,15 @@ import { app } from "../dist/app.js";
 import worker from "../dist/worker.js";
 import { signUpSchema, signInSchema, changePasswordSchema } from "../dist/modules/system/auth/auth.schema.js";
 import { normalizePhone } from "../dist/modules/system/auth/auth.phone.js";
-import { changeUserPassword, createSessionValue, parseSessionValue, signInUser } from "../dist/modules/system/auth/auth.service.js";
+import {
+  changeUserPassword,
+  createAccessToken,
+  createSessionValue,
+  parseAccessToken,
+  parseSessionValue,
+  revokeUserSession,
+  signInUser,
+} from "../dist/modules/system/auth/auth.service.js";
 import { hashPassword, verifyPassword } from "../dist/modules/system/auth/auth.password.js";
 import { findAuthUserByIdentifier } from "../dist/modules/system/auth/auth.repository.js";
 import { createVenueSchema, courtScheduleSchema } from "../dist/modules/venue/courts/courts.schema.js";
@@ -17,14 +25,20 @@ import { insertDirectBooking } from "../dist/modules/venue/direct-bookings/direc
 import { createRoom } from "../dist/modules/player/matches/matches.repository.js";
 
 const id = "11111111-1111-4111-8111-111111111111";
-const registration = { username: "New_Player", phone: "+84 (905) 123-456", password: "a-long-password" };
+const registration = {
+  username: "New_Player",
+  email: " USER@EXAMPLE.COM ",
+  verificationCode: "123456",
+  phone: "+84 (905) 123-456",
+  password: "a-long-password",
+};
 
-test("registration requires username and a canonical mobile phone, with optional email", () => {
+test("registration requires a verified email, username and canonical mobile phone", () => {
   const result = signUpSchema.parse(registration);
   assert.equal(result.username, "new_player");
   assert.equal(result.phone, "0905123456");
-  assert.equal(result.email, undefined);
-  assert.equal(signUpSchema.parse({ ...registration, email: "  " }).email, undefined);
+  assert.equal(result.email, "user@example.com");
+  assert.equal(signUpSchema.safeParse({ ...registration, email: undefined }).success, false);
   assert.equal(signUpSchema.parse({ ...registration, email: " USER@EXAMPLE.COM " }).email, "user@example.com");
   for (const patch of [{ username: "12ab" }, { username: "a@" }, { username: "ab" },
     { username: undefined }, { phone: undefined }, { phone: "12345678" }, { email: "invalid" },
@@ -120,6 +134,52 @@ test("signed session payloads carry the password version and preserve version-ze
   assert.equal(parseSessionValue(`${id}.${Date.now() + 60_000}`).authVersion, 0);
   assert.equal(parseSessionValue(`${id}.nope.${Date.now() + 60_000}`), null);
   assert.equal(parseSessionValue(`${id}.2.${Date.now() - 1}`), null);
+});
+
+test("JWT access tokens validate signature, purpose, expiry, and auth version", async () => {
+  const secret = "a".repeat(32);
+  const now = Date.now();
+  const token = await createAccessToken(id, 4, secret, now);
+  const session = await parseAccessToken(token, secret, now);
+  assert.equal(session.userId, id);
+  assert.equal(session.authVersion, 4);
+  assert.equal(await parseAccessToken(token, "b".repeat(32), now), null);
+  assert.equal(await parseAccessToken(`${token.slice(0, -1)}x`, secret, now), null);
+  assert.equal(await parseAccessToken(token, secret, now + 8 * 24 * 60 * 60 * 1000), null);
+});
+
+test("sign-out increments the auth version and rejects stale versions", async () => {
+  let where;
+  let values;
+  const db = {
+    update: () => ({ set: (input) => {
+      values = input;
+      return { where: (condition) => {
+        where = condition;
+        return { returning: async () => [{ id }] };
+      } };
+    } }),
+  };
+  await revokeUserSession(db, id, 3);
+  assert.match(new PgDialect().sqlToQuery(values.authVersion).sql, /auth_version.*\+ 1/);
+  assert.ok(new PgDialect().sqlToQuery(where).params.includes(3));
+  await assert.rejects(revokeUserSession(db, id, undefined), { status: 401 });
+});
+
+test("Bearer JWT authentication is accepted by Node and Worker middleware", async () => {
+  const secret = "a".repeat(32);
+  const token = await createAccessToken(id, 0, secret);
+  for (const handler of [app, worker]) {
+    const valid = await handler.fetch(new Request("https://sportsync.test/users/me", {
+      headers: { Authorization: `Bearer ${token}` },
+    }), { AUTH_SECRET: secret });
+    assert.equal(valid.status, 503);
+    assert.deepEqual(await valid.json(), { error: "Database not configured" });
+    const invalid = await handler.fetch(new Request("https://sportsync.test/users/me", {
+      headers: { Authorization: "Bearer not-a-token" },
+    }), { AUTH_SECRET: secret });
+    assert.equal(invalid.status, 401);
+  }
 });
 
 test("password change requires a trusted origin and session in Node and Worker handlers", async () => {
