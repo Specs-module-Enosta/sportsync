@@ -1,5 +1,17 @@
 const API_BASE = (import.meta.env.VITE_API_URL || "/api").replace(/\/$/, "");
 
+export function formatBookingCode(id: string): string {
+  const clean = id.trim();
+  if (!clean) return "";
+  let hash = 2166136261;
+  for (let i = 0; i < clean.length; i += 1) {
+    hash ^= clean.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const fiveDigits = 10000 + ((hash >>> 0) % 90000);
+  return String(fiveDigits);
+}
+
 export interface MatchDetails {
   match: {
     id: string;
@@ -264,12 +276,12 @@ async function request<T>(path: string, method = "GET", payload?: object, signal
 export async function getMatch(id: string, signal?: AbortSignal): Promise<MatchDetails> {
   const data = await request<MatchDetails>(`/matches/${encodeURIComponent(id)}`, "GET", undefined, signal);
   if (!data.match || data.match.id !== id || !validUuid(data.match.hostUserId) ||
-      typeof data.match.depositAmount !== "number" ||
-      typeof data.match.status !== "string" || typeof data.match.bookingStatus !== "string" ||
-      (data.participant && (!validUuid(data.participant.id) || !validUuid(data.participant.userId) ||
-        typeof data.participant.status !== "string")) ||
-      (data.payment && (typeof data.payment.status !== "string" || typeof data.payment.amount !== "number")) ||
-      (data.settlementPayment && (typeof data.settlementPayment.status !== "string" || typeof data.settlementPayment.amount !== "number"))) {
+    typeof data.match.depositAmount !== "number" ||
+    typeof data.match.status !== "string" || typeof data.match.bookingStatus !== "string" ||
+    (data.participant && (!validUuid(data.participant.id) || !validUuid(data.participant.userId) ||
+      typeof data.participant.status !== "string")) ||
+    (data.payment && (typeof data.payment.status !== "string" || typeof data.payment.amount !== "number")) ||
+    (data.settlementPayment && (typeof data.settlementPayment.status !== "string" || typeof data.settlementPayment.amount !== "number"))) {
     throw new Error("Dữ liệu trận đấu không hợp lệ.");
   }
   return data;
@@ -323,8 +335,8 @@ export async function createMatch(input: CreateMatchInput): Promise<MatchDetails
 export async function getCourtSlots(signal?: AbortSignal): Promise<CourtSlot[]> {
   const data = await request<{ slots: CourtSlot[] }>("/court-slots", "GET", undefined, signal);
   if (!Array.isArray(data.slots) || data.slots.some(slot => !validUuid(slot?.id) ||
-      typeof slot.price !== "string" || slot.price.trim() === "" ||
-      !Number.isFinite(Number(slot.price)) || Number(slot.price) < 0)) {
+    typeof slot.price !== "string" || slot.price.trim() === "" ||
+    !Number.isFinite(Number(slot.price)) || Number(slot.price) < 0)) {
     throw new Error("Danh sách khung giờ sân không hợp lệ.");
   }
   return data.slots;
@@ -376,10 +388,10 @@ export async function getBookings(signal?: AbortSignal, date?: string): Promise<
 function validateBooking(booking: unknown): Booking {
   const value = booking as Booking | null;
   if (!value || !validUuid(value.id) || typeof value.status !== "string" ||
-      typeof value.bookingType !== "string" ||
-      (value.matchId !== null && !validUuid(value.matchId)) ||
-      typeof value.startsAt !== "string" || !Number.isFinite(Date.parse(value.startsAt)) ||
-      typeof value.venueName !== "string") {
+    typeof value.bookingType !== "string" ||
+    (value.matchId !== null && !validUuid(value.matchId)) ||
+    typeof value.startsAt !== "string" || !Number.isFinite(Date.parse(value.startsAt)) ||
+    typeof value.venueName !== "string") {
     throw new Error("Dữ liệu lượt đặt không hợp lệ.");
   }
   return value;
@@ -459,4 +471,31 @@ export async function decideBooking(id: string, decision: "APPROVED" | "REJECTED
   const data = await request<{ status: string }>(`/bookings/${encodeURIComponent(id)}/decision`, "POST", { decision, ...(reason ? { reason } : {}) });
   if (data.status !== decision) throw new Error("Chưa có xác nhận xử lý lượt đặt từ máy chủ.");
   return data;
+}
+
+export interface PlayerCancelDirectBookingResult {
+  booking: {
+    id: string;
+    status: string;
+    startsAt: string;
+    endsAt: string;
+    venueId: string;
+    venueName: string;
+    courtName: string;
+    totalPrice: string;
+  };
+  refundPercent: number;
+  refundAmount: number;
+  walletBalance: number | null;
+}
+
+export async function cancelPlayerDirectBooking(
+  bookingId: string,
+  reason?: string,
+): Promise<PlayerCancelDirectBookingResult> {
+  return request<PlayerCancelDirectBookingResult>(
+    `/bookings/direct/${encodeURIComponent(bookingId)}/cancel`,
+    "POST",
+    reason?.trim() ? { reason: reason.trim() } : {},
+  );
 }

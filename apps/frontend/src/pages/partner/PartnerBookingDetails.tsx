@@ -10,6 +10,7 @@ import {
   cancelOwnerBooking,
   collectBookingPayment,
   decideBooking,
+  formatBookingCode,
   formatVietnamDateTime,
   formatVietnamTime,
   getBooking,
@@ -244,15 +245,17 @@ export default function PartnerBookingDetail() {
       return;
     }
     const cleanReference = refundReference.trim();
-    if (paymentCollected && !walletPaid && (cleanReference.length < 3 || cleanReference.length > 120)) {
+    if (!hasStarted && paymentCollected && !walletPaid && (cleanReference.length < 3 || cleanReference.length > 120)) {
       setError("Đơn đã thu tiền cần mã / chứng từ hoàn tiền từ 3 đến 120 ký tự.");
       return;
     }
-    const confirmText = walletPaid
-      ? "Xác nhận hủy lượt đặt này? Hệ thống sẽ tự hoàn toàn bộ tiền vào ví SportSync của người chơi."
-      : paymentCollected
-        ? "Xác nhận bạn đã thực hiện hoàn tiền thủ công ngoài hệ thống và hủy lượt đặt này? Hệ thống chỉ lưu bản ghi tự khai, không chuyển tiền."
-        : "Xác nhận hủy lượt đặt chưa thu tiền này?";
+    const confirmText = hasStarted
+      ? "Lượt đặt đã quá giờ chơi. Xác nhận hủy lượt đặt này mà KHÔNG hoàn tiền lại cho người chơi?"
+      : walletPaid
+        ? "Xác nhận hủy lượt đặt này? Hệ thống sẽ tự hoàn toàn bộ tiền vào ví SportSync của người chơi."
+        : paymentCollected
+          ? "Xác nhận bạn đã thực hiện hoàn tiền thủ công ngoài hệ thống và hủy lượt đặt này? Hệ thống chỉ lưu bản ghi tự khai, không chuyển tiền."
+          : "Xác nhận hủy lượt đặt chưa thu tiền này?";
     if (!window.confirm(confirmText)) return;
     setBusy(true);
     setError("");
@@ -260,7 +263,7 @@ export default function PartnerBookingDetail() {
     try {
       const result = await cancelOwnerBooking(bookingId, {
         reason: cleanReason,
-        ...(paymentCollected && !walletPaid ? {
+        ...(!hasStarted && paymentCollected && !walletPaid ? {
           refund: {
             method: refundMethod,
             reference: cleanReference,
@@ -268,16 +271,18 @@ export default function PartnerBookingDetail() {
           },
         } : {}),
       });
-      if (walletPaid) window.dispatchEvent(new Event("wallet:updated"));
+      if (!hasStarted && walletPaid) window.dispatchEvent(new Event("wallet:updated"));
       setDetail(result);
       setCancelReason("");
       setRefundReference("");
       setRefundNote("");
-      setNotice(walletPaid
-        ? "Đã hủy lượt đặt và hoàn toàn bộ tiền vào ví SportSync của người chơi."
-        : paymentCollected
-          ? "Đã hủy lượt đặt và lưu bản ghi hoàn tiền thủ công do bạn xác nhận. Hệ thống không chuyển tiền."
-          : "Đã hủy lượt đặt chưa thu tiền.");
+      setNotice(hasStarted
+        ? "Đã hủy lượt đặt quá giờ chơi. Không hoàn tiền lại cho người chơi theo quy định."
+        : walletPaid
+          ? "Đã hủy lượt đặt và hoàn toàn bộ tiền vào ví SportSync của người chơi."
+          : paymentCollected
+            ? "Đã hủy lượt đặt và lưu bản ghi hoàn tiền thủ công do bạn xác nhận. Hệ thống không chuyển tiền."
+            : "Đã hủy lượt đặt chưa thu tiền.");
       setRevision((current) => current + 1);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Không thể hủy lượt đặt.");
@@ -305,10 +310,9 @@ export default function PartnerBookingDetail() {
             <option value="">Chọn lượt đặt</option>
             {bookings.map((booking) => (
               <option key={booking.id} value={booking.id}>
-                {booking.venueName} · {formatVietnamDateTime(booking.startsAt)} ·{" "}
+                #{formatBookingCode(booking.id)} · {booking.venueName} · {formatVietnamDateTime(booking.startsAt)} ·{" "}
                 {bookingTypeLabel(booking.bookingType)} · {bookingStatusLabel(booking.status)}
-                {booking.bookingType === "GUEST" && booking.guestName ? ` · ${booking.guestName}` : ""} ·{" "}
-                {booking.id}
+                {booking.bookingType === "GUEST" && booking.guestName ? ` · ${booking.guestName}` : ""}
               </option>
             ))}
           </select>
@@ -348,8 +352,8 @@ export default function PartnerBookingDetail() {
           ) : selectedBooking && detail ? (
             <>
               <div className="flex flex-col gap-2">
-                <p className="break-all">
-                  Mã lượt đặt: <strong>{bookingId}</strong>
+                <p>
+                  Mã đặt sân: <strong title={bookingId}>{formatBookingCode(bookingId)}</strong>
                 </p>
                 <p>
                   Loại lượt đặt: <strong>{bookingTypeLabel(selectedBooking.bookingType)}</strong> · Trạng
@@ -469,10 +473,13 @@ export default function PartnerBookingDetail() {
 
                       {canCancel ? (
                         <section className="flex flex-col gap-3 rounded-lg border border-error-100 p-4">
-                          <h2 className="text-heading-3 font-heading-3">Hủy lượt đặt trước giờ bắt đầu</h2>
+                          <h2 className="text-heading-3 font-heading-3">
+                            {hasStarted ? "Hủy lượt đặt quá giờ chơi" : "Hủy lượt đặt trước giờ bắt đầu"}
+                          </h2>
                           {hasStarted && (
-                            <p role="alert" className="text-error-700">
-                              Sân đã bắt đầu; không thể hủy lượt đặt.
+                            <p role="alert" className="rounded-lg border border-warning-300 bg-warning-50 p-3 text-caption text-warning-900">
+                              Đã quá giờ bắt đầu chơi: khi chủ sân hủy lượt đặt này, hệ thống sẽ{" "}
+                              <strong>KHÔNG hoàn tiền</strong> lại cho người chơi (người chơi mất tiền sân).
                             </p>
                           )}
                           <label className="flex flex-col gap-1">
@@ -482,13 +489,13 @@ export default function PartnerBookingDetail() {
                               maxLength={255}
                               value={cancelReason}
                               onChange={(event) => setCancelReason(event.target.value)}
-                              placeholder="Ví dụ: sân gặp sự cố, khách báo hủy..."
+                              placeholder={hasStarted ? "Ví dụ: khách không đến sân quá giờ chơi..." : "Ví dụ: sân gặp sự cố, khách báo hủy..."}
                               className="rounded-lg border border-neutral-300 p-2"
                             />
                           </label>
-                          {walletPaid ? (
+                          {!hasStarted && (walletPaid ? (
                             <p className="rounded-lg border border-brand-200 bg-brand-50 p-3 text-caption text-brand-800">
-                              Đơn đã thanh toán bằng ví SportSync: khi hủy, hệ thống tự hoàn toàn bộ tiền vào ví
+                              Đơn đã thanh toán bằng ví SportSync: khi hủy trước giờ chơi, hệ thống tự hoàn toàn bộ tiền vào ví
                               của người chơi, không cần nhập chứng từ hoàn tiền thủ công.
                             </p>
                           ) : paymentCollected && (
@@ -537,20 +544,22 @@ export default function PartnerBookingDetail() {
                                 <strong>{formatVnd(selectedBooking.totalPrice)}</strong>.
                               </p>
                             </div>
-                          )}
+                          ))}
                           <button
                             type="button"
-                            disabled={busy || hasStarted}
+                            disabled={busy}
                             onClick={submitCancelBooking}
                             className="self-start rounded-lg border border-error-100 px-5 py-2.5 font-semibold text-error-700 disabled:opacity-50"
                           >
                             {busy
                               ? "Đang xử lý…"
-                              : walletPaid
-                                ? "Hủy lượt đặt và hoàn tiền vào ví"
-                                : paymentCollected
-                                  ? "Lưu hoàn tiền thủ công và hủy lượt đặt"
-                                  : "Hủy lượt đặt"}
+                              : hasStarted
+                                ? "Hủy lượt đặt (quá giờ — không hoàn tiền)"
+                                : walletPaid
+                                  ? "Hủy lượt đặt và hoàn tiền vào ví"
+                                  : paymentCollected
+                                    ? "Lưu hoàn tiền thủ công và hủy lượt đặt"
+                                    : "Hủy lượt đặt"}
                           </button>
                         </section>
                       ) : hasStarted && selectedBooking.status === "CONFIRMED" ? (

@@ -11,6 +11,7 @@ import {
   bookingStatusLabel,
   bookingTypeLabel,
   decideBooking,
+  formatBookingCode,
   formatVietnamDateTime,
   formatVietnamTime,
   getBookings,
@@ -81,6 +82,7 @@ function PartnerBookingManagement() {
     if (query) {
       const haystack = [
         booking.id,
+        formatBookingCode(booking.id),
         booking.venueName,
         booking.courtName,
         booking.guestName,
@@ -222,8 +224,8 @@ function PartnerBookingManagement() {
         ) : (
           <section className="flex w-full flex-col gap-3">
             {filtered.map((booking) => {
-               const isGuest = booking.bookingType === "GUEST";
-               const isDirect = booking.bookingType === "DIRECT";
+              const isGuest = booking.bookingType === "GUEST";
+              const isDirect = booking.bookingType === "DIRECT";
               const canDecide = booking.bookingType === "MATCH" && booking.status === "PENDING_APPROVAL";
               return (
                 <article
@@ -276,7 +278,9 @@ function PartnerBookingManagement() {
                         )}
                       </>
                     )}
-                    <p className="break-all text-caption text-neutral-600">Mã booking: {booking.id}</p>
+                    <p className="text-caption text-neutral-600">
+                      Mã đặt sân: <strong title={booking.id} className="text-default-font">{formatBookingCode(booking.id)}</strong>
+                    </p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">

@@ -10,6 +10,8 @@ import {
   bookingPaymentStatusLabel,
   bookingStatusLabel,
   bookingTypeLabel,
+  cancelPlayerDirectBooking,
+  formatBookingCode,
   formatVietnamDateTime,
   formatVietnamTime,
 } from "@/lib/matches-api";
@@ -42,6 +44,9 @@ function PlayerBookedVenues() {
   const [tab, setTab] = useState<Tab>("upcoming");
   const [revision, setRevision] = useState(0);
   const [now, setNow] = useState(0);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState("");
+  const [actionError, setActionError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -119,6 +124,16 @@ function PlayerBookedVenues() {
             </div>
 
             <div className="flex w-full flex-col items-start gap-3">
+              {actionNotice && (
+                <div role="status" className="w-full rounded-xl border border-success-300 bg-success-50 px-4 py-3 text-body text-success-900">
+                  {actionNotice}
+                </div>
+              )}
+              {actionError && (
+                <div role="alert" className="w-full rounded-xl border border-error-300 bg-error-50 px-4 py-3 text-body text-error-800">
+                  {actionError}
+                </div>
+              )}
               {visible.length === 0 && (
                 <PlayerEmpty>
                   {tab === "upcoming"
@@ -162,7 +177,7 @@ function PlayerBookedVenues() {
                           {booking.courtName} · {booking.areaName}, {booking.city}
                         </span>
                         <span className="text-caption font-caption text-subtext-color">
-                          Giá thuê {moneyVnd(booking.totalPrice)} · {bookingPaymentMethodLabel(booking.paymentMethod)} · {bookingPaymentStatusLabel(booking.paymentStatus)}
+                          Mã đặt sân: <strong title={booking.id} className="text-default-font">{formatBookingCode(booking.id)}</strong> · Giá thuê {moneyVnd(booking.totalPrice)} · {bookingPaymentMethodLabel(booking.paymentMethod)} · {bookingPaymentStatusLabel(booking.paymentStatus)}
                         </span>
                       </div>
                     </div>
@@ -173,6 +188,43 @@ function PlayerBookedVenues() {
                       >
                         Xem chi tiết
                       </Button>
+                      {booking.bookingType === "DIRECT" && status === "CONFIRMED" && Date.parse(booking.startsAt) > now && (
+                        <Button
+                          variant="secondary"
+                          disabled={cancellingId === booking.id}
+                          onClick={async () => {
+                            const msBeforeStart = Date.parse(booking.startsAt) - Date.now();
+                            const pct = msBeforeStart >= 30 * 60 * 1000 ? 100 : 80;
+                            const est = Math.round((Number(booking.totalPrice) * pct) / 100);
+                            const ok = window.confirm(
+                              `Xác nhận hủy sân #${formatBookingCode(booking.id)} (${booking.venueName} - ${booking.courtName})?\n` +
+                                (pct === 100
+                                  ? `Hủy trước 30 phút: hoàn 100% (${moneyVnd(est)}) về ví SportSync.`
+                                  : `Hủy trong vòng 30 phút trước giờ chơi: hoàn 80% (${moneyVnd(est)}) về ví SportSync.`),
+                            );
+                            if (!ok) return;
+                            setCancellingId(booking.id);
+                            setActionError("");
+                            setActionNotice("");
+                            try {
+                              const res = await cancelPlayerDirectBooking(booking.id);
+                              window.dispatchEvent(new Event("wallet:updated"));
+                              setActionNotice(
+                                res.refundAmount > 0
+                                  ? `Đã hủy sân #${formatBookingCode(booking.id)} và hoàn ${res.refundPercent}% (${moneyVnd(res.refundAmount)}) về ví SportSync.`
+                                  : `Đã hủy sân #${formatBookingCode(booking.id)}.`,
+                              );
+                              setRevision((value) => value + 1);
+                            } catch (cause) {
+                              setActionError(cause instanceof Error ? cause.message : "Không thể hủy sân.");
+                            } finally {
+                              setCancellingId(null);
+                            }
+                          }}
+                        >
+                          {cancellingId === booking.id ? "Đang hủy..." : "Hủy sân"}
+                        </Button>
+                      )}
                       {active && (
                         <Button
                           variant="primary"

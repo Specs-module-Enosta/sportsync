@@ -891,25 +891,32 @@ export async function cancelOwnerBooking(db: Db, bookingId: string, actorId: str
     }
     if (booking.status !== "CONFIRMED") conflict("Booking is already cancelled or not active");
     const now = new Date();
-    if (booking.startsAt <= now) conflict("Cannot cancel after the booking has started");
-    if (cancelCutoffHours && cancelCutoffHours > 0 &&
-      now > new Date(booking.startsAt.getTime() - cancelCutoffHours * 3_600_000)) {
-      conflict("Booking cancellation cutoff has passed");
-    }
+    const pastStart = booking.startsAt <= now;
     const refund = input.refund;
     const walletPaid = booking.paymentStatus === "COLLECTED" && booking.paymentMethod === "WALLET";
-    if (walletPaid && refund) {
-      conflict("Wallet payment is refunded automatically to the wallet");
-    }
-    if (booking.paymentStatus === "COLLECTED" && !walletPaid && !refund) {
-      conflict("Collected booking requires a manual refund record before cancellation");
-    }
-    if (booking.paymentStatus !== "COLLECTED" && refund) {
-      conflict("A refund record is only allowed for collected bookings");
+    if (pastStart) {
+      // Past play time: owner can cancel (no-show / overdue) with NO refund (player forfeits court fee).
+      if (refund) {
+        conflict("Cannot refund a booking cancelled after start time");
+      }
+    } else {
+      if (cancelCutoffHours && cancelCutoffHours > 0 &&
+        now > new Date(booking.startsAt.getTime() - cancelCutoffHours * 3_600_000)) {
+        conflict("Booking cancellation cutoff has passed");
+      }
+      if (walletPaid && refund) {
+        conflict("Wallet payment is refunded automatically to the wallet");
+      }
+      if (booking.paymentStatus === "COLLECTED" && !walletPaid && !refund) {
+        conflict("Collected booking requires a manual refund record before cancellation");
+      }
+      if (booking.paymentStatus !== "COLLECTED" && refund) {
+        conflict("A refund record is only allowed for collected bookings");
+      }
     }
     const note = input.reason.trim();
     const events = [];
-    if (walletPaid) {
+    if (!pastStart && walletPaid) {
       await creditWallet(tx, {
         userId: booking.bookedByUserId,
         amount: Number(booking.totalPrice),
@@ -927,7 +934,7 @@ export async function cancelOwnerBooking(db: Db, bookingId: string, actorId: str
         note: "Hoàn tiền tự động vào ví SportSync",
       }).returning(manualEventSelection);
       events.push(refundEvent);
-    } else if (refund) {
+    } else if (!pastStart && refund) {
       const [refundEvent] = await tx.insert(bookingManualEvents).values({
         bookingId,
         actorUserId: actorId,
@@ -946,7 +953,7 @@ export async function cancelOwnerBooking(db: Db, bookingId: string, actorId: str
       bookingId,
       actorUserId: actorId,
       action: "CANCELLED",
-      note,
+      note: pastStart ? `${note} (quá giờ chơi — không hoàn tiền)` : note,
     }).returning(manualEventSelection);
     events.push(cancelEvent);
     if (booking.bookingType === "DIRECT" && booking.bookedByUserId !== actorId) {
@@ -956,11 +963,13 @@ export async function cancelOwnerBooking(db: Db, bookingId: string, actorId: str
         type: "BOOKING_CANCELLED",
         category: "BOOKING",
         title: "Lượt đặt sân đã bị hủy",
-        body: walletPaid
-          ? `Chủ sân đã hủy lượt đặt: ${note}. Toàn bộ tiền đã được hoàn vào ví SportSync.`
-          : refund
-            ? `Chủ sân đã hủy lượt đặt: ${note}. Chủ sân ghi nhận đã hoàn tiền thủ công.`
-            : `Chủ sân đã hủy lượt đặt: ${note}.`,
+        body: pastStart
+          ? `Chủ sân đã hủy lượt đặt do quá giờ chơi: ${note}. Không hoàn tiền sân theo quy định.`
+          : walletPaid
+            ? `Chủ sân đã hủy lượt đặt: ${note}. Toàn bộ tiền đã được hoàn vào ví SportSync.`
+            : refund
+              ? `Chủ sân đã hủy lượt đặt: ${note}. Chủ sân ghi nhận đã hoàn tiền thủ công.`
+              : `Chủ sân đã hủy lượt đặt: ${note}.`,
         entityType: "BOOKING",
         entityId: bookingId,
         targetUrl: `/nguoi-choi/trang-thai-dat-san?bookingId=${encodeURIComponent(bookingId)}`,

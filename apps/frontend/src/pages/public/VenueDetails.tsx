@@ -5,7 +5,7 @@ import type { AppHeaderMode } from "@/ui/components/AppHeader";
 import { cachedUserRole, currentUser, type AuthUser } from "@/lib/auth-api";
 import { Badge } from "@/ui/components/Badge";
 import { formatVnd } from "@/lib/courts-api";
-import { validUuid } from "@/lib/matches-api";
+import { formatBookingCode, validUuid } from "@/lib/matches-api";
 import {
   createDirectBooking,
   getPublicVenueDetails,
@@ -319,9 +319,9 @@ function VenueDetails() {
       setVenue((current) =>
         current && current.id === bookingVenueId
           ? {
-              ...current,
-              slots: current.slots.filter((item) => item.id !== chosen.id),
-            }
+            ...current,
+            slots: current.slots.filter((item) => item.id !== chosen.id),
+          }
           : current,
       );
     } catch (cause) {
@@ -482,11 +482,10 @@ function VenueDetails() {
                   aria-pressed={active}
                   disabled={booking}
                   onClick={() => changeDate(preset.value)}
-                  className={`h-10 cursor-pointer rounded-full border px-3.5 text-caption-bold font-caption-bold transition focus-visible:outline-2 focus-visible:outline-brand-600 disabled:opacity-50 ${
-                    active
-                      ? "border-brand-600 bg-brand-50 text-brand-700"
-                      : "border-neutral-border bg-white text-default-font hover:bg-neutral-50"
-                  }`}
+                  className={`h-10 cursor-pointer rounded-full border px-3.5 text-caption-bold font-caption-bold transition focus-visible:outline-2 focus-visible:outline-brand-600 disabled:opacity-50 ${active
+                    ? "border-brand-600 bg-brand-50 text-brand-700"
+                    : "border-neutral-border bg-white text-default-font hover:bg-neutral-50"
+                    }`}
                 >
                   {preset.label}
                 </button>
@@ -708,11 +707,10 @@ function VenueDetails() {
                               setSportFilter("ALL");
                               setCourtFilter("ALL");
                             }}
-                            className={`rounded-full border px-4 py-2 text-caption-bold font-caption-bold transition focus-visible:outline-2 focus-visible:outline-brand-600 ${
-                              sportFilter === "ALL"
-                                ? "border-neutral-900 bg-neutral-900 text-white"
-                                : "border-neutral-border bg-white text-default-font hover:bg-neutral-50"
-                            }`}
+                            className={`rounded-full border px-4 py-2 text-caption-bold font-caption-bold transition focus-visible:outline-2 focus-visible:outline-brand-600 ${sportFilter === "ALL"
+                              ? "border-neutral-900 bg-neutral-900 text-white"
+                              : "border-neutral-border bg-white text-default-font hover:bg-neutral-50"
+                              }`}
                           >
                             Tất cả môn ({allCourtGroups.length} sân)
                           </button>
@@ -725,11 +723,10 @@ function VenueDetails() {
                                 setSportFilter(sp.code);
                                 setCourtFilter("ALL");
                               }}
-                              className={`rounded-full border px-4 py-2 text-caption-bold font-caption-bold transition focus-visible:outline-2 focus-visible:outline-brand-600 ${
-                                sportFilter === sp.code
-                                  ? "border-neutral-900 bg-neutral-900 text-white"
-                                  : "border-neutral-border bg-white text-default-font hover:bg-neutral-50"
-                              }`}
+                              className={`rounded-full border px-4 py-2 text-caption-bold font-caption-bold transition focus-visible:outline-2 focus-visible:outline-brand-600 ${sportFilter === sp.code
+                                ? "border-neutral-900 bg-neutral-900 text-white"
+                                : "border-neutral-border bg-white text-default-font hover:bg-neutral-50"
+                                }`}
                             >
                               {sp.name} ({sp.courtCount} sân)
                             </button>
@@ -747,11 +744,10 @@ function VenueDetails() {
                               type="button"
                               aria-pressed={courtFilter === "ALL"}
                               onClick={() => setCourtFilter("ALL")}
-                              className={`rounded-xl border px-3 py-2 text-caption-bold font-caption-bold transition focus-visible:outline-2 focus-visible:outline-brand-600 ${
-                                courtFilter === "ALL"
-                                  ? "border-brand-600 bg-brand-50 text-brand-700"
-                                  : "border-neutral-border bg-white text-default-font hover:border-brand-300 hover:bg-brand-50/40"
-                              }`}
+                              className={`rounded-xl border px-3 py-2 text-caption-bold font-caption-bold transition focus-visible:outline-2 focus-visible:outline-brand-600 ${courtFilter === "ALL"
+                                ? "border-brand-600 bg-brand-50 text-brand-700"
+                                : "border-neutral-border bg-white text-default-font hover:border-brand-300 hover:bg-brand-50/40"
+                                }`}
                             >
                               Tất cả sân ({sportFilteredCourts.length})
                             </button>
@@ -761,11 +757,10 @@ function VenueDetails() {
                                 type="button"
                                 aria-pressed={courtFilter === court.courtId}
                                 onClick={() => setCourtFilter(court.courtId)}
-                                className={`rounded-xl border px-3 py-2 text-caption-bold font-caption-bold transition focus-visible:outline-2 focus-visible:outline-brand-600 ${
-                                  courtFilter === court.courtId
-                                    ? "border-brand-600 bg-brand-50 text-brand-700"
-                                    : "border-neutral-border bg-white text-default-font hover:border-brand-300 hover:bg-brand-50/40"
-                                }`}
+                                className={`rounded-xl border px-3 py-2 text-caption-bold font-caption-bold transition focus-visible:outline-2 focus-visible:outline-brand-600 ${courtFilter === court.courtId
+                                  ? "border-brand-600 bg-brand-50 text-brand-700"
+                                  : "border-neutral-border bg-white text-default-font hover:border-brand-300 hover:bg-brand-50/40"
+                                  }`}
                               >
                                 {court.courtName} ({court.slots.length} giờ trống)
                               </button>
@@ -822,11 +817,10 @@ function VenueDetails() {
                                         setSelected(item.id);
                                         setBookingError("");
                                       }}
-                                      className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3.5 py-3 text-left transition focus-visible:outline-2 focus-visible:outline-brand-600 disabled:cursor-not-allowed disabled:opacity-50 ${
-                                        isSelected
-                                          ? "border-brand-600 bg-brand-50 ring-2 ring-brand-100"
-                                          : "border-neutral-border bg-white hover:border-brand-400 hover:bg-brand-50/40"
-                                      }`}
+                                      className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3.5 py-3 text-left transition focus-visible:outline-2 focus-visible:outline-brand-600 disabled:cursor-not-allowed disabled:opacity-50 ${isSelected
+                                        ? "border-brand-600 bg-brand-50 ring-2 ring-brand-100"
+                                        : "border-neutral-border bg-white hover:border-brand-400 hover:bg-brand-50/40"
+                                        }`}
                                     >
                                       <span className="flex min-w-0 flex-col gap-0.5">
                                         <span className={`text-body-bold font-body-bold ${isSelected ? "text-brand-700" : "text-default-font"}`}>
@@ -898,7 +892,7 @@ function VenueDetails() {
                               {time(booked.startsAt)} – {time(booked.endsAt)}.
                             </p>
                             <p className="mt-0.5 text-subtext-color">
-                              Mã đặt: <strong className="break-all text-default-font">{booked.id}</strong> · Đã thanh toán bằng ví SportSync.
+                              Mã đặt sân: <strong title={booked.id} className="text-default-font">{formatBookingCode(booked.id)}</strong> · Đã thanh toán bằng ví SportSync.
                             </p>
                             <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
                               <Link
