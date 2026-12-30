@@ -51,8 +51,8 @@ test("baseline migration creates the full schema including profile and match loc
   assert.match(completionSql, /ADD COLUMN IF NOT EXISTS "open_time" varchar\(5\) DEFAULT '00:00' NOT NULL/);
   assert.match(completionSql, /ADD COLUMN IF NOT EXISTS "close_time" varchar\(5\) DEFAULT '24:00' NOT NULL/);
   assert.match(completionSql, /IF NOT EXISTS \([\s\S]*users_username_unique/);
-  assert.equal(journal.entries.length, 12);
-  assert.deepEqual(journal.entries.map((entry) => entry.idx), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  assert.equal(journal.entries.length, 13);
+  assert.deepEqual(journal.entries.map((entry) => entry.idx), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
   assert.equal(journal.entries[0].tag, "0000_baseline");
   assert.equal(journal.entries[1].tag, "player/0001_wallet_payment");
   assert.equal(journal.entries[2].tag, "venue/0002_venue_coordinates_and_match_formats");
@@ -65,6 +65,9 @@ test("baseline migration creates the full schema including profile and match loc
   assert.equal(journal.entries[9].tag, "player/0009_backfill_user_wallets");
   assert.equal(journal.entries[10].tag, "player/0010_restore_legacy_match_wallet_columns");
   assert.equal(journal.entries[11].tag, "player/0011_allow_legacy_manual_match");
+  assert.equal(journal.entries[12].tag, "system/0012_sos_posting_fee");
+  const sosFeeSql = readFileSync(`${migrations}system/0012_sos_posting_fee.sql`, "utf8");
+  assert.match(sosFeeSql, /ADD COLUMN IF NOT EXISTS "sos_posting_fee" integer DEFAULT 10000 NOT NULL/);
   const chatSql = readFileSync(`${migrations}player/0008_team_chat.sql`, "utf8");
   assert.match(chatSql, /CREATE TABLE "team_messages"/);
   assert.match(chatSql, /CREATE TABLE "team_chat_reads"/);

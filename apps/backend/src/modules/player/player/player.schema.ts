@@ -24,6 +24,7 @@ export const playerSosCreateSchema = z.strictObject({
   matchRoomId: z.uuid(),
   neededPlayers: z.number().int().min(1).max(10),
   radiusKm: z.union([z.literal(2), z.literal(5), z.literal(10)]),
+  expectedFee: z.number().int().min(0).max(1_000_000),
 });
 
 export const playerBookingQuerySchema = z.object({

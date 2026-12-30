@@ -25,13 +25,16 @@ test("player schemas validate strict payloads", () => {
   assert.equal(playerCheckinSchema.safeParse({ token: "short" }).success, false);
   assert.equal(playerCheckinSchema.safeParse({ token: "v1.123.abcdef", extra: true }).success, false);
   assert.equal(playerSosCreateSchema.safeParse({
-    matchRoomId: uuid, neededPlayers: 1, radiusKm: 5,
+    matchRoomId: uuid, neededPlayers: 1, radiusKm: 5, expectedFee: 10_000,
   }).success, true);
   assert.equal(playerSosCreateSchema.safeParse({
-    matchRoomId: uuid, neededPlayers: 1, radiusKm: 3,
+    matchRoomId: uuid, neededPlayers: 1, radiusKm: 3, expectedFee: 10_000,
   }).success, false);
   assert.equal(playerSosCreateSchema.safeParse({
-    matchRoomId: uuid, neededPlayers: 0, radiusKm: 2,
+    matchRoomId: uuid, neededPlayers: 0, radiusKm: 2, expectedFee: 10_000,
+  }).success, false);
+  assert.equal(playerSosCreateSchema.safeParse({
+    matchRoomId: uuid, neededPlayers: 1, radiusKm: 5,
   }).success, false);
   assert.equal(playerTeamsQuerySchema.parse({}).scope, "all");
   assert.equal(playerTeamsQuerySchema.safeParse({ scope: "past" }).success, false);
@@ -140,7 +143,7 @@ test("player operations are limited to PLAYER accounts before touching the datab
     await assert.rejects(() => service.getBookings(fakeDb, actor), (error) => error.status === 403);
     await assert.rejects(() => service.getSos(fakeDb, actor), (error) => error.status === 403);
     await assert.rejects(() => service.createSos(fakeDb, actor, {
-      matchRoomId: uuid, neededPlayers: 1, radiusKm: 5,
+      matchRoomId: uuid, neededPlayers: 1, radiusKm: 5, expectedFee: 10_000,
     }), (error) => error.status === 403);
     await assert.rejects(() => service.closeSos(fakeDb, actor, uuid), (error) => error.status === 403);
   }

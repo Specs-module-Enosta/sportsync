@@ -3,7 +3,6 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Badge } from "@/ui/components/Badge";
-import { BrandLogo } from "@/ui/components/BrandLogo";
 import { Button } from "@/ui/components/Button";
 import { AppHeader } from "@/ui/components/AppHeader";
 import { SportCard } from "@/ui/components/SportCard";
@@ -320,54 +319,6 @@ function HomePage() {
         </div>
       </main>
 
-      <footer className="w-full border-t border-solid border-neutral-border bg-white">
-        <div className="mx-auto flex w-full max-w-[1280px] flex-wrap items-center justify-between gap-4 px-8 py-6 mobile:px-4">
-          <div className="flex flex-col items-start gap-1.5">
-            <BrandLogo onClick={() => navigate("/")} />
-            <p className="w-full text-caption font-caption text-neutral-600">
-              Kết nối người chơi thể thao tại Đà Nẵng.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-stretch gap-2">
-            <Button
-              variant="ghost"
-              onClick={(e) => {
-                e.stopPropagation();
-                navigate("/kham-pha-doi-khach");
-              }}
-            >
-              Tìm đội
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={(e) => {
-                e.stopPropagation();
-                navigate("/san-doi-tac");
-              }}
-            >
-              Tìm sân
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={(e) => {
-                e.stopPropagation();
-                navigate("/ban-do-san-khach");
-              }}
-            >
-              Bản đồ Đà Nẵng
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={(e) => {
-                e.stopPropagation();
-                navigate("/tim-nguoi-gap-sos-khach");
-              }}
-            >
-              Tìm người gấp SOS
-            </Button>
-          </div>
-        </div>
-      </footer>
     </div>
   );
 }

@@ -36,7 +36,7 @@ publicTeamRoutes.get("/:id", async (c) => {
 export const publicSosRoutes = new Hono<AppEnv>();
 
 publicSosRoutes.get("/", async (c) => {
-  const query = readQuery(new URL(c.req.url).searchParams, ["sport", "radius"]);
+  const query = readQuery(new URL(c.req.url).searchParams, ["sport", "radius", "lat", "lng"]);
   if (!query) return c.json({ error: "Invalid query" }, 400);
   const parsed = publicSosQuerySchema.safeParse(query);
   if (!parsed.success) return c.json({ error: "Invalid query" }, 400);

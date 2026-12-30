@@ -1,6 +1,7 @@
 import { HTTPException } from "hono/http-exception";
 import type { Db } from "../../../db/client.js";
 import { AppError } from "../../../errors.js";
+import { getAppliedSettings } from "../../system/settings/settings.service.js";
 import { getMyReviews } from "../reviews/reviews.repository.js";
 import * as repository from "./player.repository.js";
 import type { PlayerSosCreateInput } from "./player.schema.js";
@@ -224,12 +225,16 @@ export async function getBookings(db: Db, actor: PlayerActor, bookingId?: string
 
 export async function getSos(db: Db, actor: PlayerActor) {
   assertPlayer(actor);
-  return { requests: await repository.listMySos(db, actor.id) };
+  const [requests, settings] = await Promise.all([
+    repository.listMySos(db, actor.id),
+    getAppliedSettings(db),
+  ]);
+  return { requests, postingFee: settings.sosPostingFee };
 }
 
 export async function createSos(db: Db, actor: PlayerActor, input: PlayerSosCreateInput) {
   assertPlayer(actor);
-  const row = await repository.createSosRequest(db, actor.id, input);
+  const { created: row, feeCharged } = await repository.createSosRequest(db, actor.id, input);
   return {
     sos: {
       id: row.id,
@@ -238,6 +243,7 @@ export async function createSos(db: Db, actor: PlayerActor, input: PlayerSosCrea
       radiusKm: row.radiusKm,
       status: row.status,
       createdAt: row.createdAt.toISOString(),
+      feeCharged,
     },
   };
 }

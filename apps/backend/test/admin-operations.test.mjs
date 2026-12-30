@@ -29,6 +29,7 @@ const settingsValues = {
   paymentTimeoutMinutes: null,
   withdrawalCutoffHours: null,
   bookingCancelCutoffHours: null,
+  sosPostingFee: 10_000,
   cancellationPolicy: "",
 };
 
@@ -52,6 +53,16 @@ test("admin moderation and settings schemas validate strict payloads", () => {
 });
 
 test("settings require a note to apply and a valid maintenance window", () => {
+  for (const fee of [0, 10_000, 1_000_000]) {
+    assert.equal(adminSettingsUpdateSchema.safeParse({
+      action: "SAVE_DRAFT", values: { ...settingsValues, sosPostingFee: fee },
+    }).success, true);
+  }
+  for (const fee of [-1, 1.5, 1_000_001]) {
+    assert.equal(adminSettingsUpdateSchema.safeParse({
+      action: "SAVE_DRAFT", values: { ...settingsValues, sosPostingFee: fee },
+    }).success, false);
+  }
   assert.equal(adminSettingsUpdateSchema.safeParse({
     action: "SAVE_DRAFT", values: settingsValues,
   }).success, true);
