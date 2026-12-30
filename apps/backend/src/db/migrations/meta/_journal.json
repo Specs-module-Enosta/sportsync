@@ -71,6 +71,13 @@
       "when": 1798594700000,
       "tag": "player/0009_backfill_user_wallets",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798608400000,
+      "tag": "player/0010_restore_legacy_match_wallet_columns",
+      "breakpoints": true
     }
   ]
 }
