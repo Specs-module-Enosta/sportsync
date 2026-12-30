@@ -123,34 +123,61 @@ export async function listTeams(db: Db, actorId: string): Promise<PlayerTeam[]> 
   const roomIds = rooms.map((room) => room.id);
   if (roomIds.length === 0) return [];
 
+  const myPartIds = [...myPartByRoom.values()].map((row) => row.id);
   const unreadByRoom = await getUnreadCounts(db, roomIds, actorId);
-
-  const allParticipants = await db.select({
-    id: matchParticipants.id,
-    matchRoomId: matchParticipants.matchRoomId,
-    userId: matchParticipants.userId,
-    status: matchParticipants.status,
-    holdExpiresAt: matchParticipants.holdExpiresAt,
-  }).from(matchParticipants).where(inArray(matchParticipants.matchRoomId, roomIds));
+  const [allParticipants, myPayments, myAttendance, myReviews, refunds] = await Promise.all([
+    db.select({
+      id: matchParticipants.id,
+      matchRoomId: matchParticipants.matchRoomId,
+      userId: matchParticipants.userId,
+      status: matchParticipants.status,
+      holdExpiresAt: matchParticipants.holdExpiresAt,
+    }).from(matchParticipants).where(inArray(matchParticipants.matchRoomId, roomIds)),
+    myPartIds.length
+      ? db.select({
+        matchParticipantId: matchPayments.matchParticipantId,
+        status: matchPayments.status,
+        amount: matchPayments.amount,
+        kind: matchPayments.kind,
+      }).from(matchPayments)
+        .where(and(inArray(matchPayments.matchParticipantId, myPartIds), eq(matchPayments.kind, "DEPOSIT")))
+        .orderBy(desc(matchPayments.createdAt))
+      : [],
+    myPartIds.length
+      ? db.select({
+        matchParticipantId: matchAttendance.matchParticipantId,
+        attendanceStatus: matchAttendance.attendanceStatus,
+        checkedAt: matchAttendance.checkedAt,
+      }).from(matchAttendance).where(inArray(matchAttendance.matchParticipantId, myPartIds))
+      : [],
+    myPartIds.length
+      ? db.select({
+        matchRoomId: matchReviews.matchRoomId,
+        reviewerParticipantId: matchReviews.reviewerParticipantId,
+        revieweeParticipantId: matchReviews.revieweeParticipantId,
+      }).from(matchReviews).where(inArray(matchReviews.reviewerParticipantId, myPartIds))
+      : [],
+    db.select({
+      matchRoomId: matchRefunds.matchRoomId,
+      userId: matchRefunds.userId,
+      amount: matchRefunds.amount,
+      status: matchRefunds.status,
+    }).from(matchRefunds).where(inArray(matchRefunds.matchRoomId, roomIds)),
+  ]);
 
   const activeCount = new Map<string, number>();
+  const activeOtherCount = new Map<string, number>();
   for (const participant of allParticipants) {
     const active = participant.status === "PAID" ||
       (participant.status === "HOLD" && (!participant.holdExpiresAt || participant.holdExpiresAt > now));
-    if (active) activeCount.set(participant.matchRoomId, (activeCount.get(participant.matchRoomId) ?? 0) + 1);
+    if (active) {
+      activeCount.set(participant.matchRoomId, (activeCount.get(participant.matchRoomId) ?? 0) + 1);
+      if (participant.userId !== actorId) {
+        activeOtherCount.set(participant.matchRoomId, (activeOtherCount.get(participant.matchRoomId) ?? 0) + 1);
+      }
+    }
   }
 
-  const myPartIds = [...myPartByRoom.values()].map((row) => row.id);
-  const myPayments = myPartIds.length
-    ? await db.select({
-      matchParticipantId: matchPayments.matchParticipantId,
-      status: matchPayments.status,
-      amount: matchPayments.amount,
-      kind: matchPayments.kind,
-    }).from(matchPayments)
-      .where(and(inArray(matchPayments.matchParticipantId, myPartIds), eq(matchPayments.kind, "DEPOSIT")))
-      .orderBy(desc(matchPayments.createdAt))
-    : [];
   const paymentByParticipant = new Map<string, { status: string; amount: number }>();
   for (const payment of myPayments) {
     if (payment.matchParticipantId && !paymentByParticipant.has(payment.matchParticipantId)) {
@@ -158,33 +185,12 @@ export async function listTeams(db: Db, actorId: string): Promise<PlayerTeam[]> 
     }
   }
 
-  const myAttendance = myPartIds.length
-    ? await db.select({
-      matchParticipantId: matchAttendance.matchParticipantId,
-      attendanceStatus: matchAttendance.attendanceStatus,
-      checkedAt: matchAttendance.checkedAt,
-    }).from(matchAttendance).where(inArray(matchAttendance.matchParticipantId, myPartIds))
-    : [];
   const attendanceByParticipant = new Map(myAttendance.map((row) => [row.matchParticipantId, row]));
 
-  const myReviews = myPartIds.length
-    ? await db.select({
-      matchRoomId: matchReviews.matchRoomId,
-      reviewerParticipantId: matchReviews.reviewerParticipantId,
-      revieweeParticipantId: matchReviews.revieweeParticipantId,
-    }).from(matchReviews).where(inArray(matchReviews.reviewerParticipantId, myPartIds))
-    : [];
   const reviewedCount = new Map<string, number>();
   for (const review of myReviews) {
     reviewedCount.set(review.matchRoomId, (reviewedCount.get(review.matchRoomId) ?? 0) + 1);
   }
-
-  const refunds = await db.select({
-    matchRoomId: matchRefunds.matchRoomId,
-    userId: matchRefunds.userId,
-    amount: matchRefunds.amount,
-    status: matchRefunds.status,
-  }).from(matchRefunds).where(inArray(matchRefunds.matchRoomId, roomIds));
 
   const refundSummary = new Map<string, { total: number; pending: number }>();
   for (const refund of refunds) {
@@ -200,14 +206,11 @@ export async function listTeams(db: Db, actorId: string): Promise<PlayerTeam[]> 
     const myStatus = isHost ? "HOST" : myPart?.status ?? null;
     const payment = myPart ? paymentByParticipant.get(myPart.id) : undefined;
     const attendance = myPart ? attendanceByParticipant.get(myPart.id) : undefined;
-    const others = allParticipants.filter((participant) =>
-      participant.matchRoomId === room.id && participant.userId !== actorId &&
-      (participant.status === "PAID" || (participant.status === "HOLD" &&
-        (!participant.holdExpiresAt || participant.holdExpiresAt > now))));
+    const activeOtherParticipants = activeOtherCount.get(room.id) ?? 0;
     const started = room.startsAt.getTime() < now.getTime();
     const cancelled = ["CANCELLED", "CLOSED", "EXPIRED"].includes(room.status);
-    const needsReview = started && !cancelled && others.length > 0 &&
-      (reviewedCount.get(room.id) ?? 0) < others.length;
+    const needsReview = started && !cancelled && activeOtherParticipants > 0 &&
+      (reviewedCount.get(room.id) ?? 0) < activeOtherParticipants;
     const summary = refundSummary.get(room.id) ?? { total: 0, pending: 0 };
     return {
       id: room.id,
