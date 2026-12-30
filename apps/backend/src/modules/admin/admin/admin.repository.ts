@@ -24,6 +24,7 @@ import {
 } from "../../../db/schema/index.js";
 import { ACTIVE_USER_STATUSES, clampReputation, refundNeedsReconciliation, vietnamDayStart } from "./admin.policy.js";
 import { createNotification, createNotifications } from "../../system/notifications/notifications.service.js";
+import { invalidateMaintenanceCache } from "../../system/settings/settings.service.js";
 
 function notFound(message: string): never {
   throw new HTTPException(404, { message });
@@ -951,7 +952,7 @@ export async function updateSettings(
   actorId: string,
   input: { action: "SAVE_DRAFT" | "APPLY"; note?: string; values: PlatformSettingsValues },
 ) {
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     await ensureSettings(tx);
     await tx.execute(sql`SELECT id FROM platform_settings WHERE id = true FOR UPDATE`);
     const now = new Date();
@@ -975,6 +976,8 @@ export async function updateSettings(
     await audit(tx, actorId, "platform_settings", "global", input.action === "SAVE_DRAFT" ? "SETTINGS_DRAFT_SAVED" : "SETTINGS_APPLIED", input.note);
     return serializeSettings(row);
   });
+  if (input.action === "APPLY") invalidateMaintenanceCache();
+  return result;
 }
 
 export async function activateMaintenance(
@@ -982,7 +985,7 @@ export async function activateMaintenance(
   actorId: string,
   input: { startAt: string; endAt: string; message: string; note: string },
 ) {
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     await ensureSettings(tx);
     await tx.execute(sql`SELECT id FROM platform_settings WHERE id = true FOR UPDATE`);
     const now = new Date();
@@ -1001,6 +1004,8 @@ export async function activateMaintenance(
     await audit(tx, actorId, "platform_settings", "global", "MAINTENANCE_ACTIVATED", input.note);
     return serializeSettings(row);
   });
+  invalidateMaintenanceCache();
+  return result;
 }
 
 export async function suspendVenue(db: Db, venueId: string, actorId: string, note: string) {

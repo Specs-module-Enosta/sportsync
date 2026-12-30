@@ -1,4 +1,6 @@
+import { neon } from "@neondatabase/serverless";
 import { and, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
 import type { Db, Tx } from "../../../db/client.js";
 import {
@@ -1159,16 +1161,83 @@ export async function processRoom(db: Db, roomId: string) {
   });
 }
 
+function dueRoomsCondition(now: Date) {
+  const nowIso = now.toISOString();
+  const reminder30 = new Date(now.getTime() + 30 * 60_000).toISOString();
+  const reminder10 = new Date(now.getTime() + 10 * 60_000).toISOString();
+  return sql`
+    r.status IN ('DRAFT', 'OPEN', 'PENDING_SETTLEMENT')
+    AND r.deposit_amount IS NOT NULL
+    AND r.deposit_amount <> 0
+    AND (
+      EXISTS (
+        SELECT 1 FROM match_participants p
+        WHERE p.match_room_id = r.id AND p.status = 'HOLD'
+          AND p.hold_expires_at <= ${nowIso}::timestamptz
+      )
+      OR (
+        r.status = 'DRAFT' AND (
+          r.cutoff_at <= ${nowIso}::timestamptz
+          OR NOT EXISTS (
+            SELECT 1 FROM match_participants h
+            WHERE h.match_room_id = r.id AND h.user_id = r.host_user_id
+              AND h.status <> 'EXPIRED'
+              AND (h.status <> 'HOLD' OR h.hold_expires_at IS NULL
+                OR h.hold_expires_at > ${nowIso}::timestamptz)
+          )
+        )
+      )
+      OR (
+        r.status = 'OPEN' AND (
+          r.cutoff_at <= ${nowIso}::timestamptz
+          OR (
+            r.cutoff_at > ${nowIso}::timestamptz AND r.cutoff_at <= ${reminder30}::timestamptz
+            AND r.court_booking_id IS NOT NULL
+            AND EXISTS (
+              SELECT 1 FROM court_bookings b
+              WHERE b.id = r.court_booking_id AND b.status = 'PENDING_APPROVAL'
+            )
+            AND (
+              (r.cutoff_at <= ${reminder10}::timestamptz AND NOT EXISTS (
+                SELECT 1 FROM notifications n
+                WHERE n.match_room_id = r.id AND n.type = 'VENUE_REMINDER_10'
+              ))
+              OR NOT EXISTS (
+                SELECT 1 FROM notifications n
+                WHERE n.match_room_id = r.id AND n.type = 'VENUE_REMINDER_30'
+              )
+            )
+          )
+        )
+      )
+      OR (r.status = 'PENDING_SETTLEMENT' AND r.settlement_deadline <= ${nowIso}::timestamptz)
+    )
+  `;
+}
+
+export async function hasDueRooms(databaseUrl: string, now = new Date()) {
+  const statement = new PgDialect().sqlToQuery(sql`
+    SELECT 1 FROM match_rooms r WHERE ${dueRoomsCondition(now)} LIMIT 1
+  `);
+  const rows = await neon(databaseUrl).query(statement.sql, statement.params);
+  return rows.length > 0;
+}
+
 export async function processDueRooms(db: Db) {
   let cursor: string | undefined;
   let processed = 0;
   let failed = 0;
   while (true) {
-    const pending = await db.select({ id: matchRooms.id }).from(matchRooms)
-    .where(and(inArray(matchRooms.status, [DRAFT, OPEN, "PENDING_SETTLEMENT"]),
-      sql`${matchRooms.depositAmount} IS NOT NULL`,
-        cursor ? gt(matchRooms.id, cursor) : undefined))
-      .orderBy(matchRooms.id).limit(200);
+    const now = new Date();
+    const cursorCondition = cursor ? sql`AND r.id > ${cursor}` : sql``;
+    const result = await db.execute(sql`
+      SELECT r.id FROM match_rooms r
+      WHERE ${dueRoomsCondition(now)}
+        ${cursorCondition}
+      ORDER BY r.id
+      LIMIT 200
+    `);
+    const pending = result.rows as Array<{ id: string }>;
     for (const item of pending) {
       try {
         await processRoom(db, item.id);

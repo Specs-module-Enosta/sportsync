@@ -14,6 +14,7 @@ export function vietnamDay(date: string) {
 export const publicVenueQuerySchema = z.strictObject({
   search: z.string().trim().max(100).optional(),
   sport: z.enum(["BADMINTON", "PICKLEBALL", "FOOTBALL"]).optional(),
+  format: z.enum(["1v1", "2v2", "5v5", "7v7", "11v11"]).optional(),
   area: z.string().trim().max(120).optional(),
   date: z.string().refine((value) => vietnamDay(value) !== null, "Invalid calendar date").optional(),
   from: z.string().regex(timePattern).optional(),
