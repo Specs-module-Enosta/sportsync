@@ -6,6 +6,7 @@ import {
   playerCheckinSchema, playerSkillLevelSchema, playerSosCreateSchema, playerSportCodeSchema,
   playerTeamsQuerySchema,
 } from "../dist/modules/player/player.schema.js";
+import * as repository from "../dist/modules/player/player.repository.js";
 import * as service from "../dist/modules/player/player.service.js";
 
 const uuid = "11111111-1111-4111-8111-111111111111";
@@ -34,6 +35,81 @@ test("player schemas validate strict payloads", () => {
   }).success, false);
   assert.equal(playerTeamsQuerySchema.parse({}).scope, "all");
   assert.equal(playerTeamsQuerySchema.safeParse({ scope: "past" }).success, false);
+});
+
+test("player team details load independent database reads concurrently", async () => {
+  const roomId = "22222222-2222-4222-8222-222222222222";
+  const otherUserId = "33333333-3333-4333-8333-333333333333";
+  const now = new Date();
+  const rooms = [{
+    id: roomId,
+    hostUserId: uuid,
+    hostName: "Host",
+    status: "OPEN",
+    cutoffAt: new Date(now.getTime() + 60_000),
+    minPlayers: 2,
+    maxPlayers: 4,
+    depositAmount: 100,
+    courtPrice: 500,
+    cancelReason: null,
+    startsAt: new Date(now.getTime() - 60_000),
+    endsAt: new Date(now.getTime() + 60_000),
+    venueId: "44444444-4444-4444-8444-444444444444",
+    venueName: "Court",
+    areaName: "District",
+    city: "City",
+    courtName: "Court 1",
+    sportCode: "BADMINTON",
+    sportName: "Badminton",
+  }];
+  const results = [
+    [{ id: "participant-1", matchRoomId: roomId, userId: uuid, status: "PAID", joinedAt: now }],
+    rooms,
+    [
+      { matchRoomId: roomId, userId: uuid, status: "PAID", holdExpiresAt: null },
+      { matchRoomId: roomId, userId: otherUserId, status: "PAID", holdExpiresAt: null },
+    ],
+    [],
+    [],
+    [],
+    [],
+  ];
+  let queryCount = 0;
+  let releasePending = false;
+  const pending = [];
+  const fakeDb = {
+    select() {
+      const query = {
+        from() { return this; },
+        innerJoin() { return this; },
+        where() { return this; },
+        orderBy() { return this; },
+        then(resolve, reject) {
+          const index = queryCount++;
+          const result = results[index];
+          const response = index < 2 || releasePending
+            ? Promise.resolve(result)
+            : new Promise((resolvePending) => pending.push(() => resolvePending(result)));
+          return response.then(resolve, reject);
+        },
+      };
+      return query;
+    },
+  };
+
+  const teamsPromise = repository.listTeams(fakeDb, uuid);
+  await new Promise((resolve) => setImmediate(resolve));
+  const concurrentlyStarted = queryCount;
+  releasePending = true;
+  pending.forEach((release) => release());
+
+  const [team] = await teamsPromise;
+  assert.equal(concurrentlyStarted, 7);
+  assert.equal(team.activePlayers, 2);
+  assert.equal(team.participantStatus, "HOST");
+  assert.equal(team.needsReview, true);
+  assert.equal(team.refundTotal, 0);
+  assert.equal(team.pendingRefundCount, 0);
 });
 
 test("check-in tokens are bound to the match, expiry and secret", async () => {
