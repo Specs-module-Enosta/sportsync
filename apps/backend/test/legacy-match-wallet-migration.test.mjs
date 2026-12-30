@@ -91,3 +91,29 @@ test("reconciliation leaves an already up-to-date schema unchanged", {
     await client.end();
   }
 });
+
+test("manual match migration relaxes legacy booking reference and can be reapplied", {
+  skip: !databaseUrl && "Requires an isolated TEST_DATABASE_URL",
+}, async () => {
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("CREATE TABLE match_rooms (id uuid PRIMARY KEY, court_booking_id uuid NOT NULL)");
+    const migration = await readFile(
+      new URL("../src/db/migrations/player/0011_allow_legacy_manual_match.sql", import.meta.url),
+      "utf8",
+    );
+    await client.query(migration);
+    await client.query(migration);
+    const { rows } = await client.query(`
+      SELECT is_nullable FROM information_schema.columns WHERE table_schema = 'public'
+        AND table_name = 'match_rooms' AND column_name = 'court_booking_id'
+    `);
+    assert.equal(rows[0].is_nullable, "YES");
+    await client.query("INSERT INTO match_rooms (id) VALUES ('00000000-0000-4000-8000-000000000001')");
+  } finally {
+    await client.query("ROLLBACK");
+    await client.end();
+  }
+});
