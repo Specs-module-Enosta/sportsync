@@ -28,6 +28,19 @@ interface NavItem {
   match: (pathname: string) => boolean;
 }
 
+const MY_TEAMS_PATHS = new Set([
+  "/nguoi-choi/doi-cua-toi",
+  "/nguoi-choi/chi-tiet-doi-cua-toi",
+  "/nguoi-choi/lich-su-ghep-tran",
+  "/nguoi-choi/diem-danh-qr",
+  "/nguoi-choi/nhom-chat-doi",
+  "/nguoi-choi/quan-ly-doi",
+  "/nguoi-choi/dang-tim-nguoi-gap-sos",
+  "/nguoi-choi/trang-thai-hoan-tien",
+  "/nguoi-choi/danh-sach-cho-rut-lui",
+  "/nguoi-choi/ma-qr-diem-danh",
+]);
+
 const NAV_BY_MODE: Record<AppHeaderMode, NavItem[]> = {
   guest: [
     {
@@ -65,7 +78,6 @@ const NAV_BY_MODE: Record<AppHeaderMode, NavItem[]> = {
       match: (p) =>
         p === "/kham-pha-doi" ||
         p === "/chi-tiet-doi" ||
-        p === "/tim-nguoi-gap-sos" ||
         p === "/thanh-toan" ||
         p.startsWith("/trang-thai/kham-pha") ||
         p.startsWith("/trang-thai/thanh-toan"),
@@ -75,7 +87,7 @@ const NAV_BY_MODE: Record<AppHeaderMode, NavItem[]> = {
       label: "Đội của tôi",
       path: "/nguoi-choi/doi-cua-toi",
       match: (p) =>
-        (p.startsWith("/nguoi-choi") && !p.startsWith("/nguoi-choi/san-da-dat") && !p.startsWith("/nguoi-choi/trang-thai-dat-san")) ||
+        MY_TEAMS_PATHS.has(p) ||
         p.startsWith("/chu-keo") ||
         p.startsWith("/trang-thai/danh-gia") ||
         p.startsWith("/trang-thai/diem-danh"),
@@ -100,7 +112,6 @@ const NAV_BY_MODE: Record<AppHeaderMode, NavItem[]> = {
       path: "/ban-do-san-da-nang",
       match: (p) =>
         p === "/ban-do-san-da-nang" ||
-        p === "/chi-tiet-san" ||
         p === "/dat-san-chon-khung-gio",
     },
   ],

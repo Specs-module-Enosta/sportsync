@@ -9,6 +9,7 @@ import AdminGuard from "./pages/admin/AdminGuard";
 import CreateTeamGuard from "./pages/public/CreateTeamGuard";
 import { APP_NAME } from "./config.js";
 import { getPublicSettings, type PublicSettings } from "./lib/public-settings-api";
+import { BrandLogo } from "./ui/components/BrandLogo";
 
 function formatDateTime(value: string | null): string {
   if (!value) return "";
@@ -49,21 +50,64 @@ function MaintenanceBanner({ settings }: { settings: PublicSettings }) {
 }
 
 function SupportFooter({ settings }: { settings: PublicSettings | null }) {
-  const contacts = [settings?.supportEmail, settings?.supportPhone].filter(Boolean);
+  const phoneNumber = settings?.supportPhone?.replace(/[^\d+]/g, "");
+  const hasSupportContact = Boolean(settings?.supportEmail || phoneNumber);
   return (
-    <footer className="w-full border-t border-neutral-border bg-white px-4 py-4 text-center text-caption text-neutral-600">
-      <span>{settings?.systemName || APP_NAME}</span>
-      <nav aria-label="Thông tin pháp lý" className="mt-2 flex justify-center gap-4">
-        <Link to="/dieu-khoan-su-dung" className="underline">Điều khoản sử dụng</Link>
-        <Link to="/chinh-sach-bao-mat" className="underline">Chính sách bảo mật</Link>
-      </nav>
-      {contacts.length > 0 && <span> · Hỗ trợ: {contacts.join(" · ")}</span>}
+    <footer className="w-full border-t border-neutral-border bg-white text-body text-neutral-700">
+      <div className={`mx-auto grid w-full max-w-[1280px] gap-10 px-8 py-12 mobile:gap-8 mobile:px-4 mobile:py-9 ${
+        hasSupportContact
+          ? "md:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))]"
+          : "md:grid-cols-[minmax(0,2fr)_repeat(2,minmax(0,1fr))]"
+      }`}>
+        <div className="flex min-w-0 flex-col items-start gap-4">
+          <Link to="/" aria-label="Về trang chủ SportSync" className="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600">
+            <BrandLogo />
+          </Link>
+          <p className="max-w-xs text-body text-neutral-600">
+            Kết nối người chơi, tìm đội và tìm sân thể thao tại Đà Nẵng.
+          </p>
+        </div>
+        <nav aria-label="Khám phá" className="flex flex-col items-start gap-3">
+          <h2 className="text-body-bold font-body-bold text-neutral-900">Khám phá</h2>
+          <Link className="hover:text-brand-700 hover:underline" to="/kham-pha-doi-khach">Tìm đội</Link>
+          <Link className="hover:text-brand-700 hover:underline" to="/san-doi-tac">Tìm sân</Link>
+          <Link className="hover:text-brand-700 hover:underline" to="/ban-do-san-khach">Bản đồ sân</Link>
+          <Link className="hover:text-brand-700 hover:underline" to="/tim-nguoi-gap-sos-khach">Tìm người gấp SOS</Link>
+        </nav>
+        <nav aria-label="Thông tin pháp lý" className="flex flex-col items-start gap-3">
+          <h2 className="text-body-bold font-body-bold text-neutral-900">Thông tin</h2>
+          <Link className="hover:text-brand-700 hover:underline" to="/dieu-khoan-su-dung">Điều khoản sử dụng</Link>
+          <Link className="hover:text-brand-700 hover:underline" to="/chinh-sach-bao-mat">Chính sách bảo mật</Link>
+          {settings?.cancellationPolicy && (
+            <a className="hover:text-brand-700 hover:underline" href="#chinh-sach-huy">Hủy và hoàn tiền</a>
+          )}
+        </nav>
+        {hasSupportContact && (
+          <div className="flex min-w-0 flex-col items-start gap-3">
+            <h2 className="text-body-bold font-body-bold text-neutral-900">Hỗ trợ</h2>
+            {settings?.supportEmail && (
+              <a className="break-all hover:text-brand-700 hover:underline" href={`mailto:${settings.supportEmail}`}>{settings.supportEmail}</a>
+            )}
+            {settings?.supportPhone && phoneNumber && (
+              <a className="hover:text-brand-700 hover:underline" href={`tel:${phoneNumber}`}>{settings.supportPhone}</a>
+            )}
+          </div>
+        )}
+      </div>
       {settings?.cancellationPolicy && (
-        <details className="mx-auto mt-2 max-w-3xl text-left">
-          <summary className="cursor-pointer text-center font-semibold text-neutral-700">Chính sách hủy &amp; hoàn tiền</summary>
-          <p className="mt-2 whitespace-pre-line text-neutral-700">{settings.cancellationPolicy}</p>
-        </details>
+        <div id="chinh-sach-huy" className="mx-auto w-full max-w-[1280px] px-8 pb-8 mobile:px-4">
+          <details className="rounded-xl border border-neutral-border bg-neutral-50 p-4">
+            <summary className="cursor-pointer font-semibold text-neutral-900">Chính sách hủy và hoàn tiền</summary>
+            <p className="mt-3 whitespace-pre-line text-caption text-neutral-700">{settings.cancellationPolicy}</p>
+          </details>
+        </div>
       )}
+      <div className="border-t border-neutral-border">
+        <div className="mx-auto flex w-full max-w-[1280px] flex-wrap items-center justify-between gap-2 px-8 py-5 text-caption text-neutral-600 mobile:px-4">
+          <span>© {new Date().getFullYear()} {settings?.systemName || APP_NAME}. Bảo lưu mọi quyền.</span>
+          <span>Kết nối thể thao tại Đà Nẵng</span>
+        </div>
+      </div>
     </footer>
   );
 }
@@ -86,27 +130,29 @@ export default function App() {
   const systemName = settings?.systemName || APP_NAME;
 
   return (
-    <>
+    <div className="flex min-h-screen flex-col">
       <TitleSync systemName={systemName} />
       {loaded && settings && <MaintenanceBanner settings={settings} />}
-      <Suspense fallback={<PageFallback />}>
-        <Routes>
-          {allRoutes.map(({ path, Component }) => (
-            <Route key={path} path={path} element={
-              path.startsWith("/doi-tac/") ? <OwnerGuard>{
-                ["/doi-tac/san-bang-gia", "/doi-tac/lich-trong-bao-tri", "/doi-tac/them-san"].includes(path)
-                  ? <VenueSetupGuard><Component /></VenueSetupGuard> : <Component />
-              }</OwnerGuard>
-                : path.startsWith("/quan-tri/") ? <AdminGuard><Component /></AdminGuard>
-                  : path.startsWith("/tao-doi-") ? <CreateTeamGuard><Component /></CreateTeamGuard>
-                    : <Component />
-            } />
-          ))}
-          <Route path="/screens" element={<ScreenIndex />} />
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-      </Suspense>
+      <div className="flex w-full flex-1 flex-col">
+        <Suspense fallback={<PageFallback />}>
+          <Routes>
+            {allRoutes.map(({ path, Component }) => (
+              <Route key={path} path={path} element={
+                path.startsWith("/doi-tac/") ? <OwnerGuard>{
+                  ["/doi-tac/san-bang-gia", "/doi-tac/lich-trong-bao-tri", "/doi-tac/them-san"].includes(path)
+                    ? <VenueSetupGuard><Component /></VenueSetupGuard> : <Component />
+                }</OwnerGuard>
+                  : path.startsWith("/quan-tri/") ? <AdminGuard><Component /></AdminGuard>
+                    : path.startsWith("/tao-doi-") ? <CreateTeamGuard><Component /></CreateTeamGuard>
+                      : <Component />
+              } />
+            ))}
+            <Route path="/screens" element={<ScreenIndex />} />
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </Suspense>
+      </div>
       {!isAdminRoute && <SupportFooter settings={settings} />}
-    </>
+    </div>
   );
 }

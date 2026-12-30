@@ -915,9 +915,10 @@ function serializeSettings(row: typeof platformSettings.$inferSelect) {
       paymentTimeoutMinutes: row.paymentTimeoutMinutes,
       withdrawalCutoffHours: row.withdrawalCutoffHours,
       bookingCancelCutoffHours: row.bookingCancelCutoffHours,
+      sosPostingFee: row.sosPostingFee,
       cancellationPolicy: row.cancellationPolicy,
     } satisfies PlatformSettingsValues,
-    draft: row.draft,
+    draft: row.draft ? { ...row.draft, sosPostingFee: row.draft.sosPostingFee ?? row.sosPostingFee } : null,
     maintenanceActive: row.maintenanceActive,
     lastApplyNote: row.lastApplyNote,
     lastAppliedAt: row.lastAppliedAt,
@@ -943,6 +944,7 @@ function valuesToColumns(values: PlatformSettingsValues) {
     paymentTimeoutMinutes: values.paymentTimeoutMinutes,
     withdrawalCutoffHours: values.withdrawalCutoffHours,
     bookingCancelCutoffHours: values.bookingCancelCutoffHours,
+    sosPostingFee: values.sosPostingFee,
     cancellationPolicy: values.cancellationPolicy.trim(),
   };
 }

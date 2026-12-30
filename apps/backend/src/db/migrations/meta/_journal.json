@@ -85,6 +85,13 @@
       "when": 1798609700000,
       "tag": "player/0011_allow_legacy_manual_match",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798610000000,
+      "tag": "system/0012_sos_posting_fee",
+      "breakpoints": true
     }
   ]
 }

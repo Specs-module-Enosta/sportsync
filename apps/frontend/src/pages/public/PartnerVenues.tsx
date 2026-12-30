@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { AppHeader } from "@/ui/components/AppHeader";
 import { Badge } from "@/ui/components/Badge";
 import { VenueCard } from "@/ui/components/VenueCard";
+import { cachedUserRole, currentUser } from "@/lib/auth-api";
 import { formatVnd } from "@/lib/courts-api";
 import {
   getPublicVenues,
@@ -25,6 +26,8 @@ function sportBadge(code: string, name: string) {
 }
 
 export default function PartnerVenues() {
+  const [headerMode, setHeaderMode] = useState<"guest" | "player">(() =>
+    cachedUserRole() === "PLAYER" ? "player" : "guest");
   const [search, setSearch] = useState("");
   const [area, setArea] = useState("");
   const [date, setDate] = useState(todayVietnamVenueDate);
@@ -40,6 +43,18 @@ export default function PartnerVenues() {
 
   const requestKey = `${filters.date}|${filters.sport ?? ""}|${filters.search ?? ""}|${filters.area ?? ""}|${filters.from ?? ""}|${filters.to ?? ""}|${reload}`;
   const loading = loadedKey !== requestKey;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    currentUser(controller.signal)
+      .then((user) => {
+        if (!controller.signal.aborted) setHeaderMode(user.role === "PLAYER" ? "player" : "guest");
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setHeaderMode("guest");
+      });
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -79,7 +94,7 @@ export default function PartnerVenues() {
 
   return (
     <div className="flex min-h-full w-full flex-col items-start bg-page-background">
-      <AppHeader mode="guest" />
+      <AppHeader mode={headerMode} />
       <section className="flex w-full flex-col items-start gap-5 border-b border-solid border-neutral-border bg-default-background px-12 pt-10 pb-6 mobile:px-4 mobile:pt-6">
         <div className="flex w-full flex-col gap-1">
           <h1 className="text-heading-1 font-heading-1 text-default-font mobile:text-heading-2 mobile:font-heading-2">Sân đối tác</h1>
@@ -149,21 +164,21 @@ export default function PartnerVenues() {
           <ul className="grid w-full grid-cols-3 gap-6 mobile:grid-cols-1 mobile:gap-4">
             {venues.map((venue) => (
               <li key={venue.id}>
-                <VenueCard
-                  className="h-full cursor-default hover:shadow-sm [&>div:first-child]:bg-neutral-100"
-                  image={venue.imageUrl ?? undefined}
-                  name={venue.name}
-                  location={`${venue.address}, ${venue.areaName}, ${venue.city}`}
-                  reviews={`${venue.courtCount} sân`}
-                  price={formatVnd(venue.minPrice)}
-                  priceUnit="/ khung giờ"
-                  availability={`${venue.availableSlotCount} khung giờ trống`}
-                  status={venue.availableSlotCount <= 2 ? "limited" : "open"}
-                  sports={venue.sports.map((item) => sportBadge(item.code, item.name))}
-                />
                 <Link to={`/chi-tiet-san?id=${encodeURIComponent(venue.id)}&date=${filters.date}`}
-                  className="mt-2 inline-block rounded-md px-2 py-1 text-body-bold font-body-bold text-brand-700 underline focus-visible:outline-2 focus-visible:outline-brand-600">
-                  Xem lịch trống và chi tiết sân
+                  aria-label={`Xem chi tiết sân ${venue.name}`}
+                  className="block h-full rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600">
+                  <VenueCard
+                    className="h-full [&>div:first-child]:bg-neutral-100"
+                    image={venue.imageUrl ?? undefined}
+                    name={venue.name}
+                    location={`${venue.address}, ${venue.areaName}, ${venue.city}`}
+                    reviews={`${venue.courtCount} sân`}
+                    price={formatVnd(venue.minPrice)}
+                    priceUnit="/ khung giờ"
+                    availability={`${venue.availableSlotCount} khung giờ trống`}
+                    status={venue.availableSlotCount <= 2 ? "limited" : "open"}
+                    sports={venue.sports.map((item) => sportBadge(item.code, item.name))}
+                  />
                 </Link>
               </li>
             ))}

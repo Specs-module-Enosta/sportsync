@@ -59,6 +59,7 @@ export type PublicSos = {
   matchRoomId: string;
   neededPlayers: number;
   radiusKm: number;
+  distanceKm: number | null;
   createdAt: string;
   sportCode: string;
   sportName: string;
@@ -109,6 +110,7 @@ type RawSosRow = {
   matchRoomId: string;
   neededPlayers: number | string;
   radiusKm: number | string;
+  distanceKm: number | string | null;
   createdAt: Date | string;
   sportCode: string;
   sportName: string;
@@ -324,12 +326,14 @@ export async function findPublicTeam(db: Db, id: string, now: Date): Promise<Pub
 }
 
 export function publicSosStatement(input: PublicSosQuery, now: Date) {
+  const located = input.lat !== undefined && input.lng !== undefined;
   return sql`
     WITH ${activePlayersCte(now)}
     SELECT ${urgentPlayerRequests.id} AS id,
       ${urgentPlayerRequests.matchRoomId} AS "matchRoomId",
       ${urgentPlayerRequests.neededPlayers} AS "neededPlayers",
       ${urgentPlayerRequests.radiusKm} AS "radiusKm",
+      ${located ? sql`round(distance.distance_km::numeric, 1)` : sql`NULL::numeric`} AS "distanceKm",
       ${urgentPlayerRequests.createdAt} AS "createdAt",
       ${sports.code} AS "sportCode",
       ${sports.name} AS "sportName",
@@ -357,11 +361,21 @@ export function publicSosStatement(input: PublicSosQuery, now: Date) {
     JOIN ${sports} ON ${sports.id} = ${courts.sportId}
     JOIN ${users} ON ${users.id} = ${matchRooms.hostUserId}
     LEFT JOIN active ON active.match_room_id = ${matchRooms.id}
+    ${located ? sql`CROSS JOIN LATERAL (
+      SELECT 6371 * 2 * asin(sqrt(least(1, greatest(0,
+        power(sin(radians(${venues.latitude} - ${input.lat}) / 2), 2)
+        + cos(radians(${input.lat})) * cos(radians(${venues.latitude}))
+        * power(sin(radians(${venues.longitude} - ${input.lng}) / 2), 2)
+      )))) AS distance_km
+    ) distance` : sql``}
     WHERE ${urgentPlayerRequests.status} = 'OPEN'
       AND ${teamPublicConditions(now)}
       AND coalesce(active.active_players, 0) < ${matchRooms.maxPlayers}
       ${input.sport ? sql`AND ${sports.code} = ${input.sport}` : sql``}
-      ${input.radius ? sql`AND ${urgentPlayerRequests.radiusKm} <= ${input.radius}` : sql``}
+      ${located ? sql`AND ${venues.latitude} IS NOT NULL AND ${venues.longitude} IS NOT NULL
+        AND distance.distance_km <= ${urgentPlayerRequests.radiusKm}
+        ${input.radius ? sql`AND distance.distance_km <= ${input.radius}` : sql``}`
+        : input.radius ? sql`AND ${urgentPlayerRequests.radiusKm} <= ${input.radius}` : sql``}
     ORDER BY ${courtSlots.startsAt}, ${urgentPlayerRequests.createdAt}, ${urgentPlayerRequests.id}
     LIMIT 100
   `;
@@ -374,6 +388,7 @@ export async function findPublicSos(db: Db, input: PublicSosQuery, now: Date): P
     matchRoomId: row.matchRoomId,
     neededPlayers: Number(row.neededPlayers),
     radiusKm: Number(row.radiusKm),
+    distanceKm: row.distanceKm === null ? null : Number(row.distanceKm),
     createdAt: iso(row.createdAt),
     sportCode: row.sportCode,
     sportName: row.sportName,
