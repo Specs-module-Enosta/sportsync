@@ -36,22 +36,11 @@ function PartnerOverview() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const prepare = ensuredRef.current
-      ? Promise.resolve()
-      : ensureOwnerWeekSlots(controller.signal)
-          .then(() => {
-            ensuredRef.current = true;
-          })
-          .catch(() => undefined);
-
-    prepare
-      .then(() =>
-        Promise.all([
-          getOwnerVenues(controller.signal),
-          getOwnerCourts(controller.signal),
-          getBookings(controller.signal),
-        ]),
-      )
+    Promise.all([
+      getOwnerVenues(controller.signal),
+      getOwnerCourts(controller.signal, { from: date, to: date }),
+      getBookings(controller.signal, date),
+    ])
       .then(([venueList, courtList, bookingList]) => {
         setVenues(venueList);
         setCourts(courtList);
@@ -68,9 +57,20 @@ function PartnerOverview() {
       .finally(() => {
         if (!controller.signal.aborted) setLoadedKey(reloadKey);
       });
+    if (!ensuredRef.current) {
+      void ensureOwnerWeekSlots(controller.signal)
+        .then(() => {
+          ensuredRef.current = true;
+          return getOwnerCourts(controller.signal, { from: date, to: date });
+        })
+        .then((courtList) => {
+          if (!controller.signal.aborted) setCourts(courtList);
+        })
+        .catch(() => undefined);
+    }
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reloadKey]);
+  }, [reloadKey, date]);
 
   const selectedVenue = venues.find((v) => v.id === selectedVenueId) ?? venues[0] ?? null;
 
@@ -124,7 +124,7 @@ function PartnerOverview() {
 
   return (
     <div className="flex h-full min-h-screen w-full flex-col items-start bg-[#f2f7fd]">
-      <AppHeader mode="partner" />
+      <AppHeader mode="partner" hasVenues={venues.length > 0} />
       <div className="flex w-full items-center justify-end gap-3 bg-white px-8 py-3 mobile:flex-wrap mobile:justify-start mobile:px-4">
         <select
           aria-label="Chọn cụm sân"
@@ -181,9 +181,6 @@ function PartnerOverview() {
             Sân &amp; bảng giá
           </Button>
         )}
-        <Button onClick={() => navigate("/doi-tac/thong-tin-cum-san?create=1")}>
-          + Tạo cụm sân
-        </Button>
       </div>
 
       <main className="mx-auto flex w-full max-w-[1280px] flex-col items-start gap-5 px-8 py-7 mobile:px-4 mobile:py-5">
@@ -218,8 +215,8 @@ function PartnerOverview() {
               {selectedVenue ? ` · ${selectedVenue.address}` : ""}
             </p>
           </div>
-          <Button variant="secondary" onClick={() => setReloadKey((k) => k + 1)}>
-            Làm mới
+          <Button onClick={() => navigate("/doi-tac/thong-tin-cum-san?create=1")}>
+            + Thêm cụm sân
           </Button>
         </div>
 
@@ -331,7 +328,7 @@ function PartnerOverview() {
           <div className="w-full rounded-2xl border border-[#dce6f2] bg-white p-6 text-body text-[#5b6b82]">
             Đang tải dữ liệu tổng quan từ cơ sở dữ liệu...
           </div>
-        ) : (
+        ) : venues.length > 0 ? (
           <>
             <section className="grid w-full grid-cols-4 items-stretch gap-4 mobile:grid-cols-2">
               <button type="button"
@@ -459,7 +456,7 @@ function PartnerOverview() {
               </div>
             </section>
           </>
-        )}
+        ) : null}
       </main>
     </div>
   );

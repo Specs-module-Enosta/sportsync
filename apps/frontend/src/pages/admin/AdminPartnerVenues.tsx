@@ -116,7 +116,7 @@ export default function AdminPartnerVenues() {
                   <div className="flex flex-col gap-1">
                     <h2 className="text-heading-3 font-heading-3 text-default-font">{venue.name}</h2>
                     <p className="text-body text-neutral-700">{venue.address} · {venue.areaName}, {venue.city}</p>
-                    <p className="text-caption text-neutral-600">Chủ sân: {venue.ownerEmail} · Tạo {formatVietnamDateTime(venue.createdAt)} · Mã: {venue.id}</p>
+                    <p className="text-caption text-neutral-600">Chủ sân: {venue.ownerEmail || "Không cung cấp email"} · Tạo {formatVietnamDateTime(venue.createdAt)} · Mã: {venue.id}</p>
                   </div>
                   <span className={`rounded-md px-2 py-1 text-caption-bold ${venue.status === "ACTIVE" ? "bg-success-50 text-success-800" : venue.status === "PENDING_REVIEW" ? "bg-warning-50 text-warning-800" : "bg-error-50 text-error-700"}`}>
                     {adminStatusLabel(venue.status)}

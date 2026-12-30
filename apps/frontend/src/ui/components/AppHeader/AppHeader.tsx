@@ -11,11 +11,13 @@ import { NotificationMenu } from "../NotificationMenu";
 import { WalletMenu } from "../WalletMenu";
 import { signOut } from "@/lib/auth-api";
 import { removeBrowserPushToken } from "@/lib/firebase";
+import { getOwnerVenues } from "@/lib/courts-api";
 
 export type AppHeaderMode = "guest" | "player" | "partner";
 
 export interface AppHeaderProps {
   mode: AppHeaderMode;
+  hasVenues?: boolean;
 }
 
 interface NavItem {
@@ -130,12 +132,6 @@ const NAV_BY_MODE: Record<AppHeaderMode, NavItem[]> = {
       match: (p) => p === "/doi-tac/doanh-thu-doi-soat",
     },
     {
-      key: "walkin",
-      label: "Đặt hộ khách",
-      path: "/doi-tac/dat-san-ho-khach",
-      match: (p) => p === "/doi-tac/dat-san-ho-khach",
-    },
-    {
       key: "owner-profile",
       label: "Chủ sân",
       path: "/doi-tac/thong-tin-chu-san",
@@ -144,13 +140,24 @@ const NAV_BY_MODE: Record<AppHeaderMode, NavItem[]> = {
   ],
 };
 
-export function AppHeader({ mode }: AppHeaderProps) {
+export function AppHeader({ mode, hasVenues }: AppHeaderProps) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const [partnerLogoutError, setPartnerLogoutError] = React.useState("");
+  const [venueAccess, setVenueAccess] = React.useState<{ pathname: string; hasVenues: boolean } | null>(null);
+  React.useEffect(() => {
+    if (mode !== "partner" || hasVenues !== undefined) return;
+    const controller = new AbortController();
+    getOwnerVenues(controller.signal).then((venues) => {
+      if (!controller.signal.aborted) setVenueAccess({ pathname, hasVenues: venues.length > 0 });
+    }).catch(() => { /* Hide venue tools until availability can be confirmed. */ });
+    return () => controller.abort();
+  }, [mode, pathname, hasVenues]);
 
-  const navItems = NAV_BY_MODE[mode];
+  const navItems = NAV_BY_MODE[mode].filter((item) =>
+    mode !== "partner" || !["courts", "schedule"].includes(item.key) ||
+    (hasVenues ?? (venueAccess?.pathname === pathname && venueAccess.hasVenues)));
   const logoTarget = mode === "partner" ? "/doi-tac/tong-quan" : "/";
 
   const go = (path: string) => {

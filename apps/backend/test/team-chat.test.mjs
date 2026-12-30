@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import worker from "../dist/worker.js";
-import { isActiveChatMember, isChatReadOnly } from "../dist/modules/chat/chat.policy.js";
-import { chatMessagesQuerySchema, chatSendMessageSchema } from "../dist/modules/chat/chat.schema.js";
-import * as service from "../dist/modules/chat/chat.service.js";
+import { isActiveChatMember, isChatReadOnly } from "../dist/modules/player/chat/chat.policy.js";
+import { chatMessagesQuerySchema, chatSendMessageSchema } from "../dist/modules/player/chat/chat.schema.js";
+import * as service from "../dist/modules/player/chat/chat.service.js";
 
 const uuid = "11111111-1111-4111-8111-111111111111";
 const messageId = "22222222-2222-4222-8222-222222222222";
@@ -83,7 +83,7 @@ test("chat routes require authentication on the real shared app", async () => {
 });
 
 test("team chat migration is additive and creates only chat tables", async () => {
-  const sql = await readFile(new URL("../src/db/migrations/0003_brief_fat_cobra.sql", import.meta.url), "utf8");
+  const sql = await readFile(new URL("../src/db/migrations/player/0008_team_chat.sql", import.meta.url), "utf8");
   assert.match(sql, /CREATE TABLE "team_messages"/);
   assert.match(sql, /CREATE TABLE "team_chat_reads"/);
   assert.match(sql, /CREATE UNIQUE INDEX "team_chat_reads_room_user_unique"/);

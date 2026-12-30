@@ -19,6 +19,9 @@ apps/*/.env.*
 apps/*/.dev.vars
 apps/*/.dev.vars.*
 
+# Firebase service account credentials
+*firebase-adminsdk*.json
+
 # Logs & OS artifacts
 *.log
 npm-debug.log*

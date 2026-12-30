@@ -3,22 +3,22 @@ import { after, before, test } from "node:test";
 import { createAdaptorServer } from "@hono/node-server";
 import { app } from "../dist/app.js";
 import worker from "../dist/worker.js";
-import { createPaymentLink, getPaymentRequest, verifyWebhook } from "../dist/modules/matches/payos.js";
-import { cutoffDecision } from "../dist/modules/matches/matches.policy.js";
+import { createPaymentLink, getPaymentRequest, verifyWebhook } from "../dist/modules/player/matches/payos.js";
+import { cutoffDecision } from "../dist/modules/player/matches/matches.policy.js";
 import { PgDialect } from "drizzle-orm/pg-core";
-import { createMatchSchema, openMatchesQuerySchema } from "../dist/modules/matches/matches.schema.js";
-import { listMatches } from "../dist/modules/matches/matches.controller.js";
-import { openRooms, payWithWallet } from "../dist/modules/matches/matches.repository.js";
-import { verifyPassword } from "../dist/modules/auth/auth.password.js";
-import { createTopupSchema } from "../dist/modules/wallets/wallets.schema.js";
-import { walletPaymentSchema } from "../dist/modules/matches/matches.schema.js";
+import { createMatchSchema, openMatchesQuerySchema } from "../dist/modules/player/matches/matches.schema.js";
+import { listMatches } from "../dist/modules/player/matches/matches.controller.js";
+import { openRooms, payWithWallet } from "../dist/modules/player/matches/matches.repository.js";
+import { verifyPassword } from "../dist/modules/system/auth/auth.password.js";
+import { createTopupSchema } from "../dist/modules/player/wallets/wallets.schema.js";
+import { walletPaymentSchema } from "../dist/modules/player/matches/matches.schema.js";
 import { HTTPException } from "hono/http-exception";
 import {
   matchParticipants, matchPayments, matchRefunds, matchRooms, walletTransactions, wallets,
 } from "../dist/db/schema/index.js";
 import {
   evaluateTopupPayment, TOPUP_LINK_TTL_MS, TOPUP_MAX_AMOUNT, TOPUP_MIN_AMOUNT, topupDescription,
-} from "../dist/modules/wallets/wallets.policy.js";
+} from "../dist/modules/player/wallets/wallets.policy.js";
 
 let server;
 let baseUrl;

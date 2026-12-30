@@ -5,13 +5,14 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
 import { app } from "../dist/app.js";
 import worker from "../dist/worker.js";
-import { createDirectBookingSchema } from "../dist/modules/direct-bookings/direct-bookings.schema.js";
-import { createDirectBooking } from "../dist/modules/direct-bookings/direct-bookings.service.js";
-import { insertDirectBooking } from "../dist/modules/direct-bookings/direct-bookings.repository.js";
-import { ownerBookings } from "../dist/modules/matches/matches.repository.js";
-import { publicVenueDetailQuerySchema } from "../dist/modules/public-venues/public-venues.schema.js";
-import { getPublicVenue } from "../dist/modules/public-venues/public-venues.service.js";
-import { publicVenueSlotsStatement } from "../dist/modules/public-venues/public-venues.repository.js";
+import { createDirectBookingSchema } from "../dist/modules/venue/direct-bookings/direct-bookings.schema.js";
+import { createDirectBooking } from "../dist/modules/venue/direct-bookings/direct-bookings.service.js";
+import { insertDirectBooking } from "../dist/modules/venue/direct-bookings/direct-bookings.repository.js";
+import { ownerBookings } from "../dist/modules/player/matches/matches.repository.js";
+import { publicVenueDetailQuerySchema } from "../dist/modules/public/public-venues/public-venues.schema.js";
+import { getPublicVenue } from "../dist/modules/public/public-venues/public-venues.service.js";
+import { publicVenueSlotsStatement } from "../dist/modules/public/public-venues/public-venues.repository.js";
+import { courtBookings } from "../dist/db/schema/venue/bookings.js";
 
 const slotId = "33333333-3333-4333-8333-333333333333";
 const actorId = "11111111-1111-4111-8111-111111111111";
@@ -32,8 +33,9 @@ test("direct booking accepts only a UUID and role PLAYER before DB access", asyn
 
 function slot(overrides = {}) {
   return {
-    id: slotId, startsAt: new Date(Date.now() + 3600_000),
-    endsAt: new Date(Date.now() + 7200_000), price: "120000.00",
+    id: slotId, startsAt: new Date("2099-01-01T10:00:00+07:00"),
+    endsAt: new Date("2099-01-01T11:00:00+07:00"), price: "120000.00",
+    openTime: "00:00", closeTime: "24:00",
     courtId: "44444444-4444-4444-8444-444444444444", courtName: "Court A",
     courtStatus: "ACTIVE", venueId, venueName: "Venue A", venueStatus: "ACTIVE",
     sportActive: true, sportCode: "BADMINTON", ...overrides,
@@ -45,8 +47,8 @@ function bookingDb(found, conflict = false) {
   const tx = {
     execute: async (query) => { state.locks.push(new PgDialect().sqlToQuery(query)); },
     select: () => ({ from: () => chain }),
-    insert: () => ({ values: (value) => {
-      state.inserted = value;
+    insert: (table) => ({ values: (value) => {
+      if (table === courtBookings) state.inserted = value;
       return { onConflictDoNothing: () => ({ returning: async () =>
         conflict ? [] : [{ id: "55555555-5555-4555-8555-555555555555", ...value }] }) };
     } }),

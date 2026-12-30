@@ -3,8 +3,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { getTableColumns } from "drizzle-orm";
-import { matchRooms } from "../dist/db/schema/matches.js";
-import { users } from "../dist/db/schema/users.js";
+import { matchRooms } from "../dist/db/schema/player/matches.js";
+import { users } from "../dist/db/schema/system/users.js";
 
 const migrations = fileURLToPath(new URL("../src/db/migrations/", import.meta.url));
 const metadata = fileURLToPath(new URL("../src/db/migrations/meta/", import.meta.url));
@@ -12,7 +12,9 @@ const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 
 test("baseline migration creates the full schema including profile and match location columns", () => {
   const journal = readJson(`${metadata}_journal.json`);
-  const files = readdirSync(migrations).filter((name) => name.endsWith(".sql")).sort();
+  const files = readdirSync(migrations, { recursive: true })
+    .map((name) => String(name).replace(/\\/g, "/"))
+    .filter((name) => name.endsWith(".sql")).sort();
   assert.deepEqual(files, journal.entries.map((entry) => `${entry.tag}.sql`).sort());
   for (const file of files) {
     assert.doesNotMatch(readFileSync(`${migrations}${file}`, "utf8"),
@@ -21,7 +23,7 @@ test("baseline migration creates the full schema including profile and match loc
   const sql = readFileSync(`${migrations}0000_baseline.sql`, "utf8");
   assert.doesNotMatch(sql,
     /DROP\s+(TABLE|SCHEMA|COLUMN)|TRUNCATE|DELETE\s+FROM/i);
-  const walletSql = readFileSync(`${migrations}0001_wallet_payment.sql`, "utf8");
+  const walletSql = readFileSync(`${migrations}player/0001_wallet_payment.sql`, "utf8");
   assert.doesNotMatch(walletSql,
     /DROP\s+(TABLE|SCHEMA|COLUMN)|TRUNCATE|DELETE\s+FROM/i);
   assert.match(walletSql, /ALTER TABLE "wallet_transactions" ALTER COLUMN "to_wallet_id" DROP NOT NULL/);
@@ -38,29 +40,58 @@ test("baseline migration creates the full schema including profile and match loc
   }
   assert.match(sql, /"court_booking_id" uuid,\r?\n/);
 
-  const formatSql = readFileSync(`${migrations}0002_venue_coordinates_and_match_formats.sql`, "utf8");
+  const formatSql = readFileSync(`${migrations}venue/0002_venue_coordinates_and_match_formats.sql`, "utf8");
   assert.match(formatSql, /ALTER TABLE "courts" ADD COLUMN "match_formats"/);
   assert.match(formatSql, /ALTER TABLE "venues" ADD COLUMN "latitude" double precision/);
   assert.match(formatSql, /ALTER TABLE "venues" ADD COLUMN "longitude" double precision/);
-  const chatSql = readFileSync(`${migrations}0003_brief_fat_cobra.sql`, "utf8");
+  const completionSql = readFileSync(`${migrations}system/0004_account_venue_completion.sql`, "utf8");
+  assert.match(completionSql, /ALTER COLUMN "email" DROP NOT NULL/);
+  assert.match(completionSql, /ADD COLUMN IF NOT EXISTS "username"/);
+  assert.match(completionSql, /ADD COLUMN IF NOT EXISTS "auth_version" integer DEFAULT 0 NOT NULL/);
+  assert.match(completionSql, /ADD COLUMN IF NOT EXISTS "open_time" varchar\(5\) DEFAULT '00:00' NOT NULL/);
+  assert.match(completionSql, /ADD COLUMN IF NOT EXISTS "close_time" varchar\(5\) DEFAULT '24:00' NOT NULL/);
+  assert.match(completionSql, /IF NOT EXISTS \([\s\S]*users_username_unique/);
+  assert.equal(journal.entries.length, 10);
+  assert.deepEqual(journal.entries.map((entry) => entry.idx), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.equal(journal.entries[0].tag, "0000_baseline");
+  assert.equal(journal.entries[1].tag, "player/0001_wallet_payment");
+  assert.equal(journal.entries[2].tag, "venue/0002_venue_coordinates_and_match_formats");
+  assert.equal(journal.entries[3].tag, "system/0003_notification_center");
+  assert.equal(journal.entries[4].tag, "system/0004_account_venue_completion");
+  assert.equal(journal.entries[5].tag, "venue/0005_venue_images_and_match_room");
+  assert.equal(journal.entries[6].tag, "venue/0006_restore_match_room_team_columns");
+  assert.equal(journal.entries[7].tag, "player/0007_restore_match_room_columns");
+  assert.equal(journal.entries[8].tag, "player/0008_team_chat");
+  assert.equal(journal.entries[9].tag, "player/0009_backfill_user_wallets");
+  const chatSql = readFileSync(`${migrations}player/0008_team_chat.sql`, "utf8");
   assert.match(chatSql, /CREATE TABLE "team_messages"/);
   assert.match(chatSql, /CREATE TABLE "team_chat_reads"/);
-  assert.equal(journal.entries.length, 5);
-  assert.deepEqual(journal.entries.map((entry) => entry.idx), [0, 1, 2, 3, 4]);
-  assert.equal(journal.entries[0].tag, "0000_baseline");
-  assert.equal(journal.entries[1].tag, "0001_wallet_payment");
-  assert.equal(journal.entries[2].tag, "0002_venue_coordinates_and_match_formats");
-  assert.equal(journal.entries[3].tag, "0003_brief_fat_cobra");
-  assert.equal(journal.entries[4].tag, "0004_backfill_user_wallets");
+  const teamColumnsSql = readFileSync(`${migrations}venue/0006_restore_match_room_team_columns.sql`, "utf8");
+  for (const column of ["team_name", "description", "play_type", "level"]) {
+    assert.match(teamColumnsSql, new RegExp(`ADD COLUMN IF NOT EXISTS "${column}"`));
+  }
+  const roomColumnsSql = readFileSync(`${migrations}player/0007_restore_match_room_columns.sql`, "utf8");
+  for (const column of [
+    "host_user_id", "court_booking_id", "location_type", "sport_id", "location_name", "location_address",
+    "starts_at", "ends_at", "min_players", "max_players", "min_level", "max_level", "cutoff_at",
+    "deposit_amount", "court_price", "status",
+  ]) {
+    assert.match(roomColumnsSql, new RegExp(`ADD COLUMN IF NOT EXISTS "${column}"`));
+  }
+  for (const column of ["match_room_id", "user_id", "status", "hold_expires_at"]) {
+    assert.match(roomColumnsSql, new RegExp(`ADD COLUMN IF NOT EXISTS "${column}"`));
+  }
   const snapshots = readdirSync(metadata).filter((name) => name.endsWith("_snapshot.json")).sort();
-  assert.deepEqual(snapshots, [
-    "0000_snapshot.json", "0001_snapshot.json", "0002_snapshot.json",
-    "0003_snapshot.json", "0004_snapshot.json",
-  ]);
-  const backfillSnapshot = readJson(`${metadata}0004_snapshot.json`);
-  assert.equal(backfillSnapshot.prevId, readJson(`${metadata}0003_snapshot.json`).id);
+  assert.deepEqual(snapshots, ["0000_snapshot.json", "0001_snapshot.json", "0002_snapshot.json", "0003_snapshot.json", "0004_snapshot.json", "0005_snapshot.json", "0006_snapshot.json"]);
+  const mergedSql = readFileSync(`${migrations}venue/0005_venue_images_and_match_room.sql`, "utf8");
+  assert.match(mergedSql, /ADD COLUMN IF NOT EXISTS "image_url" text/);
+  assert.match(mergedSql, /ADD COLUMN IF NOT EXISTS "image_public_id" text/);
+  assert.match(mergedSql, /ADD COLUMN IF NOT EXISTS "match_room_id" uuid/);
+  assert.match(mergedSql, /CREATE INDEX IF NOT EXISTS "court_bookings_match_room_idx"/);
 
   const userColumns = getTableColumns(users);
+  assert.equal(userColumns.email.notNull, false);
+  assert.equal(userColumns.username.isUnique, true);
   for (const [property, name, type, defaultValue] of [
     ["displayName", "display_name", "string", ""],
     ["bio", "bio", "string", ""],
@@ -93,7 +124,7 @@ test("baseline migration creates the full schema including profile and match loc
 });
 
 test("backfill migration gives existing non-admin users their personal wallet", () => {
-  const sql = readFileSync(`${migrations}0004_backfill_user_wallets.sql`, "utf8");
+  const sql = readFileSync(`${migrations}player/0009_backfill_user_wallets.sql`, "utf8");
   assert.match(sql, /INSERT INTO "wallets" \("user_id", "wallet_type"\)/);
   assert.match(sql, /SELECT "id", 'PERSONAL' FROM "users"/);
   assert.match(sql, /WHERE "role" <> 'ADMIN'/);

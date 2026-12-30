@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AppHeader } from "@/ui/components/AppHeader";
+import { Badge } from "@/ui/components/Badge";
+import { Button } from "@/ui/components/Button";
 import { PaymentQr } from "@/ui/components/PaymentQr/PaymentQr";
 import {
-  cancelMatch, formatVietnamDateTime, getMatch, getMatchRefunds, issuePaymentLink, issueSettlement,
-  joinMatch, matchIdFromSearch, payWithWallet, trustedHttpsUrl, withdrawMatch,
+  cancelMatch, formatVietnamDateTime, formatVietnamTime, getMatch, getMatchRefunds, issuePaymentLink,
+  issueSettlement, joinMatch, matchIdFromSearch, payWithWallet, trustedHttpsUrl, withdrawMatch,
   type MatchDetails, type Payment, type Refund,
 } from "@/lib/matches-api";
 import { formatVnd, getWallet } from "@/lib/wallet-api";
@@ -12,7 +14,148 @@ import { hasRenderableQr } from "@/lib/qr-payload";
 
 const money = (amount: number) => new Intl.NumberFormat("vi-VN").format(amount) + "đ";
 
+const PAYMENT_STATUS_LABEL: Record<string, string> = {
+  PENDING: "Chờ thanh toán",
+  PAID: "Đã thanh toán",
+  FAILED: "Thanh toán thất bại",
+  CANCELLED: "Đã hủy",
+  EXPIRED: "Hết hạn",
+  REFUNDED: "Đã hoàn tiền",
+  NEEDS_RECONCILIATION: "Chờ đối soát",
+};
+
+const PARTICIPANT_STATUS_LABEL: Record<string, string> = {
+  HOLD: "Đang giữ chỗ",
+  PAID: "Đã thanh toán",
+  WAITLISTED: "Danh sách chờ",
+  WITHDRAWN: "Đã rút lui",
+  CANCELLED: "Đã hủy",
+  EXPIRED: "Hết hạn",
+  REFUNDED: "Đã hoàn tiền",
+};
+
+function statusLabel(map: Record<string, string>, status: string) {
+  return map[status.toUpperCase()] ?? status;
+}
+
+const TEAM_STATUS_LABEL: Record<string, string> = {
+  DRAFT: "Chờ đội trưởng thanh toán",
+  OPEN: "Đang mở",
+  PENDING_SETTLEMENT: "Chờ quyết toán",
+  CONFIRMED: "Đã xác nhận",
+  COMPLETED: "Đã kết thúc",
+  CANCELLED: "Đã hủy",
+};
+
+function teamStatusLabel(status: string) {
+  return statusLabel(TEAM_STATUS_LABEL, status);
+}
+
+function teamBadge(status: string): "success" | "warning" | "error" | "brand" | "neutral" {
+  switch (status.toUpperCase()) {
+    case "CONFIRMED":
+    case "COMPLETED":
+      return "success";
+    case "OPEN":
+      return "brand";
+    case "PENDING_SETTLEMENT":
+    case "DRAFT":
+      return "warning";
+    case "CANCELLED":
+      return "error";
+    default:
+      return "neutral";
+  }
+}
+
+function participantBadge(status: string): "success" | "warning" | "error" | "neutral" {
+  switch (status.toUpperCase()) {
+    case "PAID":
+      return "success";
+    case "HOLD":
+    case "WAITLISTED":
+      return "warning";
+    case "WITHDRAWN":
+    case "CANCELLED":
+    case "EXPIRED":
+    case "REFUNDED":
+      return "error";
+    default:
+      return "neutral";
+  }
+}
+
+function paymentBadge(status: string): "success" | "warning" | "error" | "neutral" {
+  switch (status.toUpperCase()) {
+    case "PAID":
+      return "success";
+    case "PENDING":
+    case "NEEDS_RECONCILIATION":
+      return "warning";
+    case "FAILED":
+    case "CANCELLED":
+    case "EXPIRED":
+      return "error";
+    default:
+      return "neutral";
+  }
+}
+
+function refundStatusLabel(status: string) {
+  switch (status.toUpperCase()) {
+    case "COMPLETED":
+      return "Đã hoàn";
+    case "PENDING":
+      return "Đang xử lý";
+    case "FAILED":
+      return "Hoàn tiền thất bại";
+    default:
+      return status;
+  }
+}
+
+function refundBadge(status: string): "success" | "warning" | "error" | "neutral" {
+  switch (status.toUpperCase()) {
+    case "COMPLETED":
+      return "success";
+    case "PENDING":
+      return "warning";
+    case "FAILED":
+      return "error";
+    default:
+      return "neutral";
+  }
+}
+
 type Mode = "confirm" | "payment" | "detail";
+type PayMethod = "wallet" | "qr";
+
+function MethodPicker({ value, onChange }: { value: PayMethod; onChange: (next: PayMethod) => void }) {
+  const options: { key: PayMethod; label: string }[] = [
+    { key: "wallet", label: "Ví SportSync" },
+    { key: "qr", label: "Mã QR / chuyển khoản" },
+  ];
+  return (
+    <div role="radiogroup" aria-label="Phương thức thanh toán" className="grid grid-cols-2 gap-2 mobile:grid-cols-1">
+      {options.map(option => {
+        const selected = option.key === value;
+        return (
+          <button
+            key={option.key}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            onClick={() => onChange(option.key)}
+            className={`rounded-xl border px-4 py-3 text-sm font-semibold ${selected ? "border-brand-600 bg-brand-50 text-brand-700" : "border-neutral-300 bg-white text-default-font hover:bg-neutral-100"}`}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 const heading: Record<Mode, string> = {
   confirm: "Xác nhận tham gia đội",
   payment: "Thanh toán tiền cọc",
@@ -20,6 +163,7 @@ const heading: Record<Mode, string> = {
 };
 
 export function MatchFlow({ mode }: { mode: Mode }) {
+  const navigate = useNavigate();
   const { search } = useLocation();
   const matchId = matchIdFromSearch(search);
   const [details, setDetails] = useState<MatchDetails | null>(null);
@@ -32,6 +176,7 @@ export function MatchFlow({ mode }: { mode: Mode }) {
   const [settlement, setSettlement] = useState<{ matchId: string; payment: Payment } | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [balance, setBalance] = useState<number | null>(null);
+  const [method, setMethod] = useState<PayMethod>("wallet");
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -160,8 +305,33 @@ export function MatchFlow({ mode }: { mode: Mode }) {
       setNotice("Đã thanh toán bằng ví. Số dư ví đã được cập nhật.");
       window.dispatchEvent(new Event("wallet:updated"));
       refresh();
+      navigate("/nguoi-choi/doi-cua-toi");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Không thể thanh toán bằng ví.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmTransfer(kind: "deposit" | "settlement") {
+    if (!matchId || busy) return;
+    setBusy(true);
+    setError("");
+    setNotice("Đang kiểm tra thanh toán với máy chủ…");
+    try {
+      const next = await getMatch(matchId);
+      setDetails(next);
+      if (next.settlementPayment) setSettlement({ matchId, payment: next.settlementPayment });
+      const target = kind === "deposit" ? next.payment : next.settlementPayment;
+      if (target?.status.toUpperCase() === "PAID") {
+        setNotice("Đã ghi nhận thanh toán. Chỗ của bạn đã được giữ.");
+        window.dispatchEvent(new Event("wallet:updated"));
+        navigate("/nguoi-choi/doi-cua-toi");
+        return;
+      }
+      setNotice("Hệ thống chưa nhận được khoản chuyển khoản. Chờ vài giây rồi bấm lại.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Không thể kiểm tra thanh toán.");
     } finally {
       setBusy(false);
     }
@@ -216,91 +386,294 @@ export function MatchFlow({ mode }: { mode: Mode }) {
     <div className="min-h-full w-full bg-neutral-50">
       <AppHeader mode="player" />
       <main className="mx-auto flex w-full max-w-[1152px] flex-col gap-6 px-8 py-10 mobile:px-4 mobile:py-6">
-        <div>
-          <p className="text-sm font-semibold text-brand-700">THAM GIA ĐỘI</p>
-          <h1 className="text-heading-2 font-heading-2 text-default-font">{heading[mode]}</h1>
-          <p className="text-body font-body text-subtext-color">Trạng thái thanh toán và hoàn tiền được cập nhật từ hệ thống, không xác nhận bằng thao tác trên trang này.</p>
+        <div className="flex w-full flex-col items-start gap-2">
+          <span className="text-caption font-caption text-subtext-color">Đội của tôi / {heading[mode]}</span>
+          <h1 className="text-heading-1 font-heading-1 text-default-font mobile:text-heading-2 mobile:font-heading-2">{heading[mode]}</h1>
+          <p className="text-body font-body text-subtext-color">
+            {mode === "confirm"
+              ? "Kiểm tra thông tin đội, chỗ của bạn và khoản cọc trước khi xác nhận tham gia."
+              : "Trạng thái thanh toán và hoàn tiền được cập nhật từ hệ thống, không xác nhận bằng thao tác trên trang này."}
+          </p>
         </div>
-        {!matchId && <div role="status" className="rounded-xl border border-neutral-200 bg-white p-6">Chưa có mã trận đấu hợp lệ. Mở liên kết có <code>?matchId=UUID</code> để xem thông tin; không thể tham gia hoặc thanh toán khi thiếu mã.</div>}
+        {!matchId && (
+          <div role="status" className="flex w-full flex-col items-start gap-3 rounded-xl border border-solid border-neutral-border bg-default-background px-6 py-6 shadow-sm">
+            <p className="text-body font-body text-default-font">Chưa có mã đội hợp lệ.</p>
+            <p className="text-body font-body text-subtext-color">
+              Hãy mở trang này từ danh sách đội để xem thông tin và xác nhận tham gia.
+            </p>
+            <Link to="/kham-pha-doi" className="text-caption-bold font-caption-bold text-brand-700 underline">
+              Xem danh sách đội đang mở
+            </Link>
+          </div>
+        )}
         {matchId && (
           <>
-            <div className="flex items-center gap-3">
-              <button type="button" className="rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-brand-600" onClick={refresh} disabled={busy || loading}>Cập nhật trạng thái</button>
-              {loading && <span role="status">Đang tải dữ liệu…</span>}
-            </div>
-            {error && <p role="alert" className="rounded-xl border border-error-100 bg-white p-4 text-error-700">{error} <button type="button" className="underline" onClick={refresh}>Thử lại</button></p>}
-            {notice && <p role="status" className="rounded-xl border border-brand-200 bg-brand-50 p-4 text-brand-700">{notice}</p>}
+            {loading && (
+              <span role="status" className="text-caption font-caption text-subtext-color">Đang tải dữ liệu…</span>
+            )}
+            {error && (
+              <p role="alert" className="w-full rounded-xl border border-solid border-error-100 bg-default-background px-4 py-3 text-body font-body text-error-700">
+                {error}{" "}<button type="button" className="underline" onClick={refresh}>Thử lại</button>
+              </p>
+            )}
+            {notice && (
+              <p role="status" className="w-full rounded-xl border border-solid border-brand-200 bg-brand-50 px-4 py-3 text-body font-body text-brand-700">{notice}</p>
+            )}
             {details?.match.id === matchId && (
               <div className="grid w-full grid-cols-2 items-start gap-6 mobile:grid-cols-1">
-                <section className="flex flex-col gap-4 rounded-2xl border border-neutral-200 bg-white p-6">
-                  <h2 className="text-heading-3 font-heading-3">Thông tin đội</h2>
-                  <dl className="grid grid-cols-2 gap-3 text-sm mobile:grid-cols-1">
-                    <dt>Mã đội</dt><dd className="break-all font-semibold">{details.match.id}</dd>
-                    <dt>Trạng thái đội</dt><dd>{details.match.status}</dd>
-                    <dt>Đặt sân</dt><dd>{details.match.bookingStatus}</dd>
-                    <dt>Số người</dt><dd>{details.match.minPlayers}–{details.match.maxPlayers}</dd>
-                    <dt>Giờ bắt đầu</dt><dd>{formatVietnamDateTime(details.match.startsAt)}</dd>
-                    <dt>Hạn chốt đội</dt><dd>{formatVietnamDateTime(details.match.cutoffAt)}</dd>
-                    <dt>Hạn quyết toán</dt><dd>{formatVietnamDateTime(details.match.settlementDeadline)}</dd>
-                    <dt>Giá sân</dt><dd>{money(details.match.courtPrice)}</dd>
-                    <dt>Tiền cọc</dt><dd className="font-semibold">{money(details.match.depositAmount)}</dd>
-                    <dt>Trạng thái tham gia</dt><dd>{participant?.status ?? "Chưa tham gia"}</dd>
-                    {participant?.holdExpiresAt && <><dt>Giữ chỗ đến</dt><dd>{formatVietnamDateTime(participant.holdExpiresAt)}</dd></>}
-                  </dl>
-                  <p className="rounded-xl bg-warning-50 p-4 text-sm text-warning-800">Rút lui trước hạn chốt đội: hoàn 100% khoản đã thanh toán; sau hạn chốt: không hoàn tiền và không thể tự rút lui. Hủy toàn bộ đội: hoàn 100% khoản thực trả. Trạng thái hoàn tiền được ghi nhận riêng và có thể đang xử lý.</p>
-                  {canJoin && <button type="button" disabled={busy || loading} onClick={join} className="rounded-xl bg-brand-600 px-5 py-3 font-semibold text-white disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-brand-600">{busy ? "Đang xử lý…" : "Xác nhận tham gia và tạo thanh toán"}</button>}
-                  {canWithdraw && <button type="button" disabled={busy || loading} onClick={withdraw} className="rounded-xl border border-error-100 px-5 py-3 font-semibold text-error-700 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-brand-600">{busy ? "Đang xử lý…" : "Yêu cầu rút lui"}</button>}
-                  {canCancel && <div className="flex flex-col gap-2">
-                    <label htmlFor="cancel-reason" className="text-sm font-semibold">Lý do hủy đội</label>
-                    <textarea id="cancel-reason" maxLength={255} value={cancelReason} onChange={event => setCancelReason(event.target.value)} className="rounded-lg border border-neutral-300 p-3" />
-                    <button type="button" disabled={busy || loading} onClick={cancel} className="self-start rounded-lg border border-error-100 px-5 py-3 text-error-700 disabled:opacity-50">Hủy toàn bộ đội</button>
-                  </div>}
+                <section className="flex flex-col gap-5 rounded-xl border border-solid border-neutral-border bg-default-background px-6 py-6 shadow-sm">
+                  <div className="flex w-full items-start justify-between gap-4 mobile:flex-col">
+                    <div className="flex flex-col items-start gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant={teamBadge(details.match.status)}>{teamStatusLabel(details.match.status)}</Badge>
+                        <Badge variant={participant ? participantBadge(participant.status) : "neutral"}>
+                          {participant ? statusLabel(PARTICIPANT_STATUS_LABEL, participant.status) : "Chưa tham gia"}
+                        </Badge>
+                      </div>
+                      <h2 className="text-heading-2 font-heading-2 text-default-font">{details.match.teamName?.trim() || "Đội chưa đặt tên"}</h2>
+                      <p className="text-body font-body text-default-font">{details.match.locationName}</p>
+                      <p className="text-caption font-caption text-subtext-color">{details.match.locationAddress}</p>
+                    </div>
+                    <div className="flex flex-none flex-col items-end gap-0.5 mobile:items-start">
+                      <span className="text-caption font-caption text-subtext-color">Mã đội</span>
+                      <span className="text-body-bold font-body-bold text-default-font">{details.match.id.slice(0, 8).toUpperCase()}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex w-full flex-col items-start gap-3 rounded-lg bg-neutral-50 px-5 py-4">
+                    <div className="flex w-full items-start justify-between gap-4">
+                      <span className="whitespace-nowrap text-body font-body text-subtext-color">Thời gian</span>
+                      <span className="text-right text-body-bold font-body-bold text-default-font">
+                        {formatVietnamDateTime(details.match.startsAt)} · {formatVietnamTime(details.match.startsAt)} – {formatVietnamTime(details.match.endsAt)}
+                      </span>
+                    </div>
+                    <div className="flex w-full items-start justify-between gap-4">
+                      <span className="whitespace-nowrap text-body font-body text-subtext-color">Số người</span>
+                      <span className="text-right text-body-bold font-body-bold text-default-font">{details.match.minPlayers}–{details.match.maxPlayers} người</span>
+                    </div>
+                    <div className="flex w-full items-start justify-between gap-4">
+                      <span className="whitespace-nowrap text-body font-body text-subtext-color">Tiền sân</span>
+                      <span className="text-right text-body-bold font-body-bold text-default-font">{money(details.match.courtPrice)}</span>
+                    </div>
+                    <div className="flex w-full items-start justify-between gap-4">
+                      <span className="whitespace-nowrap text-body font-body text-subtext-color">Cọc mỗi thành viên</span>
+                      <span className="text-right text-body-bold font-body-bold text-default-font">{money(details.match.depositAmount)}</span>
+                    </div>
+                    <div className="flex w-full items-start justify-between gap-4">
+                      <span className="whitespace-nowrap text-body font-body text-subtext-color">Hạn chốt đội</span>
+                      <span className="text-right text-body-bold font-body-bold text-default-font">{formatVietnamDateTime(details.match.cutoffAt)}</span>
+                    </div>
+                    {details.match.settlementDeadline && (
+                      <div className="flex w-full items-start justify-between gap-4">
+                        <span className="whitespace-nowrap text-body font-body text-subtext-color">Hạn quyết toán</span>
+                        <span className="text-right text-body-bold font-body-bold text-default-font">{formatVietnamDateTime(details.match.settlementDeadline)}</span>
+                      </div>
+                    )}
+                    {participant?.holdExpiresAt && (
+                      <div className="flex w-full items-start justify-between gap-4">
+                        <span className="whitespace-nowrap text-body font-body text-subtext-color">Giữ chỗ đến</span>
+                        <span className="text-right text-body-bold font-body-bold text-default-font">{formatVietnamDateTime(participant.holdExpiresAt)}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex w-full items-start gap-3 rounded-lg border border-solid border-neutral-border px-4 py-3">
+                    <svg className="text-body font-body text-brand-600" width="1em" height="1em" viewBox="0 0 24 24">
+                      <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20m1 15h-2v-6h2zm0-8h-2V7h2z" fill="currentColor" fillOpacity="1" />
+                    </svg>
+                    <span className="grow shrink-0 basis-0 text-caption font-caption text-subtext-color">
+                      Rút lui trước hạn chốt đội: hoàn 100% khoản đã thanh toán. Sau hạn chốt: không hoàn tiền và không thể tự rút lui. Hủy toàn bộ đội: hoàn 100% khoản thực trả.
+                    </span>
+                  </div>
+
+                  {canJoin && (
+                    <div className="flex w-full flex-col items-start gap-2">
+                      <Button className="w-full" variant="primary" disabled={busy || loading} onClick={join}>
+                        {busy ? "Đang xử lý…" : "Xác nhận tham gia đội"}
+                      </Button>
+                      <span className="text-caption font-caption text-subtext-color">
+                        Sau khi xác nhận, bạn cần thanh toán tiền cọc để giữ chỗ. Chỗ chỉ được giữ khi hệ thống ghi nhận thanh toán.
+                      </span>
+                    </div>
+                  )}
+                  {canWithdraw && (
+                    <Button className="w-full mobile:w-full" variant="secondary" disabled={busy || loading} onClick={withdraw}>
+                      {busy ? "Đang xử lý…" : "Yêu cầu rút lui"}
+                    </Button>
+                  )}
+                  {canCancel && (
+                    <div className="flex w-full flex-col items-start gap-2">
+                      <label htmlFor="cancel-reason" className="text-body-bold font-body-bold text-default-font">Lý do hủy đội</label>
+                      <textarea id="cancel-reason" maxLength={255} value={cancelReason} onChange={event => setCancelReason(event.target.value)} className="w-full rounded-lg border border-solid border-neutral-300 px-3 py-3 text-body font-body text-default-font outline-none" />
+                      <Button variant="secondary" disabled={busy || loading} onClick={cancel}>
+                        Hủy toàn bộ đội
+                      </Button>
+                    </div>
+                  )}
                   {mode === "detail" && (isHost || ["HOLD", "PAID"].includes(participant?.status.toUpperCase() ?? "")) && (
-                    <Link className="rounded-xl border border-brand-600 px-5 py-3 text-center font-semibold text-brand-700 focus-visible:outline-2 focus-visible:outline-brand-600" to={`/nguoi-choi/nhom-chat-doi?matchId=${matchId}`}>
+                    <Link className="flex w-full items-center justify-center rounded-lg border border-solid border-brand-600 px-4 py-3 text-body-bold font-body-bold text-brand-700" to={`/nguoi-choi/nhom-chat-doi?matchId=${matchId}`}>
                       Nhóm chat đội
                     </Link>
                   )}
-                  {mode !== "detail" && <Link className="text-sm text-brand-700 underline" to={`/nguoi-choi/chi-tiet-doi-cua-toi?matchId=${matchId}`}>Xem trạng thái đội của tôi</Link>}
+                  {mode !== "detail" && (
+                    <Link className="text-caption-bold font-caption-bold text-brand-700 underline" to={`/nguoi-choi/chi-tiet-doi-cua-toi?matchId=${matchId}`}>
+                      Xem trạng thái đội của tôi
+                    </Link>
+                  )}
                 </section>
-                <aside className="flex flex-col gap-4 rounded-2xl border border-neutral-200 bg-white p-6">
-                  <h2 className="text-heading-3 font-heading-3">Thanh toán và hoàn tiền</h2>
+                <aside className="flex flex-col gap-4 rounded-xl border border-solid border-neutral-border bg-default-background px-6 py-6 shadow-sm">
+                  <div className="flex w-full items-center justify-between gap-3">
+                    <h2 className="text-heading-3 font-heading-3 text-default-font">Thanh toán</h2>
+                    {payment && <Badge variant={paymentBadge(payment.status)}>{statusLabel(PAYMENT_STATUS_LABEL, payment.status)}</Badge>}
+                  </div>
                   {payment ? (
                     <>
-                      <p>Số tiền: <strong>{money(payment.amount)}</strong></p>
-                      <p role="status">Trạng thái thanh toán: <strong>{payment.status}</strong>{paid ? " (máy chủ đã ghi nhận)" : " — chờ xác nhận từ PayOS/máy chủ"}{payment.method === "WALLET" ? " · ví" : ""}</p>
-                      {paymentDue && <div className="flex flex-col gap-2 rounded-xl border border-neutral-200 p-4">
-                        <h3 className="font-semibold">Trả bằng số dư ví</h3>
-                        <p className="text-sm">Số dư ví: <strong>{balance === null ? "Đang tải…" : formatVnd(balance)}</strong></p>
-                        <button type="button" disabled={busy || loading || balance === null || balance < payment.amount} onClick={() => payByWallet("deposit")} className="rounded-xl bg-brand-600 px-5 py-3 font-semibold text-white disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-brand-600">{busy ? "Đang xử lý…" : "Thanh toán bằng ví"}</button>
-                        {balance !== null && balance < payment.amount && <p role="status" className="text-sm text-error-700">Số dư ví không đủ. Hãy <Link className="underline" to="/nguoi-choi/giao-dich-cua-toi">nạp thêm tiền vào ví</Link>.</p>}
-                      </div>}
-                      {paymentDue && checkoutUrl && <a href={checkoutUrl} className="rounded-xl bg-brand-600 px-5 py-3 text-center font-semibold text-white focus-visible:outline-2 focus-visible:outline-brand-600">Mở trang thanh toán an toàn</a>}
-                      {paymentDue && hasQr && <PaymentQr value={payment.qrCode} alt="Mã QR thanh toán do máy chủ cung cấp" className="h-48 w-48 max-w-full object-contain" />}
-                      {paymentDue && !checkoutUrl && !hasQr && <p>Chưa có liên kết hoặc mã QR thanh toán. Vui lòng cập nhật trạng thái.</p>}
-                      {paymentDue && payment.checkoutUrl && !checkoutUrl && <p role="alert">Liên kết thanh toán không an toàn; không thể mở.</p>}
-                      {paymentDue && !checkoutUrl && !hasQr && <button type="button" disabled={busy || loading} onClick={() => changePayment("deposit")} className="rounded-lg border border-brand-600 px-4 py-2 text-brand-700 disabled:opacity-50">Tạo lại liên kết thanh toán</button>}
-                      {paymentDue && <p className="text-sm text-subtext-color">Đã chuyển khoản? Hãy cập nhật trạng thái. Việc gửi xác nhận không đồng nghĩa đã thanh toán.</p>}
+                      <div className="flex w-full items-end justify-between gap-3 rounded-lg bg-brand-50 px-4 py-3">
+                        <div className="flex flex-col items-start gap-0.5">
+                          <span className="text-caption font-caption text-subtext-color">Số tiền cần trả</span>
+                          <span className="text-heading-2 font-heading-2 text-brand-700">{money(payment.amount)}</span>
+                        </div>
+                        <span className="text-caption font-caption text-subtext-color">
+                          {payment.method === "WALLET" ? "Trả bằng ví" : payment.method === "PAYOS" ? "Qua PayOS" : ""}
+                        </span>
+                      </div>
+                      <p className="text-caption font-caption text-subtext-color">
+                        {paid
+                          ? "Hệ thống đã ghi nhận khoản thanh toán này."
+                          : "Hệ thống chưa ghi nhận khoản này. Chỗ chỉ được giữ khi thanh toán thành công."}
+                      </p>
+                      {paymentDue && (
+                        <div className="flex flex-col items-stretch gap-3 rounded-lg border border-solid border-neutral-border px-4 py-4">
+                          <h3 className="text-body-bold font-body-bold text-default-font">Chọn phương thức thanh toán</h3>
+                          <MethodPicker value={method} onChange={setMethod} />
+                          {method === "wallet" ? (
+                            <>
+                              <p className="text-body font-body text-subtext-color">
+                                Số dư ví: <strong className="text-default-font">{balance === null ? "Đang tải…" : formatVnd(balance)}</strong>
+                              </p>
+                              <Button variant="primary" disabled={busy || loading || balance === null || balance < payment.amount} onClick={() => payByWallet("deposit")}>
+                                {busy ? "Đang xử lý…" : "Thanh toán bằng ví"}
+                              </Button>
+                              {balance !== null && balance < payment.amount && (
+                                <p role="status" className="text-caption font-caption text-error-700">
+                                  Số dư ví không đủ. Hãy <Link className="underline" to="/nguoi-choi/giao-dich-cua-toi">nạp thêm tiền vào ví</Link>.
+                                </p>
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              {hasQr && <PaymentQr value={payment.qrCode} alt="Mã QR thanh toán do máy chủ cung cấp" className="h-48 w-48 max-w-full object-contain self-center" />}
+                              {checkoutUrl && (
+                                <a href={checkoutUrl} className="rounded-lg bg-brand-600 px-5 py-3 text-center font-caption-bold text-white focus-visible:outline-2 focus-visible:outline-brand-600">
+                                  Mở trang thanh toán an toàn
+                                </a>
+                              )}
+                              {payment.checkoutUrl && !checkoutUrl && <p role="alert" className="text-caption font-caption text-error-700">Liên kết thanh toán không an toàn; không thể mở.</p>}
+                              {!checkoutUrl && !hasQr && (
+                                <>
+                                  <p className="text-caption font-caption text-subtext-color">Chưa có liên kết hoặc mã QR thanh toán. Vui lòng cập nhật trạng thái.</p>
+                                  <Button variant="secondary" disabled={busy || loading} onClick={() => changePayment("deposit")}>Tạo lại liên kết thanh toán</Button>
+                                </>
+                              )}
+                              <Button variant="primary" disabled={busy || loading} onClick={() => confirmTransfer("deposit")}>
+                                {busy ? "Đang kiểm tra…" : "Xác nhận thanh toán"}
+                              </Button>
+                              <p className="text-caption font-caption text-subtext-color">
+                                Sau khi chuyển khoản, bấm “Xác nhận thanh toán”. Hệ thống chỉ xác nhận khi nhận được thanh toán.
+                              </p>
+                            </>
+                          )}
+                        </div>
+                      )}
                     </>
-                  ) : <p>Chưa có khoản thanh toán từ máy chủ. Nếu bạn là đội trưởng, hãy cập nhật trạng thái sau khi tạo đội.</p>}
-                  {canSettle && !settlementPayment && <button type="button" disabled={busy || loading} onClick={() => changePayment("settlement")} className="rounded-lg bg-brand-600 px-4 py-2 text-white disabled:opacity-50">Tạo khoản quyết toán còn thiếu</button>}
-                  {settlementPayment && <>
-                    <h3 className="font-semibold">Quyết toán của đội trưởng</h3>
-                    <p>{money(settlementPayment.amount)} · {settlementPayment.status} (chỉ máy chủ xác nhận đã trả)</p>
-                    {canSettle && settlementPayment.status.toUpperCase() === "PENDING" && <div className="flex flex-col gap-2 rounded-xl border border-neutral-200 p-4">
-                      <h3 className="font-semibold">Trả bằng số dư ví</h3>
-                      <p className="text-sm">Số dư ví: <strong>{balance === null ? "Đang tải…" : formatVnd(balance)}</strong></p>
-                      <button type="button" disabled={busy || loading || balance === null || balance < settlementPayment.amount} onClick={() => payByWallet("settlement")} className="rounded-xl bg-brand-600 px-5 py-3 font-semibold text-white disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-brand-600">{busy ? "Đang xử lý…" : "Thanh toán bằng ví"}</button>
-                      {balance !== null && balance < settlementPayment.amount && <p role="status" className="text-sm text-error-700">Số dư ví không đủ. Hãy <Link className="underline" to="/nguoi-choi/giao-dich-cua-toi">nạp thêm tiền vào ví</Link>.</p>}
-                    </div>}
-                    {canSettle && settlementPayment.status.toUpperCase() === "PENDING" && trustedHttpsUrl(settlementPayment.checkoutUrl) &&
-                      <a href={trustedHttpsUrl(settlementPayment.checkoutUrl)!} className="rounded-lg bg-brand-600 px-4 py-2 text-center text-white">Mở trang thanh toán quyết toán</a>}
-                    {canSettle && settlementPayment.status.toUpperCase() === "PENDING" && hasRenderableQr(settlementPayment.qrCode) &&
-                      <PaymentQr value={settlementPayment.qrCode} alt="Mã QR quyết toán do máy chủ cung cấp" className="h-48 w-48 max-w-full object-contain" />}
-                    {canSettle && settlementPayment.status.toUpperCase() === "PENDING" && !trustedHttpsUrl(settlementPayment.checkoutUrl) && !hasRenderableQr(settlementPayment.qrCode) &&
-                      <button type="button" disabled={busy || loading} onClick={() => changePayment("settlement")} className="rounded-lg border border-brand-600 px-4 py-2 text-brand-700 disabled:opacity-50">Thử tạo lại liên kết quyết toán</button>}
-                  </>}
-                  <h3 className="font-semibold">Lịch sử hoàn tiền</h3>
-                  {refunds.length ? <ul className="flex flex-col gap-3">{refunds.map(refund => <li key={refund.id} className="rounded-lg border border-neutral-200 p-3 text-sm"><strong>{money(refund.amount)}</strong> · {refund.status}<br />{refund.reason} · {formatVietnamDateTime(refund.createdAt)}</li>)}</ul> : <p className="text-sm text-subtext-color">Chưa có khoản hoàn tiền được ghi nhận.</p>}
+                  ) : canJoin ? (
+                    <>
+                      <div className="flex w-full items-end justify-between gap-3 rounded-lg bg-brand-50 px-4 py-3">
+                        <div className="flex flex-col items-start gap-0.5">
+                          <span className="text-caption font-caption text-subtext-color">Cọc dự kiến khi tham gia</span>
+                          <span className="text-heading-2 font-heading-2 text-brand-700">{money(details.match.depositAmount)}</span>
+                        </div>
+                      </div>
+                      <p className="text-caption font-caption text-subtext-color">
+                        Bấm “Xác nhận tham gia đội” để hệ thống tạo khoản cọc. Sau đó bạn chọn trả bằng ví hoặc mã QR.
+                      </p>
+                    </>
+                  ) : (
+                    <p className="rounded-lg bg-neutral-50 px-4 py-3 text-body font-body text-subtext-color">
+                      Chưa có khoản thanh toán. Nếu bạn là đội trưởng, hãy cập nhật trạng thái sau khi tạo đội.
+                    </p>
+                  )}
+                  {canSettle && !settlementPayment && (
+                    <Button variant="primary" disabled={busy || loading} onClick={() => changePayment("settlement")}>
+                      Tạo khoản quyết toán còn thiếu
+                    </Button>
+                  )}
+                  {settlementPayment && (
+                    <>
+                      <div className="flex w-full items-start justify-between gap-3 border-t border-solid border-neutral-200 pt-4">
+                        <h3 className="text-body-bold font-body-bold text-default-font">Quyết toán của đội trưởng</h3>
+                        <Badge variant={paymentBadge(settlementPayment.status)}>{statusLabel(PAYMENT_STATUS_LABEL, settlementPayment.status)}</Badge>
+                      </div>
+                      <div className="flex w-full items-end justify-between gap-3 rounded-lg bg-neutral-50 px-4 py-3">
+                        <span className="text-caption font-caption text-subtext-color">Số tiền cần trả</span>
+                        <span className="text-heading-3 font-heading-3 text-default-font">{money(settlementPayment.amount)}</span>
+                      </div>
+                      {canSettle && settlementPayment.status.toUpperCase() === "PENDING" && (
+                        <div className="flex flex-col items-stretch gap-3 rounded-lg border border-solid border-neutral-border px-4 py-4">
+                          <h3 className="text-body-bold font-body-bold text-default-font">Chọn phương thức thanh toán</h3>
+                          <MethodPicker value={method} onChange={setMethod} />
+                          {method === "wallet" ? (
+                            <>
+                              <p className="text-body font-body text-subtext-color">
+                                Số dư ví: <strong className="text-default-font">{balance === null ? "Đang tải…" : formatVnd(balance)}</strong>
+                              </p>
+                              <Button variant="primary" disabled={busy || loading || balance === null || balance < settlementPayment.amount} onClick={() => payByWallet("settlement")}>
+                                {busy ? "Đang xử lý…" : "Thanh toán bằng ví"}
+                              </Button>
+                              {balance !== null && balance < settlementPayment.amount && (
+                                <p role="status" className="text-caption font-caption text-error-700">
+                                  Số dư ví không đủ. Hãy <Link className="underline" to="/nguoi-choi/giao-dich-cua-toi">nạp thêm tiền vào ví</Link>.
+                                </p>
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              {hasRenderableQr(settlementPayment.qrCode) &&
+                                <PaymentQr value={settlementPayment.qrCode} alt="Mã QR quyết toán do máy chủ cung cấp" className="h-48 w-48 max-w-full object-contain self-center" />}
+                              {trustedHttpsUrl(settlementPayment.checkoutUrl) &&
+                                <a href={trustedHttpsUrl(settlementPayment.checkoutUrl)!} className="rounded-lg bg-brand-600 px-5 py-3 text-center font-caption-bold text-white">
+                                  Mở trang thanh toán quyết toán
+                                </a>}
+                              {!trustedHttpsUrl(settlementPayment.checkoutUrl) && !hasRenderableQr(settlementPayment.qrCode) &&
+                                <Button variant="secondary" disabled={busy || loading} onClick={() => changePayment("settlement")}>Thử tạo lại liên kết quyết toán</Button>}
+                              <Button variant="primary" disabled={busy || loading} onClick={() => confirmTransfer("settlement")}>
+                                {busy ? "Đang kiểm tra…" : "Xác nhận thanh toán"}
+                              </Button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  )}
+                  <div className="flex w-full flex-col items-start gap-3 border-t border-solid border-neutral-200 pt-4">
+                    <h3 className="text-body-bold font-body-bold text-default-font">Lịch sử hoàn tiền</h3>
+                    {refunds.length ? (
+                      <ul className="flex w-full flex-col gap-3">
+                        {refunds.map(refund => (
+                          <li key={refund.id} className="flex w-full flex-col gap-1 rounded-lg border border-solid border-neutral-200 px-4 py-3">
+                            <div className="flex w-full items-center justify-between gap-3">
+                              <span className="text-body-bold font-body-bold text-default-font">{money(refund.amount)}</span>
+                              <Badge variant={refundBadge(refund.status)}>{refundStatusLabel(refund.status)}</Badge>
+                            </div>
+                            <span className="text-caption font-caption text-subtext-color">{refund.reason}</span>
+                            <span className="text-caption font-caption text-subtext-color">{formatVietnamDateTime(refund.createdAt)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-caption font-caption text-subtext-color">Chưa có khoản hoàn tiền được ghi nhận.</p>
+                    )}
+                  </div>
                 </aside>
               </div>
             )}

@@ -9,19 +9,19 @@ import {
   publicSosQuerySchema,
   publicTeamIdSchema,
   publicTeamQuerySchema,
-} from "../dist/modules/public-discovery/public-discovery.schema.js";
+} from "../dist/modules/public/public-discovery/public-discovery.schema.js";
 import {
   getPublicTeam,
   listPublicSos,
   listPublicTeams,
-} from "../dist/modules/public-discovery/public-discovery.service.js";
+} from "../dist/modules/public/public-discovery/public-discovery.service.js";
 import {
   publicSosStatement,
   publicTeamContributionsStatement,
   publicTeamDetailStatement,
   publicTeamMembersStatement,
   publicTeamsStatement,
-} from "../dist/modules/public-discovery/public-discovery.repository.js";
+} from "../dist/modules/public/public-discovery/public-discovery.repository.js";
 
 const uuid = "11111111-1111-4111-8111-111111111111";
 const now = new Date("2026-12-26T03:00:00.000Z");

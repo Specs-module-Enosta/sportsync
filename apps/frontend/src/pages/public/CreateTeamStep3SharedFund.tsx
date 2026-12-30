@@ -112,7 +112,7 @@ function CreateTeamStep3SharedFund() {
               <div className="flex w-full flex-col items-start gap-3 rounded-md bg-brand-50 px-4 py-4">
                 <div className="flex w-full items-start justify-between gap-3">
                   <span className="self-stretch text-body font-body text-default-font">
-                    {finance.memberCount} thành viên × {formatVnd(config.defaultDepositAmount)}
+                    Cọc {finance.memberCount} thành viên khác × {formatVnd(config.defaultDepositAmount)}
                   </span>
                   <span className="self-stretch text-body-bold font-body-bold text-default-font">
                     {formatVnd(finance.expectedMemberDeposits)}
@@ -122,6 +122,12 @@ function CreateTeamStep3SharedFund() {
                   <span className="self-stretch text-body font-body text-default-font">Bạn dự kiến bổ sung</span>
                   <span className="self-stretch text-heading-3 font-heading-3 text-brand-700">
                     {formatVnd(finance.captainTopUp)}
+                  </span>
+                </div>
+                <div className="flex w-full items-start justify-between gap-3 border-t border-solid border-neutral-200 pt-3">
+                  <span className="self-stretch text-body-bold font-body-bold text-default-font">Tổng bạn cần thanh toán (cọc + bổ sung)</span>
+                  <span className="self-stretch text-heading-3 font-heading-3 text-default-font">
+                    {formatVnd(finance.captainTotal)}
                   </span>
                 </div>
                 <div className="flex w-full items-start justify-between gap-3">
@@ -137,7 +143,7 @@ function CreateTeamStep3SharedFund() {
                 </p>
               )}
               <p className="text-caption font-caption text-neutral-600">
-                Dự kiến thu = (số người − 1) × tiền cọc. Phần bạn bổ sung = tiền sân − đóng góp thành công. Chi phí chia đều là đề xuất quyết toán sau trận, không phải tiền cọc. Chia đều làm tròn lên bội số 1.000đ; phần chênh lệch {formatVnd(finance.roundingDifference)} ghi vào quỹ cầu/nước.
+                Dự kiến thu = số người tối đa × tiền cọc (đã gồm cọc của bạn). Phần bạn bổ sung = tiền sân − tổng cọc dự kiến; số thực tế tính theo thành viên đóng cọc thành công. Tổng bạn cần thanh toán = cọc của bạn + phần bổ sung. Chi phí chia đều là đề xuất quyết toán sau trận, không phải tiền cọc. Chia đều làm tròn lên bội số 1.000đ; phần chênh lệch {formatVnd(finance.roundingDifference)} ghi vào quỹ cầu/nước.
               </p>
               <div className="w-full gap-4 grid grid-cols-2 items-stretch mobile:grid-cols-1 mobile:items-stretch">
                 <div className="flex flex-col items-start gap-2">

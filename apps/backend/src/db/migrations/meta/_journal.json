@@ -13,28 +13,63 @@
       "idx": 1,
       "version": "7",
       "when": 1798444931515,
-      "tag": "0001_wallet_payment",
+      "tag": "player/0001_wallet_payment",
       "breakpoints": true
     },
     {
       "idx": 2,
       "version": "7",
       "when": 1798446892147,
-      "tag": "0002_venue_coordinates_and_match_formats",
+      "tag": "venue/0002_venue_coordinates_and_match_formats",
       "breakpoints": true
     },
     {
       "idx": 3,
       "version": "7",
-      "when": 1798511111873,
-      "tag": "0003_brief_fat_cobra",
+      "when": 1798518000000,
+      "tag": "system/0003_notification_center",
       "breakpoints": true
     },
     {
       "idx": 4,
       "version": "7",
-      "when": 1798512000000,
-      "tag": "0004_backfill_user_wallets",
+      "when": 1798518508433,
+      "tag": "system/0004_account_venue_completion",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798524842345,
+      "tag": "venue/0005_venue_images_and_match_room",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798527000000,
+      "tag": "venue/0006_restore_match_room_team_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798528000000,
+      "tag": "player/0007_restore_match_room_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798594692955,
+      "tag": "player/0008_team_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798594700000,
+      "tag": "player/0009_backfill_user_wallets",
       "breakpoints": true
     }
   ]

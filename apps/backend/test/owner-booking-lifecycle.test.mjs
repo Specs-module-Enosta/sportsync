@@ -9,13 +9,13 @@ import {
 } from "../dist/db/schema/index.js";
 import {
   bookingRefundRecordSchema, cancelOwnerBookingSchema, collectBookingPaymentSchema,
-} from "../dist/modules/matches/matches.schema.js";
+} from "../dist/modules/player/matches/matches.schema.js";
 import {
   cancelOwnerBooking, collectOwnerBookingPayment, getOwnerBooking,
-} from "../dist/modules/matches/matches.repository.js";
+} from "../dist/modules/player/matches/matches.repository.js";
 import {
   bookingDetails, cancelOwnerBookingById, collectBookingPayment,
-} from "../dist/modules/matches/matches.service.js";
+} from "../dist/modules/player/matches/matches.service.js";
 
 const ownerId = "11111111-1111-4111-8111-111111111111";
 const playerId = "22222222-2222-4222-8222-222222222222";

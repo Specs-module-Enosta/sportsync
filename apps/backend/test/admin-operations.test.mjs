@@ -10,11 +10,11 @@ import {
   adminReportStatusSchema,
   adminSettingsUpdateSchema,
   createViolationReportSchema,
-} from "../dist/modules/admin/admin.schema.js";
-import { adminVenueQuerySchema, venueModerationSchema } from "../dist/modules/courts/admin-venues.schema.js";
-import { createViolationReport, updateSettings } from "../dist/modules/admin/admin.service.js";
-import { setTeamVisibility } from "../dist/modules/admin/admin.repository.js";
-import { openRooms } from "../dist/modules/matches/matches.repository.js";
+} from "../dist/modules/admin/admin/admin.schema.js";
+import { adminVenueQuerySchema, venueModerationSchema } from "../dist/modules/venue/courts/admin-venues.schema.js";
+import { createViolationReport, updateSettings } from "../dist/modules/admin/admin/admin.service.js";
+import { setTeamVisibility } from "../dist/modules/admin/admin/admin.repository.js";
+import { openRooms } from "../dist/modules/player/matches/matches.repository.js";
 
 const uuid = "11111111-1111-4111-8111-111111111111";
 const otherUuid = "22222222-2222-4222-8222-222222222222";

@@ -13,8 +13,8 @@ import {
   updateCourtSlotSchema,
   updateOwnerProfileSchema,
   updateVenueSchema,
-} from "../dist/modules/courts/courts.schema.js";
-import { areMatchFormatsValid } from "../dist/modules/courts/match-formats.js";
+} from "../dist/modules/venue/courts/courts.schema.js";
+import { areMatchFormatsValid } from "../dist/modules/venue/courts/match-formats.js";
 
 const ENV = { AUTH_SECRET: "a".repeat(32) };
 const SAMPLE_UUID = "00000000-0000-4000-8000-000000000001";

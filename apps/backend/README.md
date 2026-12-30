@@ -23,7 +23,7 @@ The Node server listens on `http://localhost:3000` and binds `0.0.0.0`.
 
 To test the Cloudflare Worker locally against the development Neon database, fill in `DATABASE_URL`, `CORS_ALLOWED_ORIGIN` and `AUTH_SECRET` in the ignored `.dev.vars.staging` file, then run `npx wrangler dev --env staging` from this directory. Check `/health/ready` on the local Wrangler URL to verify the connection. Node and Docker also read these values from their own environment, so supply them separately.
 
-For a single-command Docker development stack, keep this repository next to `Sportsync-frontend` and run `docker compose up --build -d` from the frontend directory. The backend runs `npm run dev:docker` (`tsx watch`) with bind-mounted source, so TypeScript edits restart it without rebuilding. Access its health endpoint through the frontend Vite proxy at `http://localhost:3000/api/health`, or directly at `http://localhost:8080/health`. The dev stack replaces the old local containers; the production Dockerfile is separate from this dev stack. The backend service in `compose.yaml` only passes `PORT` and `CHOKIDAR_USEPOLLING`; add `DATABASE_URL`, `CORS_ALLOWED_ORIGIN` and `AUTH_SECRET` there if the container needs database or authentication endpoints.
+For a single-command Docker development stack, keep this repository next to `Sportsync-frontend` and run `docker compose up --build -d` from the frontend directory. The backend runs `npm run dev:docker` (`tsx watch`) with bind-mounted source, so TypeScript edits restart it without rebuilding. Access its health endpoint through the frontend Vite proxy at `http://localhost:5173/api/health`, or directly at `http://localhost:3000/health`. The dev stack replaces the old local containers; the production Dockerfile is separate from this dev stack. The backend service in `compose.yaml` only passes `PORT` and `CHOKIDAR_USEPOLLING`; add `DATABASE_URL`, `CORS_ALLOWED_ORIGIN` and `AUTH_SECRET` there if the container needs database or authentication endpoints.
 
 `npm run dev:node` runs `tsx watch --env-file=.env src/server.ts`, so it loads `.env`. `npm start` and `npm run dev` read `process.env` and do not load `.env` automatically. `drizzle.config.ts` loads `.env` when present; CI can run `db:migrate` with `DATABASE_URL` supplied as an environment secret.
 
@@ -34,6 +34,8 @@ For a single-command Docker development stack, keep this repository next to `Spo
 Databases created with the old migration history must be reset before applying this baseline. Do not drop or rewrite production data without a confirmed backup and an explicit reset plan.
 
 ### Environment variables
+
+Venue cover image uploads use the backend-only `CLOUDINARY_URL` credential. Set it in the backend `.env` for local development and as a Cloudflare Worker secret (`wrangler secret put CLOUDINARY_URL --env staging` / `--env production`) for deployed environments. Owners can upload JPEG, PNG, or WebP images up to 5 MB; Cloudinary URLs are returned by public venue discovery and shown on venue cards.
 
 | Name | Required | Description |
 |---|---|---|
