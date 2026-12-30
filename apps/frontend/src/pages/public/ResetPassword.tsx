@@ -1,167 +1,104 @@
-"use client";
-
-import React, { useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { resetPassword } from "@/lib/auth-api";
 import { BrandLogo } from "@/ui/components/BrandLogo";
-import { Badge } from "@/ui/components/Badge";
 import { Button } from "@/ui/components/Button";
 import { PasswordToggleButton } from "@/ui/components/PasswordToggleButton";
-import { resetPassword } from "@/lib/auth-api";
 
-function ResetPassword() {
+type ResetLocationState = { email?: unknown; notice?: unknown };
+
+export default function ResetPassword() {
   const navigate = useNavigate();
   const location = useLocation();
-  const state = location.state;
-  const stateEmail = state && typeof state === "object" && "email" in state && typeof state.email === "string"
-    ? state.email : "";
-  const notice = state && typeof state === "object" && "notice" in state && typeof state.notice === "string"
-    ? state.notice : "";
-  const [email, setEmail] = useState(stateEmail);
+  const initialEmail = (location.state as ResetLocationState | null)?.email;
+  const initialNotice = (location.state as ResetLocationState | null)?.notice;
+  const [email, setEmail] = useState(typeof initialEmail === "string" ? initialEmail : "");
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmation, setShowConfirmation] = useState(false);
+  const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
     if (password !== confirmation) {
-      setError("Hai mật khẩu không trùng nhau.");
+      setError("Hai mật khẩu mới không trùng nhau.");
       return;
     }
-
+    if (password.length < 8 || new TextEncoder().encode(password).length > 72) {
+      setError("Mật khẩu phải có ít nhất 8 ký tự và tối đa 72 byte.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
       await resetPassword(email.trim(), code, password);
-      navigate("/dang-nhap", {
-        replace: true,
-        state: { notice: "Mật khẩu đã được đặt lại. Vui lòng đăng nhập bằng mật khẩu mới." },
-      });
+      setSaved(true);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Không thể đặt lại mật khẩu. Vui lòng thử lại.");
+      setError(cause instanceof Error ? cause.message : "Không thể đặt lại mật khẩu.");
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <div
-      className="flex h-full w-full bg-default-background items-stretch mobile:flex-col"
-    >
-      <div
-        className="flex grow shrink-0 basis-0 flex-col items-start justify-between self-stretch bg-neutral-900 px-14 py-12 gap-10 mobile:hidden"
-        data-layer-name="Brand Panel"
-      >
-        <BrandLogo tone="dark" size="md" onClick={() => navigate("/")} />
-        <div
-          className="flex flex-col items-start gap-6 w-full"
-        >
-          <span
-            className="text-display font-display text-white"
-          >
-            Kết nối đam mê – Đồng hành mọi trận đấu.
-          </span>
-          <span
-            className="text-body font-body text-neutral-300"
-          >
-            Tìm đội Cầu lông, Pickleball và Bóng đá phù hợp trình độ, giữ chỗ và
-            thanh toán ngay trên SportSync.
-          </span>
-          <img
-            className="h-80 w-full flex-none rounded-lg object-cover"
-            src="https://images.unsplash.com/photo-1626224583764-f87db24ac4ea?w=1200&q=80&auto=format&fit=crop"
-          />
+    <main className="flex min-h-screen w-full flex-col items-center px-5 py-8">
+      <div className="flex w-full max-w-[420px] flex-col gap-6">
+        <BrandLogo onClick={() => navigate("/")} />
+        <div>
+          <h1 className="text-heading-1 font-heading-1 text-default-font">Đặt lại mật khẩu</h1>
+          <p className="mt-2 text-body text-subtext-color">
+            Nhập mã OTP trong email và tạo mật khẩu mới.
+          </p>
         </div>
-        <div className="flex items-center gap-2">
-          <Badge variant="badminton">
-            Cầu lông
-          </Badge>
-          <Badge variant="pickleball">
-            Pickleball
-          </Badge>
-          <Badge variant="football">
-            Bóng đá
-          </Badge>
-        </div>
-      </div>
-      <div
-        className="flex min-h-[900px] grow shrink-0 basis-0 flex-col items-center justify-center gap-6 px-12 py-12 mobile:min-h-[0px] mobile:flex-none mobile:justify-start mobile:px-5 mobile:py-8"
-        data-layer-name="Form Side"
-      >
-        <div className="hidden w-full items-center mobile:flex" data-layer-name="Mobile Logo">
-          <BrandLogo onClick={() => navigate("/")} />
-        </div>
-        <div
-          className="flex w-full max-w-[420px] flex-col items-start gap-6"
-          data-layer-name="Form"
-        >
-          <div
-            className="flex w-full flex-col items-start gap-1"
-          >
-            <h1
-              className="text-heading-1 font-heading-1 text-default-font mobile:text-heading-2 mobile:font-heading-2"
-            >
-              Đặt lại mật khẩu
-            </h1>
-            <span className="text-body font-body text-subtext-color">
-              Nhập mã xác minh trong email và tạo mật khẩu mới.
-            </span>
-          </div>
-          {notice && <p role="status" className="w-full text-body text-success-700">{notice}</p>}
-          <form onSubmit={submit} className="flex w-full flex-col items-start gap-4" data-layer-name="Fields">
-            <label htmlFor="reset-email" className="flex w-full flex-col gap-1 text-body-bold font-body-bold text-default-font">
+        {typeof initialNotice === "string" && <p role="status" className="text-body text-success-700">{initialNotice}</p>}
+        {saved ? (
+          <section role="status" className="flex flex-col gap-4 rounded-xl bg-success-50 p-5">
+            <p>Mật khẩu đã được đặt lại. Vui lòng đăng nhập lại.</p>
+            <Button onClick={() => navigate("/dang-nhap", { replace: true })}>Đăng nhập</Button>
+          </section>
+        ) : (
+          <form onSubmit={submit} className="flex flex-col gap-4">
+            <label htmlFor="reset-email" className="flex flex-col gap-1 text-body-bold font-body-bold">
               Email
-              <input id="reset-email" className="h-11 w-full rounded-md border border-solid border-neutral-border bg-white px-3 font-normal outline-none focus-visible:outline-2 focus-visible:outline-brand-600"
-                type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} />
+              <input id="reset-email" type="email" autoComplete="email" required value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                className="rounded-xl border border-neutral-border bg-white px-3.5 py-3 font-normal" />
             </label>
-            <label htmlFor="reset-code" className="flex w-full flex-col gap-1 text-body-bold font-body-bold text-default-font">
-              Mã xác minh
-              <input id="reset-code" className="h-11 w-full rounded-md border border-solid border-neutral-border bg-white px-3 font-normal tracking-[0.3em] outline-none focus-visible:outline-2 focus-visible:outline-brand-600"
-                inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" required value={code}
-                onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} />
+            <label htmlFor="reset-code" className="flex flex-col gap-1 text-body-bold font-body-bold">
+              Mã OTP
+              <input id="reset-code" type="text" inputMode="numeric" autoComplete="one-time-code"
+                required pattern="[0-9]{6}" maxLength={6} value={code}
+                onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                placeholder="Nhập mã 6 chữ số"
+                className="rounded-xl border border-neutral-border bg-white px-3.5 py-3 font-normal" />
             </label>
-            <label htmlFor="reset-password" className="flex w-full flex-col gap-1 text-body-bold font-body-bold text-default-font">
-              Mật khẩu mới
-              <div className="flex h-11 w-full items-center rounded-md border border-solid border-neutral-border bg-white pr-2 focus-within:outline-2 focus-within:outline-brand-600">
-                <input id="reset-password" className="min-w-0 grow bg-transparent px-3 font-normal outline-none"
-                  type={showPassword ? "text" : "password"} autoComplete="new-password" minLength={8} required
-                  value={password} onChange={(event) => setPassword(event.target.value)} />
-                <PasswordToggleButton visible={showPassword} onToggle={() => setShowPassword((value) => !value)} />
-              </div>
-            </label>
-            <label htmlFor="reset-confirmation" className="flex w-full flex-col gap-1 text-body-bold font-body-bold text-default-font">
-              Xác nhận mật khẩu mới
-              <div className="flex h-11 w-full items-center rounded-md border border-solid border-neutral-border bg-white pr-2 focus-within:outline-2 focus-within:outline-brand-600">
-                <input id="reset-confirmation" className="min-w-0 grow bg-transparent px-3 font-normal outline-none"
-                  type={showConfirmation ? "text" : "password"} autoComplete="new-password" minLength={8} required
-                  value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
-                <PasswordToggleButton visible={showConfirmation} onToggle={() => setShowConfirmation((value) => !value)} />
-              </div>
-            </label>
-            {error && <p role="alert" className="w-full text-body text-error-700">{error}</p>}
-            <Button className="h-12 w-full flex-none" type="submit" size="large" disabled={busy}>
-              {busy ? "Đang cập nhật…" : "Lưu mật khẩu mới"}
+            {[{ id: "reset-password", label: "Mật khẩu mới", value: password, set: setPassword },
+              { id: "reset-confirmation", label: "Xác nhận mật khẩu mới", value: confirmation, set: setConfirmation }]
+              .map((field) => (
+                <label key={field.id} htmlFor={field.id} className="flex flex-col gap-1 text-body-bold font-body-bold">
+                  {field.label}
+                  <span className="flex items-center rounded-xl border border-neutral-border bg-white pr-2">
+                    <input id={field.id} type={visible ? "text" : "password"} autoComplete="new-password"
+                      minLength={8} required value={field.value} onChange={(event) => field.set(event.target.value)}
+                      className="min-w-0 grow bg-transparent px-3.5 py-3 font-normal outline-none" />
+                    {field.id === "reset-password" && (
+                      <PasswordToggleButton visible={visible} onToggle={() => setVisible((value) => !value)} />
+                    )}
+                  </span>
+                </label>
+              ))}
+            {error && <p role="alert" className="text-body text-error-700">{error}</p>}
+            <Button type="submit" disabled={busy}>
+              {busy ? "Đang lưu…" : "Lưu mật khẩu mới"}
             </Button>
           </form>
-          <div
-            className="flex w-full items-center justify-center"
-          >
-            <Link to="/quen-mat-khau" state={{ email }} className="text-body-bold font-body-bold text-brand-600 hover:underline">
-              Gửi lại mã
-            </Link>
-            <span className="mx-2 text-subtext-color">·</span>
-            <Link to="/dang-nhap" className="text-body-bold font-body-bold text-brand-600 hover:underline">
-              Quay lại đăng nhập
-            </Link>
-          </div>
-        </div>
+        )}
+        <Link to="/quen-mat-khau" state={{ email }} className="text-center text-brand-700 underline">Gửi lại mã OTP</Link>
       </div>
-    </div>
+    </main>
   );
 }
-
-export default ResetPassword;

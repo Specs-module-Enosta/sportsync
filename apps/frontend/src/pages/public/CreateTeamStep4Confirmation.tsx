@@ -15,6 +15,7 @@ import {
   computeTeamFinance,
   formatDateDotTime,
   formatVnd,
+  matchFormatOption,
   readCreateTeamDraft,
 } from "@/lib/create-team-draft";
 
@@ -24,7 +25,7 @@ const CREATE_ERROR_MESSAGES: Record<string, string> = {
   "Registration cutoff has passed":
     "Hạn đóng cọc cho trận này đã qua. Hãy quay lại bước 2 chọn ngày hoặc giờ khác.",
   "Deposits exceed court price":
-    "Tiền cọc mỗi người nhân số người tối đa vượt quá tiền sân. Hãy giảm số người tối đa hoặc quay lại bước 2 kiểm tra tiền sân.",
+    "Tiền cọc mỗi người nhân số người của loại đấu vượt quá tiền sân. Hãy chọn loại đấu khác ở bước 1 hoặc quay lại bước 2 kiểm tra tiền sân.",
   "Court slot is already reserved":
     "Khung giờ sân này đã có người đặt. Hãy quay lại bước 2 chọn khung giờ khác.",
   "Court or venue is not active":
@@ -81,6 +82,7 @@ function CreateTeamStep4Confirm() {
   const [draft] = useState(readCreateTeamDraft);
   const location = draft.location;
   const maxPlayers = draft.maxPlayers ?? 0;
+  const teamFormatLabel = matchFormatOption(draft.sportCode, draft.matchFormat)?.label ?? "";
   const teamReady = Boolean(draft.teamName && draft.sportCode && maxPlayers);
   const redirectTo = !teamReady ? "/tao-doi-1-thong-tin-doi"
     : !location ? "/tao-doi-2-san-va-thoi-gian" : null;
@@ -91,7 +93,7 @@ function CreateTeamStep4Confirm() {
   const [configRevision, setConfigRevision] = useState(0);
   const [created, setCreated] = useState<{
     id: string;
-    depositAmount: number;
+    amount: number;
     cutoffAt: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -122,6 +124,7 @@ function CreateTeamStep4Confirm() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy || created) return;
     if (!location || !finance || finance.depositsExceedCourtPrice) {
       setInvalid("Thông tin quỹ chung chưa hợp lệ. Hãy quay lại bước 2 hoặc bước 3 để kiểm tra.");
       return;
@@ -138,27 +141,15 @@ function CreateTeamStep4Confirm() {
     if (draft.playType) team.playType = draft.playType;
     if (draft.level) team.level = draft.level;
 
-    let input: CreateMatchInput;
-    if (location.locationType === "MANUAL") {
-      input = {
-        locationType: "MANUAL",
-        sportCode: location.sportCode,
-        locationName: location.locationName,
-        locationAddress: location.locationAddress,
-        startsAt: location.startsAt,
-        endsAt: location.endsAt,
-        courtPrice: location.courtPrice,
-        minPlayers: min,
-        maxPlayers: max,
-        ...team,
-      };
-    } else {
-      if (!validUuid(location.courtSlotId)) {
-        setInvalid("Khung giờ sân đối tác không hợp lệ. Hãy quay lại bước 2 để chọn lại.");
-        return;
-      }
-      input = { courtSlotId: location.courtSlotId, minPlayers: min, maxPlayers: max, ...team };
+    const slotIds = location.courtSlotIds?.length ? location.courtSlotIds : [location.courtSlotId];
+    if (slotIds.some((id) => !validUuid(id))) {
+      setInvalid("Khung giờ sân đối tác không hợp lệ. Hãy quay lại bước 2 để chọn lại.");
+      return;
     }
+    const input: CreateMatchInput = {
+      courtSlotId: slotIds[0], minPlayers: min, maxPlayers: max, ...team,
+      ...(slotIds.length > 1 ? { courtSlotIds: slotIds } : {}),
+    };
     setInvalid("");
     setError("");
     setBusy(true);
@@ -167,7 +158,7 @@ function CreateTeamStep4Confirm() {
       clearCreateTeamDraft();
       setCreated({
         id: result.match.id,
-        depositAmount: result.match.depositAmount,
+        amount: result.payment?.amount ?? result.match.depositAmount,
         cutoffAt: result.match.cutoffAt,
       });
     } catch (cause) {
@@ -183,9 +174,9 @@ function CreateTeamStep4Confirm() {
 
   if (!location) return null;
 
-  const locationName = location.locationType === "MANUAL" ? location.locationName : location.venueName;
-  const locationAddress = location.locationType === "MANUAL" ? location.locationAddress : location.venueAddress;
-  const locationPrice = location.locationType === "MANUAL" ? location.courtPrice : location.price;
+  const locationName = location.venueName;
+  const locationAddress = location.venueAddress;
+  const locationPrice = location.price;
   const finance = config
     ? computeTeamFinance({
         courtPrice: locationPrice,
@@ -217,11 +208,15 @@ function CreateTeamStep4Confirm() {
             {created ? (
               <div role="status" className="flex w-full flex-col items-start gap-3 rounded-lg bg-brand-50 p-4">
                 <strong className="text-body-bold text-default-font">Đã tạo đội. Mã trận: {created.id}</strong>
+                <div className="flex w-full items-start justify-between gap-3">
+                  <span className="text-body-bold font-body-bold text-default-font">Tổng bạn cần thanh toán (cọc + bổ sung)</span>
+                  <span className="text-heading-3 font-heading-3 text-brand-700">{formatVnd(created.amount)}</span>
+                </div>
                 <p className="text-body text-neutral-700">
-                  Tiền cọc đội trưởng: {formatVnd(created.depositAmount)} · Hạn đóng cọc: {formatDateDotTime(created.cutoffAt)}
+                  Hạn đóng cọc: {formatDateDotTime(created.cutoffAt)}
                 </p>
                 <p className="text-body text-neutral-700">
-                  Thanh toán cọc của đội trưởng chưa được xác nhận. Mở trang thanh toán để xem khoản cọc và tiếp tục qua PayOS.
+                  Thanh toán của đội trưởng chưa được xác nhận. Mở trang thanh toán để trả khoản này bằng ví hoặc mã QR.
                 </p>
                 <Link to={`/thanh-toan?matchId=${created.id}`} className="self-start rounded-lg bg-brand-600 px-5 py-3 font-semibold text-white">
                   Xem thanh toán và trạng thái
@@ -241,7 +236,7 @@ function CreateTeamStep4Confirm() {
                     <div className="flex w-full flex-col items-start gap-2">
                       <h3 className="text-heading-3 font-heading-3 text-default-font">{draftTeamName}</h3>
                       <p className="text-body text-neutral-700">
-                        {sportLabel(location.sportCode)} · {playTypeLabel(draft.playType)} · {levelLabel(draft.level)} · Tối đa {maxPlayers} người, gồm bạn
+                        {sportLabel(location.sportCode)} · {playTypeLabel(draft.playType)} · {levelLabel(draft.level)}{teamFormatLabel ? ` · Loại đấu ${teamFormatLabel}` : ""} · {maxPlayers} người, gồm bạn
                       </p>
                       {draft.description?.trim() && (
                         <p className="text-body text-neutral-700">{draft.description.trim()}</p>
@@ -251,26 +246,18 @@ function CreateTeamStep4Confirm() {
                     <div className="flex w-full flex-col items-start gap-2">
                       <h3 className="text-heading-3 font-heading-3 text-default-font">Sân và thời gian</h3>
                       <p className="text-body text-neutral-700">
-                        {location.locationType === "MANUAL" ? "Địa điểm nhập tay" : "Sân đối tác"} · {locationName}
+                        Sân đối tác · {locationName}
                       </p>
                       <p className="text-body text-neutral-700">{locationAddress}</p>
                       <p className="text-body text-neutral-700">
                         {formatDateDotTime(location.startsAt)}–{formatVietnamTime(location.endsAt)} · Tổng tiền sân {formatVnd(locationPrice)}
                       </p>
-                      {location.locationType === "PARTNER_VENUE" ? (
-                        <>
-                          <p className="text-body font-body text-default-font">
-                            Giữ chỗ tạm thời đến {formatDateDotTime(finance.cutoffAt)}
-                          </p>
-                          <p className="text-caption font-caption text-warning-800">
-                            Chưa xác nhận đặt sân. Đối tác sân cần duyệt trước Cut Off.
-                          </p>
-                        </>
-                      ) : (
-                        <p className="text-caption font-caption text-warning-800">
-                          Trận nhập tay không cần đối tác duyệt sân. Tiền cọc và hạn đóng cọc do cấu hình môn quyết định.
-                        </p>
-                      )}
+                      <p className="text-body font-body text-default-font">
+                        Giữ chỗ tạm thời đến {formatDateDotTime(finance.cutoffAt)}
+                      </p>
+                      <p className="text-caption font-caption text-warning-800">
+                        Chưa xác nhận đặt sân. Đối tác sân cần duyệt trước Cut Off.
+                      </p>
                     </div>
                     <hr className="w-full border-neutral-200" />
                     <div className="flex w-full flex-col items-start gap-2">
@@ -288,7 +275,9 @@ function CreateTeamStep4Confirm() {
                         <span className="text-body-bold font-body-bold text-default-font">{formatVnd(locationPrice)}</span>
                       </div>
                       <div className="flex w-full items-start justify-between gap-3">
-                        <span className="text-body text-neutral-700">Số người tối đa / số người chia tiền</span>
+                        <span className="text-body text-neutral-700">
+                          {teamFormatLabel ? `Loại đấu (${teamFormatLabel}) / số người chia tiền` : "Số người tối đa / số người chia tiền"}
+                        </span>
                         <span className="text-body-bold font-body-bold text-default-font">{maxPlayers} người, gồm bạn</span>
                       </div>
                       <div className="flex w-full items-start justify-between gap-3">
@@ -303,12 +292,13 @@ function CreateTeamStep4Confirm() {
                         <span className="text-body text-neutral-700">Phần chủ kèo dự kiến bổ sung</span>
                         <span className="text-heading-3 font-heading-3 text-brand-700">{formatVnd(finance.captainTopUp)}</span>
                       </div>
-                      <div className="flex w-full items-start justify-between gap-3">
-                        <span className="text-body text-neutral-700">Cọc của bạn (thanh toán khi tạo đội)</span>
-                        <span className="text-body-bold font-body-bold text-default-font">{formatVnd(finance.hostDeposit)}</span>
+
+                      <div className="flex w-full items-start justify-between gap-3 border-t border-solid border-neutral-200 pt-3">
+                        <span className="text-body-bold font-body-bold text-default-font">Tổng bạn cần thanh toán (cọc + bổ sung)</span>
+                        <span className="text-heading-3 font-heading-3 text-brand-700">{formatVnd(finance.captainTotal)}</span>
                       </div>
                       <p className="text-caption font-caption text-neutral-600">
-                        Dự kiến thu = ({maxPlayers} − 1) thành viên × {formatVnd(config.defaultDepositAmount)} = {formatVnd(finance.expectedMemberDeposits)}. Phần chủ kèo bổ sung = tiền sân − đóng góp thành công. Chia đều làm tròn lên bội số 1.000đ; phần chênh lệch {formatVnd(finance.roundingDifference)} ghi vào quỹ cầu/nước.
+                        Dự kiến thu = {maxPlayers} người × {formatVnd(config.defaultDepositAmount)} (gồm cọc của bạn) = {formatVnd(finance.expectedTotalDeposits)}. Phần chủ kèo bổ sung = tiền sân − tổng cọc dự kiến; số thực tế tính theo thành viên đóng cọc thành công. Tổng bạn cần thanh toán = cọc + phần bổ sung, trả một lần khi tạo đội. Chia đều làm tròn lên bội số 1.000đ; phần chênh lệch {formatVnd(finance.roundingDifference)} ghi vào quỹ cầu/nước.
                       </p>
                     </div>
                     <hr className="w-full border-neutral-200" />

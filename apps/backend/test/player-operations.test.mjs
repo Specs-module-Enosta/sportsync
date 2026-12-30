@@ -5,8 +5,9 @@ import worker from "../dist/worker.js";
 import {
   playerCheckinSchema, playerSkillLevelSchema, playerSosCreateSchema, playerSportCodeSchema,
   playerTeamsQuerySchema,
-} from "../dist/modules/player/player.schema.js";
-import * as service from "../dist/modules/player/player.service.js";
+} from "../dist/modules/player/player/player.schema.js";
+import * as repository from "../dist/modules/player/player/player.repository.js";
+import * as service from "../dist/modules/player/player/player.service.js";
 
 const uuid = "11111111-1111-4111-8111-111111111111";
 const secret = "s".repeat(32);
@@ -24,16 +25,92 @@ test("player schemas validate strict payloads", () => {
   assert.equal(playerCheckinSchema.safeParse({ token: "short" }).success, false);
   assert.equal(playerCheckinSchema.safeParse({ token: "v1.123.abcdef", extra: true }).success, false);
   assert.equal(playerSosCreateSchema.safeParse({
-    matchRoomId: uuid, neededPlayers: 1, radiusKm: 5,
+    matchRoomId: uuid, neededPlayers: 1, radiusKm: 5, expectedFee: 10_000,
   }).success, true);
   assert.equal(playerSosCreateSchema.safeParse({
-    matchRoomId: uuid, neededPlayers: 1, radiusKm: 3,
+    matchRoomId: uuid, neededPlayers: 1, radiusKm: 3, expectedFee: 10_000,
   }).success, false);
   assert.equal(playerSosCreateSchema.safeParse({
-    matchRoomId: uuid, neededPlayers: 0, radiusKm: 2,
+    matchRoomId: uuid, neededPlayers: 0, radiusKm: 2, expectedFee: 10_000,
+  }).success, false);
+  assert.equal(playerSosCreateSchema.safeParse({
+    matchRoomId: uuid, neededPlayers: 1, radiusKm: 5,
   }).success, false);
   assert.equal(playerTeamsQuerySchema.parse({}).scope, "all");
   assert.equal(playerTeamsQuerySchema.safeParse({ scope: "past" }).success, false);
+});
+
+test("player team details load independent database reads concurrently", async () => {
+  const roomId = "22222222-2222-4222-8222-222222222222";
+  const otherUserId = "33333333-3333-4333-8333-333333333333";
+  const now = new Date();
+  const rooms = [{
+    id: roomId,
+    hostUserId: uuid,
+    hostName: "Host",
+    status: "OPEN",
+    cutoffAt: new Date(now.getTime() + 60_000),
+    minPlayers: 2,
+    maxPlayers: 4,
+    depositAmount: 100,
+    courtPrice: 500,
+    cancelReason: null,
+    startsAt: new Date(now.getTime() - 60_000),
+    endsAt: new Date(now.getTime() + 60_000),
+    venueId: "44444444-4444-4444-8444-444444444444",
+    venueName: "Court",
+    areaName: "District",
+    city: "City",
+    courtName: "Court 1",
+    sportCode: "BADMINTON",
+    sportName: "Badminton",
+  }];
+  const results = [
+    [{ id: "participant-1", matchRoomId: roomId, userId: uuid, status: "PAID", joinedAt: now }],
+    rooms,
+    [],
+    [
+      { matchRoomId: roomId, userId: uuid, status: "PAID", holdExpiresAt: null },
+      { matchRoomId: roomId, userId: otherUserId, status: "PAID", holdExpiresAt: null },
+    ],
+    [],
+    [],
+    [],
+    [],
+    [],
+  ];
+  let queryCount = 0;
+  const fakeDb = {
+    select() {
+      const query = {
+        from() { return this; },
+        innerJoin() { return this; },
+        leftJoin() { return this; },
+        where() { return this; },
+        groupBy() { return this; },
+        orderBy() { return this; },
+        then(resolve, reject) {
+          const index = queryCount++;
+          const result = results[index];
+          const response = Promise.resolve(result);
+          return response.then(resolve, reject);
+        },
+      };
+      return query;
+    },
+  };
+
+  const teamsPromise = repository.listTeams(fakeDb, uuid);
+  await new Promise((resolve) => setImmediate(resolve));
+  const concurrentlyStarted = queryCount;
+
+  const [team] = await teamsPromise;
+  assert.equal(concurrentlyStarted, 8);
+  assert.equal(team.activePlayers, 2);
+  assert.equal(team.participantStatus, "HOST");
+  assert.equal(team.needsReview, true);
+  assert.equal(team.refundTotal, 0);
+  assert.equal(team.pendingRefundCount, 0);
 });
 
 test("check-in tokens are bound to the match, expiry and secret", async () => {
@@ -66,7 +143,7 @@ test("player operations are limited to PLAYER accounts before touching the datab
     await assert.rejects(() => service.getBookings(fakeDb, actor), (error) => error.status === 403);
     await assert.rejects(() => service.getSos(fakeDb, actor), (error) => error.status === 403);
     await assert.rejects(() => service.createSos(fakeDb, actor, {
-      matchRoomId: uuid, neededPlayers: 1, radiusKm: 5,
+      matchRoomId: uuid, neededPlayers: 1, radiusKm: 5, expectedFee: 10_000,
     }), (error) => error.status === 403);
     await assert.rejects(() => service.closeSos(fakeDb, actor, uuid), (error) => error.status === 403);
   }

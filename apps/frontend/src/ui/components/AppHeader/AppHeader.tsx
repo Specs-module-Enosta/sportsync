@@ -11,11 +11,13 @@ import { NotificationMenu } from "../NotificationMenu";
 import { WalletMenu } from "../WalletMenu";
 import { signOut } from "@/lib/auth-api";
 import { removeBrowserPushToken } from "@/lib/firebase";
+import { getOwnerVenues } from "@/lib/courts-api";
 
 export type AppHeaderMode = "guest" | "player" | "partner";
 
 export interface AppHeaderProps {
   mode: AppHeaderMode;
+  hasVenues?: boolean;
 }
 
 interface NavItem {
@@ -25,6 +27,19 @@ interface NavItem {
   isSos?: boolean;
   match: (pathname: string) => boolean;
 }
+
+const MY_TEAMS_PATHS = new Set([
+  "/nguoi-choi/doi-cua-toi",
+  "/nguoi-choi/chi-tiet-doi-cua-toi",
+  "/nguoi-choi/lich-su-ghep-tran",
+  "/nguoi-choi/diem-danh-qr",
+  "/nguoi-choi/nhom-chat-doi",
+  "/nguoi-choi/quan-ly-doi",
+  "/nguoi-choi/dang-tim-nguoi-gap-sos",
+  "/nguoi-choi/trang-thai-hoan-tien",
+  "/nguoi-choi/danh-sach-cho-rut-lui",
+  "/nguoi-choi/ma-qr-diem-danh",
+]);
 
 const NAV_BY_MODE: Record<AppHeaderMode, NavItem[]> = {
   guest: [
@@ -63,7 +78,6 @@ const NAV_BY_MODE: Record<AppHeaderMode, NavItem[]> = {
       match: (p) =>
         p === "/kham-pha-doi" ||
         p === "/chi-tiet-doi" ||
-        p === "/tim-nguoi-gap-sos" ||
         p === "/thanh-toan" ||
         p.startsWith("/trang-thai/kham-pha") ||
         p.startsWith("/trang-thai/thanh-toan"),
@@ -73,10 +87,17 @@ const NAV_BY_MODE: Record<AppHeaderMode, NavItem[]> = {
       label: "Đội của tôi",
       path: "/nguoi-choi/doi-cua-toi",
       match: (p) =>
-        p.startsWith("/nguoi-choi") ||
+        MY_TEAMS_PATHS.has(p) ||
         p.startsWith("/chu-keo") ||
         p.startsWith("/trang-thai/danh-gia") ||
         p.startsWith("/trang-thai/diem-danh"),
+    },
+    {
+      key: "booked-venues",
+      label: "Sân đã đặt",
+      path: "/nguoi-choi/san-da-dat",
+      match: (p) =>
+        p === "/nguoi-choi/san-da-dat" || p === "/nguoi-choi/trang-thai-dat-san",
     },
     {
       key: "create",
@@ -91,7 +112,6 @@ const NAV_BY_MODE: Record<AppHeaderMode, NavItem[]> = {
       path: "/ban-do-san-da-nang",
       match: (p) =>
         p === "/ban-do-san-da-nang" ||
-        p === "/chi-tiet-san" ||
         p === "/dat-san-chon-khung-gio",
     },
   ],
@@ -130,12 +150,6 @@ const NAV_BY_MODE: Record<AppHeaderMode, NavItem[]> = {
       match: (p) => p === "/doi-tac/doanh-thu-doi-soat",
     },
     {
-      key: "walkin",
-      label: "Đặt hộ khách",
-      path: "/doi-tac/dat-san-ho-khach",
-      match: (p) => p === "/doi-tac/dat-san-ho-khach",
-    },
-    {
       key: "owner-profile",
       label: "Chủ sân",
       path: "/doi-tac/thong-tin-chu-san",
@@ -144,13 +158,24 @@ const NAV_BY_MODE: Record<AppHeaderMode, NavItem[]> = {
   ],
 };
 
-export function AppHeader({ mode }: AppHeaderProps) {
+export function AppHeader({ mode, hasVenues }: AppHeaderProps) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const [partnerLogoutError, setPartnerLogoutError] = React.useState("");
+  const [venueAccess, setVenueAccess] = React.useState<{ pathname: string; hasVenues: boolean } | null>(null);
+  React.useEffect(() => {
+    if (mode !== "partner" || hasVenues !== undefined) return;
+    const controller = new AbortController();
+    getOwnerVenues(controller.signal).then((venues) => {
+      if (!controller.signal.aborted) setVenueAccess({ pathname, hasVenues: venues.length > 0 });
+    }).catch(() => { /* Hide venue tools until availability can be confirmed. */ });
+    return () => controller.abort();
+  }, [mode, pathname, hasVenues]);
 
-  const navItems = NAV_BY_MODE[mode];
+  const navItems = NAV_BY_MODE[mode].filter((item) =>
+    mode !== "partner" || !["courts", "schedule"].includes(item.key) ||
+    (hasVenues ?? (venueAccess?.pathname === pathname && venueAccess.hasVenues)));
   const logoTarget = mode === "partner" ? "/doi-tac/tong-quan" : "/";
 
   const go = (path: string) => {

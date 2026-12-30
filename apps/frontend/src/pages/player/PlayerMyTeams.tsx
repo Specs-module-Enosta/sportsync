@@ -149,6 +149,7 @@ function PlayerMyTeams() {
                         <Badge variant={sportBadgeVariant(team.sportCode)}>{team.sportName}</Badge>
                         {team.isHost && <Badge variant="brand">Bạn tổ chức</Badge>}
                         {team.participantStatus === "WAITLISTED" && <Badge variant="warning">Danh sách chờ</Badge>}
+                        {team.chatUnreadCount > 0 && <Badge variant="error">{team.chatUnreadCount} tin mới</Badge>}
                       </div>
                       <h2 className="text-heading-3 font-heading-3 text-default-font">
                         {team.sportName} · {team.venueName}
@@ -173,12 +174,16 @@ function PlayerMyTeams() {
                     {team.isHost ? "Đội trưởng" : team.participantStatus === "PAID" ? "Đã xác nhận" : team.participantStatus === "HOLD" ? "Đang giữ chỗ" : team.participantStatus === "WAITLISTED" ? `Danh sách chờ #${team.activePlayers + 1}` : teamStatusLabel(team.status)}
                   </span>
                   <div className="flex w-full flex-col items-start gap-2">
-                    <Button className="h-10 w-full flex-none" variant="primary" onClick={() => navigate(`/nguoi-choi/chi-tiet-doi-cua-toi?matchId=${team.id}`)}>
-                      Xem chi tiết đội
+                    <Button className="h-10 w-full flex-none" variant="primary" onClick={() => navigate(
+                      team.isHost
+                        ? `/nguoi-choi/quan-ly-doi?matchId=${team.id}`
+                        : `/nguoi-choi/chi-tiet-doi-cua-toi?matchId=${team.id}`,
+                    )}>
+                      {team.isHost ? "Quản lý đội" : "Xem chi tiết đội"}
                     </Button>
-                    {team.isHost && (
-                      <Button className="h-10 w-full flex-none" variant="secondary" onClick={() => navigate(`/nguoi-choi/quan-ly-doi?matchId=${team.id}`)}>
-                        Quản lý đội
+                    {["HOST", "HOLD", "PAID"].includes(team.participantStatus ?? "") && (
+                      <Button className="h-10 w-full flex-none" variant="secondary" onClick={() => navigate(`/nguoi-choi/nhom-chat-doi?matchId=${team.id}`)}>
+                        Nhóm chat đội{team.chatUnreadCount > 0 ? ` · ${team.chatUnreadCount} tin mới` : ""}
                       </Button>
                     )}
                     {team.needsReview && (

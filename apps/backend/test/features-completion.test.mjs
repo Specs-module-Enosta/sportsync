@@ -3,11 +3,11 @@ import { test } from "node:test";
 import { HTTPException } from "hono/http-exception";
 import worker from "../dist/worker.js";
 import { app } from "../dist/app.js";
-import { adminAuditQuerySchema, adminBroadcastSchema } from "../dist/modules/admin/admin.schema.js";
-import { createReviewSchema } from "../dist/modules/reviews/reviews.schema.js";
-import { createReview } from "../dist/modules/reviews/reviews.repository.js";
-import { broadcastNotifications } from "../dist/modules/admin/admin.repository.js";
-import { maintenanceWindow, publicSettings } from "../dist/modules/settings/settings.service.js";
+import { adminAuditQuerySchema, adminBroadcastSchema } from "../dist/modules/admin/admin/admin.schema.js";
+import { createReviewSchema } from "../dist/modules/player/reviews/reviews.schema.js";
+import { createReview } from "../dist/modules/player/reviews/reviews.repository.js";
+import { broadcastNotifications } from "../dist/modules/admin/admin/admin.repository.js";
+import { maintenanceWindow, publicSettings } from "../dist/modules/system/settings/settings.service.js";
 
 const uuid = "11111111-1111-4111-8111-111111111111";
 const baseSettings = {

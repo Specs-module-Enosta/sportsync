@@ -4,17 +4,18 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
 import worker from "../dist/worker.js";
 import { app } from "../dist/app.js";
-import { createVenueSchema, updateVenueSchema } from "../dist/modules/courts/courts.schema.js";
-import { adminVenueQuerySchema, venueDecisionSchema } from "../dist/modules/courts/admin-venues.schema.js";
-import { createVenue } from "../dist/modules/courts/courts.service.js";
-import { decideVenue } from "../dist/modules/courts/admin-venues.service.js";
-import { updateVenueById } from "../dist/modules/courts/courts.repository.js";
-import { availableSlots, createRoom } from "../dist/modules/matches/matches.repository.js";
+import { createVenueSchema, updateVenueSchema } from "../dist/modules/venue/courts/courts.schema.js";
+import { adminVenueQuerySchema, venueDecisionSchema } from "../dist/modules/venue/courts/admin-venues.schema.js";
+import { createVenue } from "../dist/modules/venue/courts/courts.service.js";
+import { decideVenue } from "../dist/modules/venue/courts/admin-venues.service.js";
+import { updateVenueById } from "../dist/modules/venue/courts/courts.repository.js";
+import { availableSlots, createRoom } from "../dist/modules/player/matches/matches.repository.js";
+import { venues } from "../dist/db/schema/venue/venues.js";
 
 const uuid = "11111111-1111-4111-8111-111111111111";
-const input = { name: "Court House", address: "1 Main St", areaName: "Center", city: "Da Nang" };
+const input = { name: "Court House", address: "1 Main St", areaName: "Center", city: "Da Nang", openTime: "00:00", closeTime: "24:00" };
 
-test("venue creation requires only identity fields; owner cannot submit a status", () => {
+test("venue creation requires identity and opening hours; owner cannot submit a status", () => {
   assert.deepEqual(createVenueSchema.parse(input), input);
   for (const body of [{ ...input, status: "ACTIVE" }, { ...input, address: " " }, {}]) {
     assert.equal(createVenueSchema.safeParse(body).success, false);
@@ -48,50 +49,81 @@ test("admin decision validates status and a nonblank rejection reason", () => {
   assert.equal(venueDecisionSchema.safeParse({ decision: "APPROVED" }).success, true);
 });
 
-test("owner registration stores authenticated owner and pending status, not client status", async () => {
+test("owner registration automatically approves a valid venue with authenticated owner", async () => {
   let saved;
-  const db = { insert: () => ({ values: (value) => {
-    saved = value;
+  const db = { transaction: (run) => run(db),
+    select: () => ({ from: () => ({ where: async () => [] }) }),
+    insert: (table) => ({ values: (value) => {
+    if (table === venues) saved = value;
     return { returning: async () => [{ id: uuid, ...value }] };
   } }) };
+  db.transaction = (run) => run(db);
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => Response.json([{ lat: "16.05", lon: "108.2" }]);
   try {
     const result = await createVenue(db, uuid, input);
     assert.equal(saved.ownerUserId, uuid);
-    assert.equal(saved.status, "PENDING_REVIEW");
+    assert.equal(saved.status, "ACTIVE");
     assert.equal(saved.latitude, 16.05);
     assert.equal(saved.longitude, 108.2);
-    assert.equal(result.status, "PENDING_REVIEW");
+    assert.equal(result.status, "ACTIVE");
+    assert.equal(result.openTime, "00:00");
+    assert.equal(result.closeTime, "24:00");
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test("editing an approved or rejected venue atomically returns it to review without touching bookings", async () => {
+test("owner registration persists the uploaded Cloudinary image reference", async () => {
+  let saved;
+  const db = { insert: (table) => ({ values: (value) => {
+    if (table === venues) saved = value;
+    return { returning: async () => [{ id: uuid, ...value }] };
+  } }) };
+  db.transaction = (run) => run(db);
+  const image = { imageUrl: "https://res.cloudinary.com/demo/image/upload/venue.jpg", imagePublicId: "sportsync/venues/test" };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json([{ lat: "16.05", lon: "108.2" }]);
+  try {
+    await createVenue(db, uuid, input, image);
+    assert.equal(saved.imageUrl, image.imageUrl);
+    assert.equal(saved.imagePublicId, image.imagePublicId);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("editing a venue keeps its status and suspension unchanged without touching bookings", async () => {
   let values;
   let where;
-  const db = { update: () => ({ set: (value) => {
+  let selectCalls = 0;
+  const tx = { select: () => ({ from: () => ({ where: async () => selectCalls++ === 0 ? [{ status: "ACTIVE" }] : [] }) }),
+    insert: () => ({ values: async () => undefined }),
+    update: () => ({ set: (value) => {
     values = value;
     return { where: (condition) => {
       where = condition;
-      return { returning: async () => [{ id: uuid, status: "PENDING_REVIEW" }] };
+      return { returning: async () => [{ id: uuid, status: "ACTIVE" }] };
     } };
   } }) };
+  const db = { transaction: (run) => run(tx) };
   await updateVenueById(db, uuid, uuid, { name: "New name" });
   const dialect = new PgDialect();
-  const statusSql = dialect.sqlToQuery(values.status).sql;
   const whereSql = dialect.sqlToQuery(where).sql;
-  assert.match(statusSql, /CASE WHEN .*status.* IN \('ACTIVE', 'INACTIVE'\) AND .*suspended_at.* IS NULL THEN 'PENDING_REVIEW' ELSE .*status.* END/);
   assert.match(whereSql, /owner_user_id/);
-  assert.deepEqual(Object.keys(values).sort(), ["name", "status"]);
+  assert.deepEqual(values, { name: "New name" });
 });
 
 test("admin decision is conditional on PENDING_REVIEW and maps outcomes", async () => {
   for (const [decision, status] of [["APPROVED", "ACTIVE"], ["REJECTED", "INACTIVE"]]) {
     let update;
     let audit;
-    const tx = {
+  let selectCalls = 0;
+  const tx = {
+      execute: async () => {},
+      select: () => ({ from: () => ({ where: async () => selectCalls++ === 0
+        ? [{ id: uuid, name: "Court House", ownerUserId: uuid }] : [] }) }),
+      insert: () => ({ values: async () => undefined }),
       update: () => ({ set: (values) => {
         update = values;
         return { where: (condition) => ({ returning: async () => {
@@ -101,7 +133,10 @@ test("admin decision is conditional on PENDING_REVIEW and maps outcomes", async 
           return [{ id: uuid, status: values.status }];
         } }) };
       } }),
-      insert: () => ({ values: (values) => { audit = values; return Promise.resolve(); } }),
+      insert: () => ({ values: (values) => {
+        if ("action" in values) audit = values;
+        return Promise.resolve();
+      } }),
     };
     const db = { transaction: (run) => run(tx) };
     const reason = decision === "REJECTED" ? "Location unverifiable" : "Checked documents";
@@ -139,8 +174,12 @@ test("match creation rejects a pending venue or inactive court before booking/pa
     ["PENDING_REVIEW", "ACTIVE"], ["INACTIVE", "ACTIVE"], ["ACTIVE", "MAINTENANCE"],
   ]) {
     let written = false;
-    const slot = { id: uuid, venueStatus, courtStatus };
-    const selectChain = { innerJoin: () => selectChain, where: async () => [slot] };
+    const slot = { id: uuid, courtId: uuid, venueId: uuid, venueStatus, courtStatus };
+    const rows = [slot];
+    const selectChain = {
+      innerJoin: () => selectChain, where: () => selectChain, orderBy: () => selectChain,
+      for: async () => [], then: (resolve, reject) => Promise.resolve(rows).then(resolve, reject),
+    };
     const tx = {
       execute: async () => {},
       select: () => ({ from: () => selectChain }),
@@ -154,7 +193,11 @@ test("match creation rejects a pending venue or inactive court before booking/pa
 });
 
 test("stale decisions conflict and missing venue returns 404", async () => {
-  const tx = { update: () => ({ set: () => ({ where: () => ({ returning: async () => [] }) }) }) };
+  const tx = {
+    execute: async () => {},
+    select: () => ({ from: () => ({ where: async () => [{ id: uuid, name: "Court House", ownerUserId: uuid }] }) }),
+    update: () => ({ set: () => ({ where: () => ({ returning: async () => [] }) }) }),
+  };
   const db = {
     transaction: (run) => run(tx),
     select: () => ({ from: () => ({ where: () => Promise.resolve([{ id: uuid }]) }) }),

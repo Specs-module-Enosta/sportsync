@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { createAdaptorServer } from "@hono/node-server"
 import { app } from "../dist/app.js";
+import { users } from "../dist/db/schema/system/users.js";
 import worker from "../dist/worker.js";
-import { signUpSchema } from "../dist/modules/auth/auth.schema.js";
-import { createAccount } from "../dist/modules/auth/auth.repository.js";
+import { signUpSchema } from "../dist/modules/system/auth/auth.schema.js";
+import { createAccount } from "../dist/modules/system/auth/auth.repository.js";
 
 let server;
 let baseUrl;
@@ -138,6 +139,22 @@ test("GET /users/me requires a signed session in Node and Worker", async () => {
   assert.deepEqual(await edge.json(), { error: "Authentication required" });
 });
 
+test("Node server and Worker validate the OTP request contract", async () => {
+  const body = JSON.stringify({ email: "invalid" });
+  const node = await fetch(`${baseUrl}/users/sendSignUpOtp`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: baseUrl },
+    body,
+  });
+  const edge = await worker.fetch(new Request("https://sportsync.test/users/sendSignUpOtp", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: "https://sportsync.test" },
+    body,
+  }), { AUTH_SECRET: "a".repeat(32) });
+  assert.equal(node.status, 400);
+  assert.equal(edge.status, 400);
+});
+
 test("notification history and FCM token registration require the signed session", async () => {
   const history = await worker.fetch(new Request("https://sportsync.test/notifications"), {
     AUTH_SECRET: "a".repeat(32),
@@ -164,34 +181,74 @@ test("sign-in validates malformed input before requiring the database", async ()
   assert.deepEqual(await response.json(), { error: "Validation failed" });
 });
 
-test("signup permits only player and venue owner roles, defaulting legacy clients to player", () => {
-  const input = { email: " Owner@Example.com ", password: "password-123" };
+test("signup permits only player and venue owner roles and requires verified email data", () => {
+  const input = {
+    email: " Owner@Example.com ", username: "owner", phone: "0905123456",
+    password: "password-123", verificationCode: "123456",
+  };
   assert.equal(signUpSchema.parse({ ...input, role: "VENUE_OWNER" }).role, "VENUE_OWNER");
   assert.equal(signUpSchema.parse({ ...input, role: "PLAYER" }).role, "PLAYER");
   assert.equal(signUpSchema.parse(input).role, "PLAYER");
   assert.equal(signUpSchema.parse(input).email, "owner@example.com");
+  assert.equal(signUpSchema.safeParse({ ...input, verificationCode: "bad" }).success, false);
   for (const role of ["ADMIN", "admin", "", null, 1]) {
     assert.equal(signUpSchema.safeParse({ ...input, role }).success, false);
   }
 });
 
-test("signup persists the validated venue owner role and an active account", async () => {
-  let values;
-  const db = {
+function fakeSignupDb() {
+  const writes = [];
+  const tx = {
     insert: () => ({
       values: (data) => {
-        values = data;
+        writes.push({ data });
         return { onConflictDoNothing: () => ({ returning: async () => [data] }) };
       },
     }),
   };
+  return { db: { transaction: async (run) => run(tx) }, writes };
+}
+
+test("signup persists the validated venue owner role and an active account", async () => {
+  const { db, writes } = fakeSignupDb();
   const user = await createAccount(db, {
     email: "owner@example.com", password: "password-123",
     passwordHash: "hashed", role: "VENUE_OWNER",
   });
-  assert.equal(values.role, "VENUE_OWNER");
-  assert.equal(values.status, "ACTIVE");
+  const userValues = writes[0].data;
+  assert.equal(userValues.role, "VENUE_OWNER");
+  assert.equal(userValues.status, "ACTIVE");
   assert.equal(user.role, "VENUE_OWNER");
+});
+
+test("signup creates the personal wallet in the same transaction as the account", async () => {
+  const { db, writes } = fakeSignupDb();
+  const user = await createAccount(db, {
+    email: "player@example.com", password: "password-123",
+    passwordHash: "hashed", role: "PLAYER",
+  });
+  assert.equal(writes.length, 3);
+  assert.equal(writes[1].data.userId, user.id);
+  assert.equal(writes[1].data.walletType, "PERSONAL");
+  assert.equal(writes[1].data.balance, undefined);
+});
+
+test("signup does not create a wallet when the email already exists", async () => {
+  const writes = [];
+  const tx = {
+    insert: () => ({
+      values: (data) => {
+        writes.push(data);
+        return { onConflictDoNothing: () => ({ returning: async () => [] }) };
+      },
+    }),
+  };
+  const user = await createAccount({ transaction: async (run) => run(tx) }, {
+    email: "taken@example.com", password: "password-123",
+    passwordHash: "hashed", role: "PLAYER",
+  });
+  assert.equal(user, undefined);
+  assert.equal(writes.length, 1);
 });
 
 test("signup rejects administrator registration on Node and Worker before database access", async () => {

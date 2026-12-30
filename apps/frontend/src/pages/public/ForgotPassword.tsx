@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { BrandLogo } from "@/ui/components/BrandLogo";
 import { Badge } from "@/ui/components/Badge";
@@ -25,10 +25,7 @@ function ForgotPassword() {
     try {
       await sendPasswordResetOtp(email.trim());
       navigate("/dat-lai-mat-khau", {
-        state: {
-          email: email.trim(),
-          notice: "Nếu tài khoản tồn tại, mã xác minh sẽ được gửi đến email.",
-        },
+        state: { email: email.trim(), notice: "Nếu tài khoản tồn tại, mã đặt lại mật khẩu sẽ được gửi đến email." },
       });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Không thể gửi mã đặt lại mật khẩu.");
@@ -96,27 +93,22 @@ function ForgotPassword() {
             >
               Quên mật khẩu
             </h1>
-            <span className="text-body font-body text-subtext-color">
+            <span
+              className="text-body font-body text-subtext-color"
+            >
               Nhập email đã đăng ký. Nếu tài khoản tồn tại, chúng tôi sẽ gửi mã xác minh.
             </span>
           </div>
           <form onSubmit={submit} className="flex w-full flex-col items-start gap-4">
-            <label htmlFor="forgot-email" className="flex w-full flex-col gap-1 text-body-bold font-body-bold text-default-font">
+            <label htmlFor="forgot-email" className="flex w-full flex-col gap-1 text-body-bold font-body-bold">
               Email
-              <input
-                id="forgot-email"
-                className="h-11 w-full rounded-md border border-solid border-neutral-border bg-default-background px-3 text-body font-body font-normal text-default-font outline-none placeholder:text-[#a3a3a3] focus-visible:outline-2 focus-visible:outline-brand-600"
-                placeholder="ban@email.com"
-                type="email"
-                autoComplete="email"
-                required
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-              />
+              <input id="forgot-email" className="h-11 w-full rounded-md border border-neutral-border bg-white px-3 font-normal outline-none focus-visible:outline-2 focus-visible:outline-brand-600"
+                placeholder="ban@email.com" type="email" autoComplete="email" required value={email}
+                onChange={(event) => setEmail(event.target.value)} />
             </label>
-            {error && <p role="alert" className="w-full text-body text-error-700">{error}</p>}
+            {error && <p role="alert" className="text-body text-error-700">{error}</p>}
             <Button className="h-12 w-full flex-none" type="submit" size="large" disabled={busy}>
-              {busy ? "Đang gửi mã…" : "Gửi mã xác minh"}
+              {busy ? "Đang gửi mã…" : "Gửi mã OTP"}
             </Button>
           </form>
           <div
@@ -127,7 +119,7 @@ function ForgotPassword() {
             >
               Đã nhớ mật khẩu?
             </span>
-            <Link to="/dang-nhap" className="text-body-bold font-body-bold text-brand-600 hover:underline">
+            <Link to="/dang-nhap" className="text-body-bold font-body-bold text-brand-600">
               Quay lại đăng nhập
             </Link>
           </div>

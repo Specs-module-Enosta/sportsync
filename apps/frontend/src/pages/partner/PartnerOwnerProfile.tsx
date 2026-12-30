@@ -9,6 +9,7 @@ import {
   getOwnerCourts,
   getOwnerProfile,
   getOwnerVenues,
+  todayVietnamDate,
   updateOwnerProfile,
   type OwnerCourt,
   type OwnerProfile,
@@ -46,7 +47,7 @@ function PartnerOwnerProfileContent() {
     Promise.all([
       getOwnerProfile(controller.signal),
       getOwnerVenues(controller.signal),
-      getOwnerCourts(controller.signal),
+      getOwnerCourts(controller.signal, { from: todayVietnamDate(), to: todayVietnamDate() }),
     ])
       .then(([ownerData, venueList, courtList]) => {
         setProfile(ownerData);
@@ -71,19 +72,20 @@ function PartnerOwnerProfileContent() {
     e.preventDefault();
     setError("");
     setNotice("");
-    const trimmedPhone = phone.trim();
-    if (trimmedPhone && !/^[0-9+\s()-]{8,20}$/.test(trimmedPhone)) {
-      setError("Số điện thoại không hợp lệ (tối thiểu 8 chữ số).");
+    const trimmedPhone = phone.trim().replace(/[\s()-]/g, "").replace(/^(?:\+84|0084)/, "0");
+    if (!/^0[35789]\d{8}$/.test(trimmedPhone)) {
+      setError("Vui lòng nhập số di động Việt Nam hợp lệ để sử dụng đăng nhập.");
       return;
     }
     setSaving(true);
     try {
       const updated = await updateOwnerProfile({
         displayName: displayName.trim(),
-        phone: trimmedPhone ? trimmedPhone : null,
+        phone: trimmedPhone,
         bio: bio.trim(),
       });
       setProfile(updated);
+      setPhone(updated.phone ?? "");
       setNotice("Đã lưu thông tin chủ sân thành công.");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Không thể lưu thông tin chủ sân.");
@@ -94,15 +96,7 @@ function PartnerOwnerProfileContent() {
 
   return (
     <div className="flex h-full min-h-screen w-full flex-col items-start bg-[#f2f7fd]">
-      <AppHeader mode="partner" />
-      <div className="flex w-full items-center justify-end gap-3 bg-white px-8 py-3 mobile:flex-wrap mobile:justify-start mobile:px-4">
-        <Button variant="secondary" onClick={() => navigate("/doi-tac/thong-tin-cum-san")}>
-          Thông tin cụm sân
-        </Button>
-        <Button variant="secondary" onClick={() => navigate("/doi-tac/san-bang-gia")}>
-          Sân &amp; bảng giá
-        </Button>
-      </div>
+      <AppHeader mode="partner" hasVenues={venues.length > 0} />
 
       <main className="mx-auto flex w-full max-w-[1120px] flex-col items-start gap-5 px-8 py-7 mobile:px-4">
         <div className="flex w-full flex-wrap items-center justify-between gap-3">
@@ -160,10 +154,15 @@ function PartnerOwnerProfileContent() {
               </label>
 
               <label className="flex w-full flex-col gap-1.5">
-                <span className="text-body-bold text-default-font">Email đăng nhập</span>
+                <span className="text-body-bold text-default-font">Tên đăng nhập</span>
+                <input className="w-full rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2.5"
+                  value={profile.username ?? ""} placeholder="Tài khoản cũ: đăng nhập bằng SĐT hoặc email" readOnly />
+              </label>
+              <label className="flex w-full flex-col gap-1.5">
+                <span className="text-body-bold text-default-font">Email (không bắt buộc)</span>
                 <input
                   className="w-full rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-body text-neutral-600"
-                  value={profile.email}
+                  value={profile.email ?? ""}
                   readOnly
                 />
               </label>
@@ -172,6 +171,8 @@ function PartnerOwnerProfileContent() {
                 <span className="text-body-bold text-default-font">Số điện thoại liên hệ</span>
                 <input
                   type="tel"
+                  required
+                  maxLength={24}
                   className="w-full rounded-xl border border-neutral-300 px-3.5 py-2.5 text-body text-default-font outline-none focus-visible:outline-2 focus-visible:outline-brand-600"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
@@ -191,9 +192,12 @@ function PartnerOwnerProfileContent() {
                 />
               </label>
 
-              <Button type="submit" disabled={saving}>
-                {saving ? "Đang lưu..." : "Lưu thông tin chủ sân"}
-              </Button>
+              <div className="flex flex-wrap gap-3">
+                <Button type="submit" disabled={saving}>
+                  {saving ? "Đang lưu..." : "Lưu thông tin chủ sân"}
+                </Button>
+                <Button type="button" variant="secondary" onClick={() => navigate("/doi-mat-khau")}>Đổi mật khẩu</Button>
+              </div>
             </form>
 
             <aside className="flex flex-col gap-5">

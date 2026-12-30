@@ -1,0 +1,7 @@
+# PR #24 conflict resolution (local)
+
+- Branch: `fix/auth-forgot-password-footer` (HEAD `92aaa21`); integrated `origin/staging` via an uncommitted merge. PR head remains `develop`, so this local resolution does not update GitHub until separately approved and applied.
+- Resolution: retained staging's reorganized backend modules, JWT sign-in, signup email OTP and frontend auth API; ported password-reset protections, legacy `RESET_REQUIRED` recovery, and auth-page footer exclusion from the PR. Updated documentation for the combined behavior.
+- Migration: retained the historical `0013_auth_email_otp.sql` and `0015_slim_slyde.sql` entries. Made `0015` additive/idempotent for databases already containing the table and `auth_version`; regenerated its snapshot from the combined staging schema. Did not connect to or migrate a database. Existing environment migration histories must be confirmed before deployment, especially if `0015` has run before the `staging` lineage.
+- Checks: backend `npm run lint` passed; `npm test` passed (226 pass, 3 skips requiring isolated `TEST_DATABASE_URL`); frontend `npm run typecheck`, `npm run lint`, and `npm run build` passed; `npx wrangler deploy --dry-run --env staging` passed. Tests use stubs for email delivery; no real provider or target database was exercised.
+- Review: no unresolved source conflict markers. Migration behavior against actual production/staging history and real email delivery remain unverified. No commit, push, PR update, deployment or database migration was performed.

@@ -1,5 +1,6 @@
 import { todayVietnamDate } from "./courts-api";
 import { validUuid } from "./matches-api";
+import type { MatchFormat } from "./create-team-draft";
 
 const API_BASE = (import.meta.env.VITE_API_URL || "/api").replace(/\/$/, "");
 const DATE_PATTERN = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -15,6 +16,7 @@ export interface PublicVenue {
   city: string;
   latitude: number | null;
   longitude: number | null;
+  imageUrl: string | null;
   courtCount: number;
   availableSlotCount: number;
   minPrice: number;
@@ -27,6 +29,7 @@ export interface PublicVenueSlot {
   courtName: string;
   sportCode: string;
   sportName: string;
+  matchFormats: string[];
   cutoffMinutes: number | null;
   startsAt: string;
   endsAt: string;
@@ -39,6 +42,7 @@ export interface PublicVenueDetails {
   address: string;
   areaName: string;
   city: string;
+  imageUrl: string | null;
   slots: PublicVenueSlot[];
 }
 
@@ -51,6 +55,7 @@ export class VenueApiError extends Error {
 export interface PublicVenueFilters {
   date: string;
   sport?: PublicVenueSport;
+  format?: MatchFormat;
   search?: string;
   area?: string;
   from?: string;
@@ -101,6 +106,10 @@ function parseVenue(value: unknown): PublicVenue {
     throw new Error("Dữ liệu sân đối tác không hợp lệ.");
   }
   const { latitude, longitude } = value;
+  const imageUrl = value.imageUrl;
+  if (imageUrl !== null && imageUrl !== undefined && typeof imageUrl !== "string") {
+    throw new Error("Dá»¯ liá»‡u sÃ¢n Ä‘á»‘i tÃ¡c khÃ´ng há»£p lá»‡.");
+  }
   const validLatitude = latitude === null || latitude === undefined ||
     (typeof latitude === "number" && Number.isFinite(latitude) && latitude >= -90 && latitude <= 90);
   const validLongitude = longitude === null || longitude === undefined ||
@@ -112,6 +121,7 @@ function parseVenue(value: unknown): PublicVenue {
     ...(value as unknown as PublicVenue),
     latitude: typeof latitude === "number" ? latitude : null,
     longitude: typeof longitude === "number" ? longitude : null,
+    imageUrl: typeof imageUrl === "string" ? imageUrl : null,
   };
 }
 
@@ -156,16 +166,31 @@ export async function getPublicVenueDetails(
       !Number.isFinite(Date.parse(slot.endsAt as string)) ||
       (slot.cutoffMinutes !== null &&
         (typeof slot.cutoffMinutes !== "number" || !Number.isSafeInteger(slot.cutoffMinutes) || slot.cutoffMinutes <= 0)) ||
-      typeof slot.price !== "number" || !Number.isSafeInteger(slot.price) || slot.price <= 0) {
+      typeof slot.price !== "number" || !Number.isSafeInteger(slot.price) || slot.price <= 0 ||
+      (slot.matchFormats !== undefined &&
+        (!Array.isArray(slot.matchFormats) || !slot.matchFormats.every((value) => typeof value === "string")))) {
       throw new Error("Dữ liệu khung giờ không hợp lệ.");
     }
-    return slot as unknown as PublicVenueSlot;
+    return {
+      ...(slot as unknown as PublicVenueSlot),
+      matchFormats: Array.isArray(slot.matchFormats)
+        ? (slot.matchFormats as string[]).filter((value) => typeof value === "string") : [],
+    };
   });
   return { id, name: venue.name as string, address: venue.address as string,
-    areaName: venue.areaName as string, city: venue.city as string, slots };
+    areaName: venue.areaName as string, city: venue.city as string,
+    imageUrl: typeof venue.imageUrl === "string" && venue.imageUrl ? venue.imageUrl : null, slots };
 }
 
-export async function createDirectBooking(courtSlotId: string): Promise<{ id: string; status: string; paymentStatus: string }> {
+export interface DirectBookingResult {
+  id: string;
+  status: "CONFIRMED";
+  paymentStatus: "COLLECTED";
+  paymentMethod: "WALLET";
+  walletBalance: number;
+}
+
+export async function createDirectBooking(courtSlotId: string): Promise<DirectBookingResult> {
   if (!validUuid(courtSlotId)) throw new Error("Khung giờ không hợp lệ.");
   const response = await fetch(`${API_BASE}/bookings/direct`, {
     method: "POST",
@@ -181,10 +206,19 @@ export async function createDirectBooking(courtSlotId: string): Promise<{ id: st
     throw new Error("Phản hồi đặt sân không hợp lệ.");
   }
   if (!isRecord(body) || !isRecord(body.booking) || !validUuid(body.booking.id as string) ||
-    body.booking.status !== "CONFIRMED" || body.booking.paymentStatus !== "UNCOLLECTED") {
+    body.booking.status !== "CONFIRMED" || body.booking.paymentStatus !== "COLLECTED" ||
+    body.booking.paymentMethod !== "WALLET" ||
+    typeof body.booking.walletBalance !== "number" || !Number.isFinite(body.booking.walletBalance) ||
+    body.booking.walletBalance < 0) {
     throw new Error("Phản hồi đặt sân không hợp lệ. Vui lòng kiểm tra lịch đặt trước khi thử lại.");
   }
-  return { id: body.booking.id as string, status: "CONFIRMED", paymentStatus: "UNCOLLECTED" };
+  return {
+    id: body.booking.id as string,
+    status: "CONFIRMED",
+    paymentStatus: "COLLECTED",
+    paymentMethod: "WALLET",
+    walletBalance: body.booking.walletBalance,
+  };
 }
 
 export async function getPublicVenues(
@@ -195,6 +229,7 @@ export async function getPublicVenues(
   if (invalid) throw new Error(invalid);
   const query = new URLSearchParams({ date: filters.date });
   if (filters.sport) query.set("sport", filters.sport);
+  if (filters.format) query.set("format", filters.format);
   if (filters.search?.trim()) query.set("search", filters.search.trim());
   if (filters.area?.trim()) query.set("area", filters.area.trim());
   if (filters.from) query.set("from", filters.from);

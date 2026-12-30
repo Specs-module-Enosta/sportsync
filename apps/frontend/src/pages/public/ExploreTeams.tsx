@@ -4,7 +4,9 @@ import { AppHeader } from "@/ui/components/AppHeader";
 import { Badge } from "@/ui/components/Badge";
 import { VenueCard } from "@/ui/components/VenueCard";
 import { formatVnd } from "@/lib/courts-api";
+import { sportBannerImage } from "@/lib/guest-format";
 import { formatVietnamDateTime, getOpenMatches, type OpenMatch } from "@/lib/matches-api";
+import { getPublicSos, type PublicSos } from "@/lib/public-discovery-api";
 import {
   getPublicVenues,
   todayVietnamVenueDate,
@@ -104,28 +106,33 @@ export default function ExploreTeams() {
   const [searchInput, setSearchInput] = useState("");
   const [submittedSearch, setSubmittedSearch] = useState("");
   const [selectedSport, setSelectedSport] = useState<PublicVenueSport | undefined>();
-  const [matchSport, setMatchSport] = useState<PublicVenueSport | undefined>();
-  const [matchDate, setMatchDate] = useState(today);
+  const [matchDate, setMatchDate] = useState("");
 
   const [matches, setMatches] = useState<OpenMatch[]>([]);
   const [matchesRevision, setMatchesRevision] = useState(0);
   const [matchesLoadedKey, setMatchesLoadedKey] = useState("");
   const [matchesError, setMatchesError] = useState("");
 
+  const [sosRequests, setSosRequests] = useState<PublicSos[]>([]);
+  const [sosRevision, setSosRevision] = useState(0);
+  const [sosLoadedRevision, setSosLoadedRevision] = useState(-1);
+  const [sosError, setSosError] = useState("");
+
   const [venues, setVenues] = useState<PublicVenue[]>([]);
   const [venuesRevision, setVenuesRevision] = useState(0);
   const [venuesLoadedKey, setVenuesLoadedKey] = useState("");
   const [venuesError, setVenuesError] = useState("");
 
-  const matchesRequestKey = `${matchSport ?? ""}|${matchDate}|${matchesRevision}`;
-  const matchesFiltered = Boolean(matchSport) || matchDate !== today;
+  const matchesRequestKey = `${selectedSport ?? ""}|${matchDate}|${matchesRevision}`;
+  const matchesFiltered = Boolean(selectedSport) || Boolean(matchDate);
   const matchesLoading = matchesLoadedKey !== matchesRequestKey;
+  const sosLoading = sosLoadedRevision !== sosRevision;
   const venuesRequestKey = `${today}|${selectedSport ?? ""}|${submittedSearch}|${venuesRevision}`;
   const venuesLoading = venuesLoadedKey !== venuesRequestKey;
 
   useEffect(() => {
     const controller = new AbortController();
-    getOpenMatches({ sport: matchSport, date: matchDate || undefined }, controller.signal)
+    getOpenMatches({ sport: selectedSport, date: matchDate || undefined }, controller.signal)
       .then((list) => {
         if (controller.signal.aborted) return;
         const sorted = [...list].sort(
@@ -145,7 +152,26 @@ export default function ExploreTeams() {
         if (!controller.signal.aborted) setMatchesLoadedKey(matchesRequestKey);
       });
     return () => controller.abort();
-  }, [matchSport, matchDate, matchesRequestKey]);
+  }, [selectedSport, matchDate, matchesRequestKey]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getPublicSos({}, controller.signal)
+      .then((requests) => {
+        if (controller.signal.aborted) return;
+        setSosRequests(requests);
+        setSosError("");
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        setSosRequests([]);
+        setSosError(cause instanceof Error ? cause.message : "Không thể tải danh sách SOS.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setSosLoadedRevision(sosRevision);
+      });
+    return () => controller.abort();
+  }, [sosRevision]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -183,34 +209,43 @@ export default function ExploreTeams() {
 
   function handleToggleSport(code: PublicVenueSport) {
     setSelectedSport((current) => (current === code ? undefined : code));
+    document.getElementById("open-matches")?.scrollIntoView({ behavior: "smooth" });
   }
 
-  const urgentMatches = matches.slice(0, 3);
+  const urgentMatches = sosRequests.slice(0, 3);
   const formattedToday = today.split("-").reverse().join("/");
+  const bannerSport = SPORT_CARDS.find((item) => item.code === selectedSport) ?? SPORT_CARDS[0];
 
   return (
     <div className="flex min-h-full w-full flex-col items-start bg-[#f7f9fc] font-['Be_Vietnam_Pro']">
       <AppHeader mode="player" />
       <main className="mx-auto flex w-full max-w-[1280px] flex-col items-start gap-14 px-10 py-9 mobile:gap-9 mobile:px-4 mobile:py-5">
         <section className="relative flex min-h-[400px] w-full flex-col items-start justify-center overflow-hidden rounded-[32px] bg-[#0b1120] px-14 py-12 mobile:min-h-[360px] mobile:px-6 mobile:py-8">
+          <img
+            key={bannerSport.code}
+            src={bannerSport.image}
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none absolute right-0 top-0 h-full w-[38%] rounded-r-[32px] object-cover mobile:relative mobile:order-last mobile:mt-6 mobile:h-[150px] mobile:w-full mobile:rounded-2xl"
+          />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -right-12 -top-20 h-[430px] w-[430px] rounded-full border border-solid border-[#19c5d94d] mobile:hidden"
+            className="pointer-events-none absolute -right-12 -top-20 z-[1] h-[430px] w-[430px] rounded-full border border-solid border-[#19c5d94d] mobile:hidden"
           />
-          <span className="rounded-full border border-white/15 bg-white/5 px-4 py-2 text-[14px] font-[600] leading-[20px] text-[#74e6f4]">
+          <span className="relative z-10 rounded-full border border-white/15 bg-white/5 px-4 py-2 text-[14px] font-[600] leading-[20px] text-[#74e6f4]">
             Cộng đồng thể thao Đà Nẵng · Kết nối trực tiếp
           </span>
-          <h1 className="mt-7 max-w-[760px] text-[58px] font-[800] leading-[60.32px] tracking-tight text-white mobile:text-[36px] mobile:leading-[41px]">
+          <h1 className="relative z-10 mt-7 w-[65%] max-w-[760px] text-[58px] font-[800] leading-[60.32px] tracking-tight text-white mobile:w-full mobile:text-[36px] mobile:leading-[41px]">
             Thêm một trận hay. Thêm vài người bạn mới.
           </h1>
-          <p className="mt-6 max-w-[720px] text-[18px] font-[400] leading-[28px] text-[#d2d9e5] mobile:text-[16px]">
+          <p className="relative z-10 mt-6 w-[65%] max-w-[720px] text-[18px] font-[400] leading-[28px] text-[#d2d9e5] mobile:w-full mobile:text-[16px]">
             Tìm đội cầu lông, Pickleball và bóng đá quanh thành phố. Chỉ hiển thị đội đang mở
             và sân đối tác đã được xác minh.
           </p>
 
           <form
             onSubmit={handleSearchSubmit}
-            className="mt-8 flex w-full max-w-[850px] items-center gap-3 mobile:flex-col mobile:items-stretch"
+            className="relative z-10 mt-8 flex w-[65%] max-w-[850px] items-center gap-3 mobile:w-full mobile:flex-col mobile:items-stretch"
             aria-label="Tìm kiếm sân hoặc đội tại Đà Nẵng"
           >
             <div className="flex h-[60px] min-w-0 flex-1 items-center gap-3 rounded-2xl bg-white px-5">
@@ -239,7 +274,7 @@ export default function ExploreTeams() {
           </form>
 
           <div
-            className="mt-5 flex flex-wrap items-center gap-3"
+            className="relative z-10 mt-5 flex w-[65%] flex-wrap items-center gap-3 mobile:w-full"
             data-layer-name="Quick Entry Actions"
           >
             <Link
@@ -295,7 +330,8 @@ export default function ExploreTeams() {
                   }`}
                 >
                   <img
-                    alt={sport.label}
+                    alt=""
+                    aria-hidden="true"
                     className="absolute inset-0 h-full w-full object-cover"
                     src={sport.image}
                   />
@@ -305,11 +341,6 @@ export default function ExploreTeams() {
                       <span className="rounded-lg bg-white/20 px-3 py-1.5 text-[12px] font-[700] leading-[16px] tracking-wider text-white">
                         {sport.badge}
                       </span>
-                      {active && (
-                        <span className="rounded-full bg-[#2888f0] px-3 py-1 text-[12px] font-[700] text-white">
-                          Đang lọc
-                        </span>
-                      )}
                     </div>
                     <h3 className="mt-6 text-[30px] font-[700] leading-[45px] text-white">
                       {sport.label}
@@ -322,6 +353,9 @@ export default function ExploreTeams() {
               );
             })}
           </div>
+          <p className="text-sm text-[#475467]">
+            Chọn môn để xem đội và sân phù hợp bên dưới. Bấm lại môn đã chọn để xem tất cả.
+          </p>
         </section>
 
         <section
@@ -346,7 +380,7 @@ export default function ExploreTeams() {
                 Tìm người gấp SOS · Thiếu thành viên
               </h2>
               <p className="text-[14px] font-[400] leading-[20px] text-neutral-600">
-                Hiển thị các trận mở đăng ký sắp diễn ra sớm nhất từ máy chủ để bạn kịp vào sân.
+                Chỉ hiển thị các tin SOS đang mở do đội trưởng đăng.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -365,19 +399,19 @@ export default function ExploreTeams() {
             </div>
           </div>
 
-          {matchesLoading ? (
+          {sosLoading ? (
             <p role="status" className="w-full rounded-2xl border border-error-200 bg-white p-5 text-sm text-neutral-700">
-              Đang kiểm tra các trận sắp diễn ra...
+              Đang kiểm tra tin SOS đang mở...
             </p>
-          ) : matchesError ? (
+          ) : sosError ? (
             <div
               role="alert"
               className="flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border border-error-200 bg-white p-5 text-sm text-error-700"
             >
-              <span>{matchesError}</span>
+              <span>{sosError}</span>
               <button
                 type="button"
-                onClick={() => setMatchesRevision((value) => value + 1)}
+                onClick={() => setSosRevision((value) => value + 1)}
                 className="rounded-lg border border-error-200 px-3 py-1.5 font-semibold text-error-700 underline focus-visible:outline-2 focus-visible:outline-error-600"
               >
                 Thử lại
@@ -389,7 +423,7 @@ export default function ExploreTeams() {
               className="flex w-full flex-wrap items-center justify-between gap-4 rounded-2xl border border-error-200 bg-white p-5"
             >
               <p className="text-sm text-neutral-700">
-                Hiện chưa có trận mở đăng ký nào sắp diễn ra. Bạn có thể đăng tin tìm người gấp hoặc tạo đội mới.
+                Hiện chưa có tin SOS đang mở. Đội trưởng có thể đăng tin tìm người gấp cho đội của mình.
               </p>
               <Link
                 to="/tao-doi-1-thong-tin-doi"
@@ -403,9 +437,9 @@ export default function ExploreTeams() {
               className="grid w-full grid-cols-3 items-stretch gap-4 mobile:grid-cols-1"
               data-layer-name="SOS Cards Grid"
             >
-              {urgentMatches.map((match) => (
+              {urgentMatches.map((request) => (
                 <article
-                  key={match.id}
+                  key={request.id}
                   className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-solid border-error-200 bg-white px-5 py-5 shadow-sm"
                 >
                   <div className="flex w-full flex-col items-start gap-2.5">
@@ -418,32 +452,32 @@ export default function ExploreTeams() {
                       </span>
                     </div>
                     <h3 className="break-all text-[16px] font-[700] leading-[22px] text-neutral-900">
-                      {teamTitle(match)}
+                      {request.sportName} tại {request.venueName} cần {Math.min(request.neededPlayers, request.maxPlayers - request.activePlayers)} người
                     </h3>
                     <div className="flex flex-wrap items-center gap-2">
-                      {sportBadge(match.sportCode, match.sportName)}
+                      {sportBadge(request.sportCode, request.sportName)}
                       <span className="text-[12px] font-[500] leading-[18px] text-neutral-600">
-                        {match.locationName}
+                        {request.venueName}
                       </span>
                     </div>
                     <p className="text-[13px] font-[500] leading-[18px] text-neutral-800">
-                      Giờ chơi: {formatVietnamDateTime(match.startsAt)}
+                      Giờ chơi: {formatVietnamDateTime(request.startsAt)}
                     </p>
                     <p className="text-[13px] font-[400] leading-[18px] text-neutral-600">
-                      Hạn tham gia: {formatVietnamDateTime(match.cutoffAt)}
+                      Hạn tham gia: {formatVietnamDateTime(request.cutoffAt)}
                     </p>
                   </div>
                   <div className="flex w-full items-center justify-between border-t border-solid border-neutral-100 pt-3">
                     <div className="flex flex-col items-start">
                       <span className="text-[14px] font-[700] leading-[20px] text-neutral-900">
-                        {formatDeposit(match.depositAmount)}
+                        {formatDeposit(request.depositAmount)}
                       </span>
                       <span className="text-[12px] font-[600] leading-[16px] text-error-700">
                         Tiền cọc giữ chỗ
                       </span>
                     </div>
                     <Link
-                      to={`/xac-nhan-tham-gia-doi?matchId=${encodeURIComponent(match.id)}`}
+                      to={`/xac-nhan-tham-gia-doi?matchId=${encodeURIComponent(request.matchRoomId)}`}
                       className="rounded-full bg-error-600 px-3.5 py-2 text-[13px] font-[600] leading-[18px] text-white transition hover:bg-error-700 focus-visible:outline-2 focus-visible:outline-error-600"
                     >
                       Nhận slot
@@ -471,14 +505,6 @@ export default function ExploreTeams() {
                 Dữ liệu trực tiếp từ máy chủ. Thông tin chi tiết sân và thành viên được xác nhận ở bước tiếp theo.
               </p>
             </div>
-            <button
-              type="button"
-              disabled={matchesLoading}
-              onClick={() => setMatchesRevision((value) => value + 1)}
-              className="rounded-xl border border-[#e5e7eb] bg-white px-4 py-2 text-sm font-[600] text-[#175bd8] transition hover:bg-[#eff8ff] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#175bd8]"
-            >
-              Cập nhật danh sách
-            </button>
           </div>
 
           <div
@@ -489,10 +515,10 @@ export default function ExploreTeams() {
               <div role="group" aria-label="Lọc đội theo môn thể thao" className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  aria-pressed={!matchSport}
-                  onClick={() => setMatchSport(undefined)}
+                  aria-pressed={!selectedSport}
+                  onClick={() => setSelectedSport(undefined)}
                   className={`rounded-full border px-4 py-2 text-sm font-[600] transition focus-visible:outline-2 focus-visible:outline-[#175bd8] ${
-                    !matchSport
+                    !selectedSport
                       ? "border-[#101828] bg-[#101828] text-white"
                       : "border-[#d0d5dd] bg-white text-[#344054] hover:bg-[#f9fafb]"
                   }`}
@@ -503,10 +529,10 @@ export default function ExploreTeams() {
                   <button
                     key={sport.code}
                     type="button"
-                    aria-pressed={matchSport === sport.code}
-                    onClick={() => setMatchSport(sport.code)}
+                    aria-pressed={selectedSport === sport.code}
+                    onClick={() => setSelectedSport(sport.code)}
                     className={`rounded-full border px-4 py-2 text-sm font-[600] transition focus-visible:outline-2 focus-visible:outline-[#175bd8] ${
-                      matchSport === sport.code
+                      selectedSport === sport.code
                         ? "border-[#101828] bg-[#101828] text-white"
                         : "border-[#d0d5dd] bg-white text-[#344054] hover:bg-[#f9fafb]"
                     }`}
@@ -544,14 +570,14 @@ export default function ExploreTeams() {
             {matchesFiltered && (
               <div className="flex w-full flex-wrap items-center justify-between gap-2">
                 <p className="text-sm text-[#475467]">
-                  Đang lọc theo môn và ngày đã chọn
+                  {selectedSport ? `Môn ${SPORT_CARDS.find((sport) => sport.code === selectedSport)?.label}` : "Tất cả môn"}
                   {matchDate ? ` · Ngày ${matchDate.split("-").reverse().join("/")}` : ""}.
                 </p>
                 <button
                   type="button"
                   onClick={() => {
-                    setMatchSport(undefined);
-                    setMatchDate(today);
+                    setSelectedSport(undefined);
+                    setMatchDate("");
                   }}
                   className="rounded-full border border-[#d0d5dd] bg-white px-4 py-2 text-sm font-[600] text-[#344054] hover:bg-[#f2f4f7] focus-visible:outline-2 focus-visible:outline-[#175bd8]"
                 >
@@ -593,8 +619,8 @@ export default function ExploreTeams() {
                 <button
                   type="button"
                   onClick={() => {
-                    setMatchSport(undefined);
-                    setMatchDate(today);
+                     setSelectedSport(undefined);
+                    setMatchDate("");
                   }}
                   className="rounded-xl border border-[#d0d5dd] bg-white px-4 py-2 text-sm font-[600] text-[#344054] hover:bg-[#f2f4f7] focus-visible:outline-2 focus-visible:outline-[#175bd8]"
                 >
@@ -768,22 +794,23 @@ export default function ExploreTeams() {
             <ul className="grid w-full grid-cols-3 gap-6 mobile:grid-cols-1">
               {venues.slice(0, 6).map((venue) => (
                 <li key={venue.id} className="flex flex-col">
-                  <VenueCard
-                    className="h-full cursor-default hover:shadow-sm [&>div:first-child]:bg-neutral-100"
-                    name={venue.name}
-                    location={`${venue.address}, ${venue.areaName}, ${venue.city}`}
-                    reviews={`${venue.courtCount} sân`}
-                    price={formatVnd(venue.minPrice)}
-                    priceUnit="/ khung giờ"
-                    availability={`${venue.availableSlotCount} khung giờ trống`}
-                    status={venue.availableSlotCount <= 2 ? "limited" : "open"}
-                    sports={venue.sports.map((item) => sportBadge(item.code, item.name))}
-                  />
                   <Link
                     to={`/chi-tiet-san?id=${encodeURIComponent(venue.id)}&date=${today}`}
-                    className="mt-2 inline-block self-start rounded-md px-2 py-1 text-sm font-[700] text-[#175bd8] underline focus-visible:outline-2 focus-visible:outline-[#175bd8]"
+                    aria-label={`Xem chi tiết sân ${venue.name}`}
+                    className="block h-full rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175bd8]"
                   >
-                    Xem lịch trống và chi tiết sân
+                    <VenueCard
+                      className="h-full [&>div:first-child]:bg-neutral-100"
+                      image={venue.imageUrl ?? undefined}
+                      name={venue.name}
+                      location={`${venue.address}, ${venue.areaName}, ${venue.city}`}
+                      reviews={`${venue.courtCount} sân`}
+                      price={formatVnd(venue.minPrice)}
+                      priceUnit="/ khung giờ"
+                      availability={`${venue.availableSlotCount} khung giờ trống`}
+                      status={venue.availableSlotCount <= 2 ? "limited" : "open"}
+                      sports={venue.sports.map((item) => sportBadge(item.code, item.name))}
+                    />
                   </Link>
                 </li>
               ))}
@@ -791,21 +818,24 @@ export default function ExploreTeams() {
           )}
         </section>
 
-        <section className="flex w-full items-center justify-between rounded-[28px] bg-[#0b1120] px-8 py-8 text-white mobile:flex-col mobile:items-start mobile:gap-4">
-          <div className="flex flex-col items-start">
-            <h2 className="text-[24px] font-[700] leading-[32px] text-white">
-              Một cộng đồng tốt bắt đầu từ một buổi chơi vui.
-            </h2>
-            <p className="mt-2 text-[14px] font-[400] leading-[20px] text-[#d2d9e5]">
-              Hẹn sân, chia sẻ chi phí rõ ràng và gặp thêm người cùng đam mê tại Đà Nẵng.
-            </p>
+        <section className="flex w-full flex-col gap-6 rounded-[28px] bg-[#0b1120] px-8 py-8 text-white mobile:px-5 mobile:py-6">
+          <div className="flex w-full items-center justify-between gap-6 mobile:flex-col mobile:items-start">
+            <div className="flex min-w-0 flex-1 flex-col items-start">
+              <h2 className="text-[24px] font-[700] leading-[32px] text-white">
+                Một cộng đồng tốt bắt đầu từ một buổi chơi vui.
+              </h2>
+              <p className="mt-2 text-[14px] font-[400] leading-[20px] text-[#d2d9e5]">
+                Hẹn sân, chia sẻ chi phí rõ ràng và gặp thêm người cùng đam mê tại Đà Nẵng.
+              </p>
+            </div>
+            <Link
+              to="/tao-doi-1-thong-tin-doi"
+              className="shrink-0 rounded-xl bg-[#2888f0] px-5 py-3 text-[14px] font-[700] leading-[20px] text-white transition hover:bg-[#175bd8] focus-visible:outline-2 focus-visible:outline-white"
+            >
+              Tạo đội của bạn
+            </Link>
           </div>
-          <Link
-            to="/tao-doi-1-thong-tin-doi"
-            className="shrink-0 rounded-xl bg-[#2888f0] px-5 py-3 text-[14px] font-[700] leading-[20px] text-white transition hover:bg-[#175bd8] focus-visible:outline-2 focus-visible:outline-white"
-          >
-            Tạo đội của bạn
-          </Link>
+          <img key={bannerSport.code} src={sportBannerImage(bannerSport.code)} alt="" aria-hidden="true" className="h-[180px] w-full rounded-2xl object-cover mobile:h-[150px]" />
         </section>
       </main>
     </div>

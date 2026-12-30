@@ -48,6 +48,7 @@ export interface PublicSos {
   matchRoomId: string;
   neededPlayers: number;
   radiusKm: number;
+  distanceKm: number | null;
   createdAt: string;
   sportCode: string;
   sportName: string;
@@ -137,6 +138,7 @@ function parseSos(value: unknown): PublicSos {
     matchRoomId: value.matchRoomId,
     neededPlayers: integer(value.neededPlayers, 1),
     radiusKm: integer(value.radiusKm, 1),
+    distanceKm: value.distanceKm === null ? null : numeric(value.distanceKm),
     createdAt: isoDate(value.createdAt),
     ...parseTeamFields(value),
   };
@@ -223,12 +225,18 @@ export async function getPublicTeam(id: string, signal?: AbortSignal): Promise<P
 export interface PublicSosFilters {
   sport?: PublicSportCode;
   radius?: 2 | 5 | 10;
+  lat?: number;
+  lng?: number;
 }
 
 export async function getPublicSos(filters: PublicSosFilters = {}, signal?: AbortSignal): Promise<PublicSos[]> {
   const params = new URLSearchParams();
   if (filters.sport) params.set("sport", filters.sport);
   if (filters.radius) params.set("radius", String(filters.radius));
+  if (filters.lat !== undefined && filters.lng !== undefined) {
+    params.set("lat", String(filters.lat));
+    params.set("lng", String(filters.lng));
+  }
   const query = params.toString();
   const response = await fetch(`${API_BASE}/public/sos${query ? `?${query}` : ""}`, { signal });
   if (!response.ok) return readError(response, `Không thể tải danh sách SOS (${response.status}).`);

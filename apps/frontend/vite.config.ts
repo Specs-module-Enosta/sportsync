@@ -14,8 +14,9 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://backend:3000',
-        // Preserve the browser's host/origin for the backend's trusted-origin checks.
+        target: process.env.BACKEND_PROXY_TARGET || 'http://127.0.0.1:8080',
+        // Preserve the browser's Host so backend trusted-origin checks match
+        // both localhost:3000 and 127.0.0.1:3000 during local development.
         changeOrigin: false,
         rewrite: (path) => path.replace(/^\/api/, ''),
       },

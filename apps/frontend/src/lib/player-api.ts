@@ -69,6 +69,7 @@ export interface PlayerTeam {
   cancelReason: string | null;
   refundTotal: number;
   pendingRefundCount: number;
+  chatUnreadCount: number;
 }
 
 export interface PlayerParticipant {
@@ -119,6 +120,12 @@ export interface PlayerTeamDetail {
   };
   participants: PlayerParticipant[];
   refunds: PlayerRefund[];
+  chat?: {
+    canChat: boolean;
+    canSend: boolean;
+    unreadCount: number;
+    lastMessage: { id: string; body: string; senderName: string; createdAt: string } | null;
+  };
 }
 
 export interface PlayerOverview {
@@ -254,14 +261,15 @@ export async function removeFromWaitlist(matchId: string, participantId: string)
   return request(`/players/teams/${encodeURIComponent(matchId)}/waitlist/${encodeURIComponent(participantId)}/remove`, "POST");
 }
 
-export async function getMySos(signal?: AbortSignal): Promise<PlayerSosRequest[]> {
-  const data = await request<{ requests: PlayerSosRequest[] }>("/players/sos", "GET", undefined, signal);
-  if (!isRecord(data) || !Array.isArray(data.requests)) throw new Error("Dữ liệu SOS không hợp lệ.");
-  return data.requests;
+export async function getMySos(signal?: AbortSignal): Promise<{ requests: PlayerSosRequest[]; postingFee: number }> {
+  const data = await request<{ requests: PlayerSosRequest[]; postingFee: number }>("/players/sos", "GET", undefined, signal);
+  if (!isRecord(data) || !Array.isArray(data.requests) ||
+    !Number.isSafeInteger(data.postingFee) || data.postingFee < 0) throw new Error("Dữ liệu SOS không hợp lệ.");
+  return data;
 }
 
-export async function createSos(input: { matchRoomId: string; neededPlayers: number; radiusKm: 2 | 5 | 10 }) {
-  return request<{ sos: PlayerSosRequest }>("/players/sos", "POST", input);
+export async function createSos(input: { matchRoomId: string; neededPlayers: number; radiusKm: 2 | 5 | 10; expectedFee: number }) {
+  return request<{ sos: { feeCharged: number } }>("/players/sos", "POST", input);
 }
 
 export async function closeSos(id: string) {

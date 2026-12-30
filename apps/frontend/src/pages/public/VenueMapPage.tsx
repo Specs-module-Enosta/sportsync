@@ -141,85 +141,87 @@ function VenueMapPage({ mode }: VenueMapPageProps) {
             ))}
           </select>
         </div>
-        <div className="w-full items-start gap-5 grid grid-cols-[360px_minmax(0,1fr)] mobile:grid-cols-1">
-          <aside className="flex grow shrink-0 basis-0 flex-col items-start gap-4">
-            <h2 className="w-full text-heading-3 font-heading-3 text-default-font">
+        <div className="grid w-full grid-cols-[360px_minmax(0,1fr)] items-start gap-5 mobile:grid-cols-1">
+          <aside className="flex h-[620px] min-h-0 flex-col items-start gap-3 mobile:h-auto">
+            <h2 className="w-full shrink-0 text-heading-3 font-heading-3 text-default-font">
               {loading ? "Đang tìm sân..." : `${filtered.length} sân đối tác đã duyệt`}
             </h2>
-            {loading ? (
-              <p role="status" className="w-full rounded-lg border border-solid border-neutral-border bg-white px-5 py-5 text-body font-body text-neutral-600">
-                Đang tải danh sách sân và khung giờ trống...
-              </p>
-            ) : error ? (
-              <div role="alert" className="flex w-full flex-wrap items-center gap-3 rounded-lg border border-solid border-error-200 bg-white px-5 py-5 text-body font-body text-error-700">
-                <span>{error}</span>
-                <button type="button" className="underline focus-visible:outline-2" onClick={() => setRevision((value) => value + 1)}>
-                  Thử lại
-                </button>
-              </div>
-            ) : filtered.length === 0 ? (
-              <p role="status" className="w-full rounded-lg border border-solid border-neutral-border bg-white px-5 py-5 text-body font-body text-neutral-600">
-                {venues.length === 0
-                  ? "Chưa có sân đối tác nào được duyệt."
-                  : "Không có sân phù hợp với bộ lọc. Hãy thử từ khóa hoặc môn khác."}
-              </p>
-            ) : (
-              filtered.map((venue) => {
-                const hasCoordinates = venue.latitude !== null && venue.longitude !== null;
-                const selected = selectedId === venue.id;
-                return (
-                  <article
-                    key={venue.id}
-                    className={`flex w-full flex-col items-start gap-3 rounded-lg border border-solid bg-white px-5 py-5 ${
-                      selected ? "border-brand-600 ring-1 ring-brand-600" : "border-neutral-border"
-                    }`}
-                  >
-                    <span className="w-full text-caption-bold font-caption-bold text-brand-700">
-                      Đối tác SportSync
-                    </span>
-                    <h3 className="w-full text-heading-3 font-heading-3 text-default-font">
-                      {venue.name}
-                    </h3>
-                    <p className="w-full text-body font-body text-neutral-600">
-                      {venue.areaName}, {venue.city}
-                    </p>
-                    <p className="w-full text-caption font-caption text-neutral-600">
-                      {venue.address}
-                    </p>
-                    <p className="w-full text-caption font-caption text-neutral-600">
-                      {venue.courtCount} sân · {venue.availableSlotCount > 0
-                        ? `${venue.availableSlotCount} khung giờ trống · từ ${formatVnd(venue.minPrice)}`
-                        : "Hôm nay chưa có giờ trống"}
-                    </p>
-                    <div className="flex w-full flex-col gap-2">
-                      <Button
-                        className="h-10 w-full flex-none"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          navigate(venueDetailPath(venue.id));
-                        }}
-                      >
-                        {venue.availableSlotCount > 0 ? "Xem sân và đặt giờ" : "Xem thông tin sân"}
-                      </Button>
-                      {hasCoordinates && (
+            <div className="flex min-h-0 w-full flex-1 flex-col gap-4 overflow-y-auto pr-2 mobile:max-h-[460px]">
+              {loading ? (
+                <p role="status" className="w-full rounded-lg border border-solid border-neutral-border bg-white px-5 py-5 text-body font-body text-neutral-600">
+                  Đang tải danh sách sân và khung giờ trống...
+                </p>
+              ) : error ? (
+                <div role="alert" className="flex w-full flex-wrap items-center gap-3 rounded-lg border border-solid border-error-200 bg-white px-5 py-5 text-body font-body text-error-700">
+                  <span>{error}</span>
+                  <button type="button" className="underline focus-visible:outline-2" onClick={() => setRevision((value) => value + 1)}>
+                    Thử lại
+                  </button>
+                </div>
+              ) : filtered.length === 0 ? (
+                <p role="status" className="w-full rounded-lg border border-solid border-neutral-border bg-white px-5 py-5 text-body font-body text-neutral-600">
+                  {venues.length === 0
+                    ? "Chưa có sân đối tác nào được duyệt."
+                    : "Không có sân phù hợp với bộ lọc. Hãy thử từ khóa hoặc môn khác."}
+                </p>
+              ) : (
+                filtered.map((venue) => {
+                  const hasCoordinates = venue.latitude !== null && venue.longitude !== null;
+                  const selected = selectedId === venue.id;
+                  return (
+                    <article
+                      key={venue.id}
+                      className={`flex w-full shrink-0 flex-col items-start gap-3 rounded-lg border border-solid bg-white px-5 py-5 ${
+                        selected ? "border-brand-600 ring-1 ring-brand-600" : "border-neutral-border"
+                      }`}
+                    >
+                      <span className="w-full text-caption-bold font-caption-bold text-brand-700">
+                        Đối tác SportSync
+                      </span>
+                      <h3 className="w-full text-heading-3 font-heading-3 text-default-font">
+                        {venue.name}
+                      </h3>
+                      <p className="w-full text-body font-body text-neutral-600">
+                        {venue.areaName}, {venue.city}
+                      </p>
+                      <p className="w-full text-caption font-caption text-neutral-600">
+                        {venue.address}
+                      </p>
+                      <p className="w-full text-caption font-caption text-neutral-600">
+                        {venue.courtCount} sân · {venue.availableSlotCount > 0
+                          ? `${venue.availableSlotCount} khung giờ trống · từ ${formatVnd(venue.minPrice)}`
+                          : "Hôm nay chưa có giờ trống"}
+                      </p>
+                      <div className="flex w-full flex-col gap-2">
                         <Button
-                          variant="secondary"
                           className="h-10 w-full flex-none"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setSelectedId(venue.id);
+                            navigate(venueDetailPath(venue.id));
                           }}
                         >
-                          {selected ? "Đang xem trên bản đồ" : "Xem trên bản đồ"}
+                          {venue.availableSlotCount > 0 ? "Xem sân và đặt giờ" : "Xem thông tin sân"}
                         </Button>
-                      )}
-                    </div>
-                  </article>
-                );
-              })
-            )}
+                        {hasCoordinates && (
+                          <Button
+                            variant="secondary"
+                            className="h-10 w-full flex-none"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedId(venue.id);
+                            }}
+                          >
+                            {selected ? "Đang xem trên bản đồ" : "Xem trên bản đồ"}
+                          </Button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })
+              )}
+            </div>
           </aside>
-          <section className="flex min-w-[0px] grow shrink-0 basis-0 flex-col items-start gap-4 overflow-hidden rounded-lg border border-solid border-neutral-border bg-[#edf1ed] px-5 py-5 relative mobile:row-start-1">
+          <section className="relative flex min-h-[620px] min-w-[0px] grow shrink-0 basis-0 flex-col items-start gap-4 overflow-hidden rounded-lg border border-solid border-neutral-border bg-[#edf1ed] px-5 py-5 mobile:row-start-1 mobile:min-h-0">
             <div className="flex w-full items-center justify-between gap-3">
               <h2 className="text-heading-3 font-heading-3 text-default-font">
                 Đà Nẵng

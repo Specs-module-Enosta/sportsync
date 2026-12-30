@@ -3,11 +3,12 @@ import { Link, useNavigate } from "react-router-dom";
 import { BrandLogo } from "@/ui/components/BrandLogo";
 import { Button } from "@/ui/components/Button";
 import { PasswordToggleButton } from "@/ui/components/PasswordToggleButton";
-import { signUp, type SignUpRole } from "@/lib/auth-api";
+import { sendSignupOtp, signUp, type SignUpRole } from "@/lib/auth-api";
 
 export default function SignUp() {
   const navigate = useNavigate();
   const [displayName, setDisplayName] = useState("");
+  const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [role, setRole] = useState<SignUpRole>("PLAYER");
@@ -16,8 +17,11 @@ export default function SignUp() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmation, setShowConfirmation] = useState(false);
   const [consent, setConsent] = useState(false);
+  const [verificationCode, setVerificationCode] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -28,8 +32,13 @@ export default function SignUp() {
       setError("Vui lòng nhập họ và tên.");
       return;
     }
-    if (!/^[0-9+\s()-]{8,20}$/.test(trimmedPhone)) {
-      setError("Số điện thoại không hợp lệ (tối thiểu 8 chữ số).");
+    if (!/^[a-z][a-z0-9_]{2,29}$/i.test(username.trim())) {
+      setError("Tên đăng nhập gồm 3–30 ký tự, bắt đầu bằng chữ cái, chỉ dùng chữ không dấu, số và dấu gạch dưới.");
+      return;
+    }
+    const canonicalPhone = trimmedPhone.replace(/[\s()-]/g, "").replace(/^(?:\+84|0084)/, "0");
+    if (!/^0[35789]\d{8}$/.test(canonicalPhone)) {
+      setError("Vui lòng nhập số di động Việt Nam hợp lệ (10 chữ số, hoặc đầu +84).");
       return;
     }
     if (password.length < 8 || new TextEncoder().encode(password).length > 72) {
@@ -47,11 +56,16 @@ export default function SignUp() {
     setBusy(true);
     setError("");
     try {
-      const account = await signUp(email.trim(), password, role, {
-        displayName: trimmedName,
-        phone: trimmedPhone,
+      if (!otpSent) {
+        await sendSignupOtp(email.trim());
+        setOtpSent(true);
+        setNotice("Nếu email có thể sử dụng, mã xác minh sẽ được gửi đến hộp thư.");
+        return;
+      }
+      const account = await signUp(email.trim(), password, role, verificationCode, {
+        displayName: trimmedName, phone: canonicalPhone, username: username.trim().toLowerCase(),
       });
-      navigate(account.role === "VENUE_OWNER" ? "/doi-tac/thong-tin-cum-san" : "/kham-pha-doi", { replace: true });
+      navigate(account.role === "VENUE_OWNER" ? "/doi-tac/tong-quan" : "/kham-pha-doi", { replace: true });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Không thể tạo tài khoản. Vui lòng thử lại.");
     } finally {
@@ -76,7 +90,7 @@ export default function SignUp() {
           <div>
             <h2 className="text-heading-2 font-heading-2 text-default-font">Tạo tài khoản SportSync</h2>
             <p className="mt-2 text-body font-body text-subtext-color">
-              Nhập họ tên, email, số điện thoại và mật khẩu để bắt đầu tham gia cộng đồng SportSync.
+              Nhập thông tin và xác minh email để tạo tài khoản SportSync.
             </p>
           </div>
           <form onSubmit={submit} className="flex flex-col gap-4">
@@ -96,7 +110,7 @@ export default function SignUp() {
               </div>
               {role === "VENUE_OWNER" && <p className="text-caption text-subtext-color">
                 Tài khoản có hiệu lực ngay. Bạn tự đăng ký cụm sân, khai báo sân và lịch trống;
-                quản trị viên duyệt cụm sân trước khi người chơi có thể đặt.
+                cụm sân được tự động duyệt sau khi đăng ký hợp lệ.
               </p>}
             </fieldset>
             <label htmlFor="sign-up-name" className="flex flex-col gap-1 text-body-bold font-body-bold">
@@ -106,13 +120,33 @@ export default function SignUp() {
                 onChange={(event) => setDisplayName(event.target.value)}
                 className="rounded-xl border border-neutral-border bg-white px-3.5 py-3 font-normal placeholder:text-neutral-400 focus-visible:outline-2 focus-visible:outline-brand-600" />
             </label>
+            <label htmlFor="sign-up-username" className="flex flex-col gap-1 text-body-bold font-body-bold">
+              Tên đăng nhập
+              <input id="sign-up-username" type="text" autoComplete="username" required minLength={3} maxLength={30}
+                pattern="[a-zA-Z][a-zA-Z0-9_]{2,29}" value={username} onChange={(event) => setUsername(event.target.value)}
+                placeholder="nguyenvana" className="rounded-xl border border-neutral-border bg-white px-3.5 py-3 font-normal" />
+              <span className="text-caption font-normal text-subtext-color">3–30 ký tự; chữ không dấu, số, dấu gạch dưới; bắt đầu bằng chữ cái.</span>
+            </label>
             <label htmlFor="sign-up-email" className="flex flex-col gap-1 text-body-bold font-body-bold">
               Email
               <input id="sign-up-email" type="email" autoComplete="email" required value={email}
                 placeholder="ban@email.com"
-                onChange={(event) => setEmail(event.target.value)}
+                onChange={(event) => {
+                  setEmail(event.target.value);
+                  setOtpSent(false);
+                  setVerificationCode("");
+                  setNotice("");
+                }}
                 className="rounded-xl border border-neutral-border bg-white px-3.5 py-3 font-normal placeholder:text-neutral-400 focus-visible:outline-2 focus-visible:outline-brand-600" />
             </label>
+            {otpSent && <label htmlFor="sign-up-code" className="flex flex-col gap-1 text-body-bold font-body-bold">
+              Mã xác minh email
+              <input id="sign-up-code" type="text" inputMode="numeric" autoComplete="one-time-code" required
+                pattern="[0-9]{6}" maxLength={6} value={verificationCode}
+                onChange={(event) => setVerificationCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                placeholder="Nhập mã 6 chữ số"
+                className="rounded-xl border border-neutral-border bg-white px-3.5 py-3 font-normal" />
+            </label>}
             <label htmlFor="sign-up-phone" className="flex flex-col gap-1 text-body-bold font-body-bold">
               Số điện thoại
               <input id="sign-up-phone" type="tel" autoComplete="tel" required value={phone}
@@ -141,12 +175,29 @@ export default function SignUp() {
             <label className="flex items-start gap-2 text-body font-body">
               <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)}
                 className="mt-1" required />
-              Tôi đồng ý với Điều khoản sử dụng và Chính sách bảo mật của SportSync.
+              <span>Tôi đồng ý với <Link to="/dieu-khoan-su-dung" target="_blank" rel="noopener noreferrer" className="text-brand-700 underline">Điều khoản sử dụng</Link> và <Link to="/chinh-sach-bao-mat" target="_blank" rel="noopener noreferrer" className="text-brand-700 underline">Chính sách bảo mật</Link> của SportSync.</span>
             </label>
+            {notice && <p role="status" className="text-body text-success-700">{notice}</p>}
             {error && <p role="alert" className="text-body text-error-700">{error}</p>}
             <Button type="submit" size="large" disabled={busy} className="w-full">
-              {busy ? "Đang tạo tài khoản…" : "Tạo tài khoản"}
+              {busy ? "Đang xử lý…" : otpSent ? "Xác minh và tạo tài khoản" : "Gửi mã xác minh"}
             </Button>
+            {otpSent && <button type="button" className="text-body text-brand-700 underline disabled:text-neutral-400"
+              disabled={busy} onClick={async () => {
+                setBusy(true);
+                setError("");
+                setNotice("");
+                try {
+                  await sendSignupOtp(email.trim());
+                  setNotice("Nếu email có thể sử dụng, mã xác minh sẽ được gửi đến hộp thư.");
+                } catch (cause) {
+                  setError(cause instanceof Error ? cause.message : "Không thể gửi mã xác minh.");
+                } finally {
+                  setBusy(false);
+                }
+              }}>
+              Gửi lại mã
+            </button>}
           </form>
           <p className="text-body font-body text-subtext-color">
             Đã có tài khoản? <Link className="font-semibold text-brand-700 underline" to="/dang-nhap">Đăng nhập</Link>

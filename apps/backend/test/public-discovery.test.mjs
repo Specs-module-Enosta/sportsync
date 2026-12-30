@@ -9,19 +9,19 @@ import {
   publicSosQuerySchema,
   publicTeamIdSchema,
   publicTeamQuerySchema,
-} from "../dist/modules/public-discovery/public-discovery.schema.js";
+} from "../dist/modules/public/public-discovery/public-discovery.schema.js";
 import {
   getPublicTeam,
   listPublicSos,
   listPublicTeams,
-} from "../dist/modules/public-discovery/public-discovery.service.js";
+} from "../dist/modules/public/public-discovery/public-discovery.service.js";
 import {
   publicSosStatement,
   publicTeamContributionsStatement,
   publicTeamDetailStatement,
   publicTeamMembersStatement,
   publicTeamsStatement,
-} from "../dist/modules/public-discovery/public-discovery.repository.js";
+} from "../dist/modules/public/public-discovery/public-discovery.repository.js";
 
 const uuid = "11111111-1111-4111-8111-111111111111";
 const now = new Date("2026-12-26T03:00:00.000Z");
@@ -47,8 +47,12 @@ test("public discovery schemas trim search and reject unknown or invalid values"
   assert.equal(publicTeamIdSchema.safeParse(uuid).success, true);
   assert.equal(publicTeamIdSchema.safeParse("not-a-uuid").success, false);
   assert.equal(publicSosQuerySchema.parse({ sport: "FOOTBALL", radius: "5" }).radius, 5);
+  assert.deepEqual(publicSosQuerySchema.parse({ lat: "16.05", lng: "108.22", radius: "2" }),
+    { lat: 16.05, lng: 108.22, radius: 2 });
   for (const invalid of [
     { unexpected: "x" }, { radius: "3" }, { radius: "05" }, { sport: "TENNIS" }, { radius: 5 },
+    { lat: "16.05" }, { lng: "108.22" }, { lat: "", lng: "108.22" },
+    { lat: "91", lng: "108" }, { lat: "16", lng: "-181" },
   ]) assert.equal(publicSosQuerySchema.safeParse(invalid).success, false, JSON.stringify(invalid));
 });
 
@@ -118,10 +122,28 @@ test("public SOS SQL returns only active open requests for visible open rooms", 
   assert.match(sql, /coalesce\(active\.active_players, 0\) < "match_rooms"\."max_players"/);
   assert.match(sql, /"sports"\."code" = \$\d+/);
   assert.match(sql, /"urgent_player_requests"\."radius_km" <= \$\d+/);
+  assert.match(sql, /NULL::numeric AS "distanceKm"/);
   assert.match(sql, /ORDER BY "court_slots"\."starts_at", "urgent_player_requests"\."created_at"[\s\S]+LIMIT 100/);
   assert.ok(params.includes("BADMINTON"));
   assert.ok(params.includes(5));
   assert.doesNotMatch(sql, /password_hash|"users"\."email"|"users"\."phone"|guest_phone|order_code|checkout_url|qr_code/);
+});
+
+test("public SOS with a location computes venue distance and respects posting and viewer radii", () => {
+  const { sql, params } = queryOf(publicSosStatement(
+    { sport: "FOOTBALL", radius: 5, lat: 16.05, lng: 108.22 }, now));
+  assert.match(sql, /CROSS JOIN LATERAL/);
+  assert.match(sql, /asin\(sqrt\(least\(1, greatest\(0,/);
+  assert.match(sql, /"venues"\."latitude" IS NOT NULL AND "venues"\."longitude" IS NOT NULL/);
+  assert.match(sql, /distance\.distance_km <= "urgent_player_requests"\."radius_km"/);
+  assert.match(sql, /distance\.distance_km <= \$\d+/);
+  assert.match(sql, /round\(distance\.distance_km::numeric, 1\) AS "distanceKm"/);
+  assert.ok(params.includes(16.05));
+  assert.ok(params.includes(108.22));
+  assert.ok(params.includes(5));
+  const withoutViewerRadius = queryOf(publicSosStatement({ lat: 16.05, lng: 108.22 }, now));
+  assert.match(withoutViewerRadius.sql, /distance\.distance_km <= "urgent_player_requests"\."radius_km"/);
+  assert.doesNotMatch(withoutViewerRadius.sql, /distance\.distance_km <= \$\d+/);
 });
 
 test("public repository and service map rows to public fields only", async () => {
@@ -162,7 +184,7 @@ test("public repository and service map rows to public fields only", async () =>
 
   const sosRow = {
     id: "22222222-2222-4222-8222-222222222222", matchRoomId: uuid, neededPlayers: "2",
-    radiusKm: "5", createdAt: "2026-12-26T02:30:00.000Z", sportCode: "BADMINTON",
+    radiusKm: "5", distanceKm: null, createdAt: "2026-12-26T02:30:00.000Z", sportCode: "BADMINTON",
     sportName: "Cầu lông", venueName: "Sân Cầu lông Tiên Sơn", areaName: "Hải Châu",
     city: "Đà Nẵng", courtName: "Sân 2", startsAt: "2026-12-26T11:00:00.000Z",
     endsAt: "2026-12-26T13:00:00.000Z", cutoffAt: "2026-12-26T10:30:00.000Z",
@@ -173,11 +195,15 @@ test("public repository and service map rows to public fields only", async () =>
   assert.equal(sos.requests[0].matchRoomId, uuid);
   assert.equal(sos.requests[0].neededPlayers, 2);
   assert.equal(sos.requests[0].radiusKm, 5);
+  assert.equal(sos.requests[0].distanceKm, null);
   assert.equal(sos.requests[0].activePlayers, 3);
   assert.equal(sos.requests[0].maxPlayers, 4);
   assert.equal(sos.requests[0].startDate, undefined);
   assert.equal("email" in sos.requests[0], false);
   assert.equal("phone" in sos.requests[0], false);
+  const located = await listPublicSos({ execute: async () => ({ rows: [{ ...sosRow, distanceKm: "1.7" }] }) },
+    { lat: 16.05, lng: 108.22 }, now);
+  assert.equal(located.requests[0].distanceKm, 1.7);
 });
 
 let server;
@@ -203,6 +229,10 @@ test("invalid public discovery requests return 400 before database access in Nod
     ["/public/sos?radius=3", "Invalid query"],
     ["/public/sos?sport=TENNIS", "Invalid query"],
     ["/public/sos?radius=2&radius=5", "Invalid query"],
+    ["/public/sos?lat=16.05", "Invalid query"],
+    ["/public/sos?lat=&lng=108.22", "Invalid query"],
+    ["/public/sos?lat=91&lng=108.22", "Invalid query"],
+    ["/public/sos?lat=16.05&lng=108.22&lng=108.23", "Invalid query"],
   ];
   for (const [path, message] of invalidPaths) {
     const node = await fetch(`${baseUrl}${path}`);
@@ -219,6 +249,7 @@ test("public discovery needs no session; valid input without DB yields 503 in No
     "/public/teams?search=%20court%20",
     `/public/teams/${uuid}`,
     "/public/sos?sport=FOOTBALL&radius=5",
+    "/public/sos?sport=FOOTBALL&radius=5&lat=16.05&lng=108.22",
   ];
   for (const path of validPaths) {
     const node = await fetch(`${baseUrl}${path}`);

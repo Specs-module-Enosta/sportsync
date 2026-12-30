@@ -1,27 +1,35 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AppHeader } from "@/ui/components/AppHeader";
 import { Button } from "@/ui/components/Button";
 import {
-  autoGenerateWeekSlots,
+  ensureOwnerWeekSlots,
   formatVnd,
   formatVietnamTimeRange,
-  getCourtSchedule,
   getOwnerCourts,
+  lockCourtSlot,
   removeCourtSlot,
-  saveCourtSchedule,
   todayVietnamDate,
   updateCourt,
   updateCourtSlot,
+  unlockCourtSlot,
   vietnamDatePart,
-  type CourtSchedule,
   type OwnerCourt,
   type OwnerCourtSlot,
 } from "@/lib/courts-api";
 
 type CalendarView = "day" | "week" | "month";
+
+const LOCK_REASON = "Chủ sân khóa khung giờ";
+
+function slotStatusLabel(slot: OwnerCourtSlot): string {
+  if (slot.availability === "BOOKED") return "Đã đặt";
+  if (slot.outsideOpeningHours) return "Đóng cửa";
+  if (slot.availability === "LOCKED") return "Đã khóa";
+  return "Trống";
+}
 
 interface EnrichedSlot extends OwnerCourtSlot {
   courtId: string;
@@ -31,61 +39,13 @@ interface EnrichedSlot extends OwnerCourtSlot {
   venueName: string;
 }
 
-const HOURS = Array.from({ length: 17 }, (_, i) => i + 6); // 06:00 -> 22:00
+const HOURS = Array.from({ length: 24 }, (_, i) => i); // 00:00 -> 24:00
+function isHourClosed(court: OwnerCourt | undefined, hour: number): boolean {
+  if (!court) return true;
+  const minutes = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
+  return (hour + 1) * 60 <= minutes(court.venue.openTime) || hour * 60 >= minutes(court.venue.closeTime);
+}
 const WEEKDAY_HEADERS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
-const SCHEDULE_WEEKDAYS = [
-  { dayOfWeek: 1, label: "Thứ 2" },
-  { dayOfWeek: 2, label: "Thứ 3" },
-  { dayOfWeek: 3, label: "Thứ 4" },
-  { dayOfWeek: 4, label: "Thứ 5" },
-  { dayOfWeek: 5, label: "Thứ 6" },
-  { dayOfWeek: 6, label: "Thứ 7" },
-  { dayOfWeek: 0, label: "Chủ nhật" },
-];
-
-interface ScheduleDayDraft {
-  dayOfWeek: number;
-  selected: boolean;
-  openTime: string;
-  closeTime: string;
-  durationMinutes: string;
-  price: string;
-}
-
-function emptyScheduleDays(): ScheduleDayDraft[] {
-  return SCHEDULE_WEEKDAYS.map(({ dayOfWeek }) => ({
-    dayOfWeek,
-    selected: false,
-    openTime: "06:00",
-    closeTime: "22:00",
-    durationMinutes: "60",
-    price: "",
-  }));
-}
-
-function scheduleDaysFromSaved(saved: CourtSchedule | null): ScheduleDayDraft[] {
-  return SCHEDULE_WEEKDAYS.map(({ dayOfWeek }) => {
-    const found = saved?.days.find((day) => day.dayOfWeek === dayOfWeek);
-    if (!found) {
-      return {
-        dayOfWeek,
-        selected: false,
-        openTime: "06:00",
-        closeTime: "22:00",
-        durationMinutes: "60",
-        price: "",
-      };
-    }
-    return {
-      dayOfWeek,
-      selected: true,
-      openTime: found.openTime,
-      closeTime: found.closeTime,
-      durationMinutes: String(found.durationMinutes),
-      price: String(found.price),
-    };
-  });
-}
 
 function toDateObj(dateStr: string): Date {
   return new Date(`${dateStr}T12:00:00+07:00`);
@@ -189,15 +149,7 @@ function PartnerAvailabilityMaintenance() {
   const [reloadKey, setReloadKey] = useState(0);
   const [loadedKey, setLoadedKey] = useState(-1);
   const loading = loadedKey !== reloadKey;
-
-  // Per-court automatic schedule draft (applies to the selected single court)
-  const [scheduleEnabled, setScheduleEnabled] = useState(false);
-  const [scheduleDays, setScheduleDays] = useState<ScheduleDayDraft[]>(emptyScheduleDays);
-  const [closedDates, setClosedDates] = useState<string[]>([]);
-  const [loadedScheduleKey, setLoadedScheduleKey] = useState("");
-  const [scheduleError, setScheduleError] = useState("");
-  const [manualStartDate, setManualStartDate] = useState(today);
-  const [manualDays, setManualDays] = useState<number>(7);
+  const ensuredRef = useRef(false);
 
   const [editingSlotKey, setEditingSlotKey] = useState<string | null>(null);
   const [editingPrice, setEditingPrice] = useState("");
@@ -207,8 +159,18 @@ function PartnerAvailabilityMaintenance() {
 
   useEffect(() => {
     const controller = new AbortController();
-    getOwnerCourts(controller.signal)
+    const dates = view === "day"
+      ? [anchorDate, anchorDate]
+      : view === "week"
+        ? [getWeekDates(anchorDate)[0]!, getWeekDates(anchorDate)[6]!]
+        : (() => {
+            const cells = getMonthGridDates(anchorDate);
+            return [cells[0]!.dateStr, cells[cells.length - 1]!.dateStr];
+          })();
+    const range = { from: dates[0], to: dates[1] };
+    getOwnerCourts(controller.signal, range)
       .then((list) => {
+        if (controller.signal.aborted) return;
         setCourts(list);
         setError("");
       })
@@ -219,8 +181,19 @@ function PartnerAvailabilityMaintenance() {
       .finally(() => {
         if (!controller.signal.aborted) setLoadedKey(reloadKey);
       });
+    if (!ensuredRef.current) {
+      void ensureOwnerWeekSlots(controller.signal)
+        .then(() => {
+          ensuredRef.current = true;
+          return getOwnerCourts(controller.signal, range);
+        })
+        .then((list) => {
+          if (!controller.signal.aborted) setCourts(list);
+        })
+        .catch(() => undefined);
+    }
     return () => controller.abort();
-  }, [reloadKey]);
+  }, [reloadKey, anchorDate, view]);
 
   // Distinct venues & sports owned by this partner
   const venues = Array.from(
@@ -244,30 +217,6 @@ function PartnerAvailabilityMaintenance() {
       : filteredCourts.filter((c) => c.id === selectedCourtId);
 
   const singleCourt = activeCourts.length === 1 && selectedCourtId !== "ALL" ? activeCourts[0]! : null;
-  const singleCourtId = singleCourt?.id ?? null;
-  const scheduleRequestKey = singleCourtId ? `${singleCourtId}|${reloadKey}` : "";
-  const scheduleLoading = Boolean(singleCourtId) && loadedScheduleKey !== scheduleRequestKey;
-
-  useEffect(() => {
-    if (!singleCourtId) return;
-    const controller = new AbortController();
-    getCourtSchedule(singleCourtId, controller.signal)
-      .then((saved) => {
-        if (controller.signal.aborted) return;
-        setScheduleEnabled(Boolean(saved?.enabled));
-        setScheduleDays(scheduleDaysFromSaved(saved));
-        setClosedDates(saved?.closedDates ?? []);
-        setScheduleError("");
-      })
-      .catch((cause: unknown) => {
-        if (controller.signal.aborted) return;
-        setScheduleError(cause instanceof Error ? cause.message : "Không thể tải mẫu lịch.");
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoadedScheduleKey(scheduleRequestKey);
-      });
-    return () => controller.abort();
-  }, [singleCourtId, scheduleRequestKey]);
 
   // Flatten and index all slots across activeCourts by YYYY-MM-DD
   const slotsByDate = new Map<string, EnrichedSlot[]>();
@@ -309,68 +258,6 @@ function PartnerAvailabilityMaintenance() {
     return `Tháng ${Number(m)} / ${y}`;
   }
 
-  async function handleSaveSchedule(e: React.FormEvent) {
-    e.preventDefault();
-    if (!singleCourt) return;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      const enabledDays = scheduleDays
-        .filter((d) => d.selected)
-        .map((d) => ({
-          dayOfWeek: d.dayOfWeek,
-          openTime: d.openTime,
-          closeTime: d.closeTime,
-          durationMinutes: Number(d.durationMinutes),
-          price: Number(d.price),
-        }));
-      await saveCourtSchedule(singleCourt.id, {
-        enabled: scheduleEnabled,
-        days: enabledDays,
-        closedDates,
-      });
-      setNotice(`Đã lưu mẫu lịch tự động cho ${singleCourt.name}.`);
-      setReloadKey((k) => k + 1);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Không thể lưu mẫu lịch tự động.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleAutoGenerateWeek(e: React.FormEvent) {
-    e.preventDefault();
-    if (activeCourts.length === 0) return;
-    setError("");
-    setNotice("");
-
-    setBusy(true);
-    try {
-      const results = await Promise.all(
-        activeCourts.map((court) =>
-          autoGenerateWeekSlots(court.id, {
-            startDate: manualStartDate,
-            days: manualDays,
-          }),
-        ),
-      );
-      const totalCreated = results.reduce((sum, r) => sum + r.createdCount, 0);
-      const totalSkipped = results.reduce((sum, r) => sum + r.skippedCount, 0);
-      const first = results[0]!;
-      setNotice(
-        `Đã tự động mở ${totalCreated} khung giờ cho ${activeCourts.length} sân từ ${first.startDate} đến ${first.endDate}${
-          totalSkipped > 0 ? ` (bỏ qua ${totalSkipped} khung đã có sẵn)` : ""
-        }.`,
-      );
-      setReloadKey((k) => k + 1);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Không thể tự động tạo lịch tuần.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function handleSaveSlotPrice(slot: EnrichedSlot) {
     const priceNum = Number(editingPrice);
     if (!Number.isFinite(priceNum) || priceNum <= 0) {
@@ -407,6 +294,26 @@ function PartnerAvailabilityMaintenance() {
     }
   }
 
+  async function handleToggleSlotLock(slot: EnrichedSlot) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      if (slot.availability === "LOCKED") {
+        await unlockCourtSlot(slot.courtId, slot.id);
+        setNotice(`Đã mở khóa khung giờ của ${slot.courtName}.`);
+      } else {
+        await lockCourtSlot(slot.courtId, slot.id, { reason: LOCK_REASON });
+        setNotice(`Đã khóa khung giờ của ${slot.courtName}.`);
+      }
+      setReloadKey((k) => k + 1);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Không thể đổi trạng thái khóa khung giờ.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleToggleCourtMaintenance(court: OwnerCourt) {
     const nextStatus = court.status === "MAINTENANCE" ? "ACTIVE" : "MAINTENANCE";
     setBusy(true);
@@ -430,14 +337,6 @@ function PartnerAvailabilityMaintenance() {
   return (
     <div className="flex h-full min-h-screen w-full flex-col items-start bg-[#f2f7fd]">
       <AppHeader mode="partner" />
-      <div className="flex w-full items-center justify-end gap-3 bg-white px-8 py-3 mobile:flex-wrap mobile:justify-start mobile:px-4">
-        <Button variant="secondary" onClick={() => navigate("/doi-tac/tong-quan")}>
-          Tổng quan
-        </Button>
-        <Button variant="secondary" onClick={() => navigate("/doi-tac/san-bang-gia")}>
-          Sân &amp; bảng giá
-        </Button>
-      </div>
 
       <main className="mx-auto flex w-full max-w-[1400px] flex-col items-start gap-5 px-6 py-6 mobile:px-4">
         <div className="flex w-full flex-wrap items-center justify-between gap-3">
@@ -447,11 +346,11 @@ function PartnerAvailabilityMaintenance() {
                 Lịch đa sân &amp; khung giờ trống
               </h1>
               <span className="rounded-full border border-success-300 bg-success-50 px-3 py-1 text-caption-bold text-success-800">
-                Tự động duy trì 7 ngày tới
+                Tự động mở lịch 30 ngày · Khung 30 phút
               </span>
             </div>
             <p className="text-body font-body text-neutral-600">
-              Hệ thống tự động mở lịch cuốn chiếu 7 ngày cho mọi sân đang hoạt động — không cần tạo thủ công hằng ngày.
+              Hệ thống tự động sinh khung giờ 30 phút theo giờ hoạt động của cụm sân cho 30 ngày tới. Mặc định 00:00–24:00; ngoài giờ đóng cửa sẽ khóa.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3 text-caption">
@@ -462,6 +361,10 @@ function PartnerAvailabilityMaintenance() {
             <span className="flex items-center gap-1.5">
               <span className="inline-block h-3 w-3 rounded-sm border border-brand-300 bg-brand-100" />
               Đã đặt
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="inline-block h-3 w-3 rounded-sm border border-warning-300 bg-warning-100" />
+              Đã khóa
             </span>
             <span className="flex items-center gap-1.5">
               <span className="inline-block h-3 w-3 rounded-sm border border-neutral-300 bg-neutral-100" />
@@ -667,22 +570,25 @@ function PartnerAvailabilityMaintenance() {
                                 <div
                                   key={`${court.id}-${hour}`}
                                   onClick={() => setSelectedCourtId(court.id)}
-                                  className="flex min-h-[44px] cursor-pointer flex-col gap-1 border-l border-neutral-border p-1 hover:bg-neutral-50"
-                                >
+                                   className="flex min-h-[44px] cursor-pointer flex-col gap-1 border-l border-neutral-border p-1 hover:bg-neutral-50"
+                                 >
+                                  {isHourClosed(court, hour) && cellSlots.length === 0 &&
+                                    <span className="rounded bg-neutral-100 px-2 py-1 text-caption text-neutral-500">Đóng cửa · Đã khóa</span>}
                                   {cellSlots.map((slot) => {
-                                    const isBooked = slot.availability === "BOOKED";
+                                    const tone =
+                                      slot.availability === "BOOKED"
+                                        ? "bg-brand-100 text-brand-800"
+                                        : slot.availability === "LOCKED"
+                                          ? "bg-warning-100 text-warning-800"
+                                          : "bg-success-100 text-success-800";
                                     return (
                                       <div
                                         key={slot.id}
-                                        title={`${court.name} · ${formatVietnamTimeRange(slot.startsAt, slot.endsAt)} · ${formatVnd(slot.price)}`}
-                                        className={`rounded px-2 py-1 text-[11px] leading-tight ${
-                                          isBooked
-                                            ? "bg-brand-100 text-brand-800"
-                                            : "bg-success-100 text-success-800"
-                                        }`}
+                                        title={`${court.name} · ${formatVietnamTimeRange(slot.startsAt, slot.endsAt)} · ${formatVnd(slot.price)}${slot.lockReason ? ` · ${slot.lockReason}` : ""}`}
+                                        className={`rounded px-2 py-1 text-[11px] leading-tight ${tone}`}
                                       >
                                         <div className="font-semibold">
-                                          {isBooked ? "Đã đặt" : "Trống"} · {formatShortPrice(slot.price)}
+                                          {slotStatusLabel(slot)} · {formatShortPrice(slot.price)}
                                         </div>
                                         <div className="text-[10px] opacity-80">
                                           {formatVietnamTimeRange(slot.startsAt, slot.endsAt)}
@@ -722,10 +628,11 @@ function PartnerAvailabilityMaintenance() {
                               </div>
                               <div className="flex min-h-[52px] flex-wrap items-center gap-2 p-2">
                                 {hourSlots.length === 0 ? (
-                                  <span className="text-caption text-neutral-400">Chưa mở khung giờ</span>
+                                  <span className="text-caption text-neutral-400">{isHourClosed(activeCourts[0], hour) ? "Đóng cửa · Đã khóa" : "Chưa mở khung giờ"}</span>
                                 ) : (
                                   hourSlots.map((slot) => {
                                     const isBooked = slot.availability === "BOOKED";
+                                    const isLocked = slot.availability === "LOCKED";
                                     const isEditing = editingSlotKey === slot.id;
                                     return (
                                       <div
@@ -733,16 +640,27 @@ function PartnerAvailabilityMaintenance() {
                                         className={`flex w-full flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 ${
                                           isBooked
                                             ? "border-brand-200 bg-brand-50 text-brand-700"
-                                            : "border-success-200 bg-success-50 text-success-800"
+                                            : isLocked
+                                              ? "border-warning-200 bg-warning-50 text-warning-800"
+                                              : "border-success-200 bg-success-50 text-success-800"
                                         }`}
                                       >
                                         <div>
                                           <span className="text-body-bold">
                                             {formatVietnamTimeRange(slot.startsAt, slot.endsAt)}
                                           </span>{" "}
-                                          · {isBooked ? "Đã đặt" : "Trống"} · {formatVnd(slot.price)}
+                                          · {slotStatusLabel(slot)} · {formatVnd(slot.price)}
                                         </div>
-                                        {!isBooked && (
+                                        {isLocked && !slot.outsideOpeningHours && (
+                                          <Button
+                                            variant="secondary"
+                                            disabled={busy}
+                                            onClick={() => handleToggleSlotLock(slot)}
+                                          >
+                                            Mở khóa
+                                          </Button>
+                                        )}
+                                        {!isBooked && !isLocked && (
                                           <div className="flex items-center gap-2">
                                             {isEditing ? (
                                               <>
@@ -772,6 +690,13 @@ function PartnerAvailabilityMaintenance() {
                                                   }}
                                                 >
                                                   Sửa giá
+                                                </Button>
+                                                <Button
+                                                  variant="secondary"
+                                                  disabled={busy}
+                                                  onClick={() => handleToggleSlotLock(slot)}
+                                                >
+                                                  Khóa
                                                 </Button>
                                                 <Button
                                                   variant="secondary"
@@ -841,8 +766,11 @@ function PartnerAvailabilityMaintenance() {
                             const cellSlots = (slotsByDate.get(dStr) ?? []).filter(
                               (s) => vietnamHour(s.startsAt) === hour,
                             );
-                            const avail = cellSlots.filter((s) => s.availability === "AVAILABLE").length;
-                            const booked = cellSlots.length - avail;
+                            const availCourts = new Set(
+                              cellSlots.filter((s) => s.availability === "AVAILABLE").map((s) => s.courtId),
+                            ).size;
+                            const locked = cellSlots.filter((s) => s.availability === "LOCKED").length;
+                            const booked = cellSlots.filter((s) => s.availability === "BOOKED").length;
                             return (
                               <div
                                 key={`${dStr}-${hour}`}
@@ -852,17 +780,24 @@ function PartnerAvailabilityMaintenance() {
                                 }}
                                 className="flex min-h-[42px] cursor-pointer flex-col gap-1 border-l border-neutral-border p-1 hover:bg-neutral-50"
                               >
+                                {activeCourts.length > 0 && activeCourts.every((court) => isHourClosed(court, hour)) && cellSlots.length === 0 &&
+                                  <span className="rounded bg-neutral-100 px-1.5 py-1 text-[11px] text-neutral-500">Đóng cửa · Đã khóa</span>}
                                 {activeCourts.length > 1 ? (
                                   cellSlots.length > 0 && (
                                     <div className="flex flex-col gap-0.5">
-                                      {avail > 0 && (
+                                      {availCourts > 0 && (
                                         <span className="rounded bg-success-100 px-1.5 py-0.5 text-[10px] font-semibold text-success-800">
-                                          {avail} sân trống
+                                          {availCourts} sân trống
                                         </span>
                                       )}
                                       {booked > 0 && (
                                         <span className="rounded bg-brand-100 px-1.5 py-0.5 text-[10px] font-semibold text-brand-800">
-                                          {booked} đã đặt
+                                          {booked} khung đặt
+                                        </span>
+                                      )}
+                                      {locked > 0 && (
+                                        <span className="rounded bg-warning-100 px-1.5 py-0.5 text-[10px] font-semibold text-warning-800">
+                                          {locked} khung khóa
                                         </span>
                                       )}
                                     </div>
@@ -876,11 +811,11 @@ function PartnerAvailabilityMaintenance() {
                                         className={`rounded px-1.5 py-1 text-[11px] leading-tight ${
                                           isBooked
                                             ? "bg-brand-100 text-brand-800"
-                                            : "bg-success-100 text-success-800"
+                                            : slot.availability === "LOCKED" ? "bg-warning-100 text-warning-800" : "bg-success-100 text-success-800"
                                         }`}
                                       >
                                         <div className="font-semibold">
-                                          {isBooked ? "Đã đặt" : "Trống"}
+                                          {slotStatusLabel(slot)}
                                         </div>
                                         <div>{formatShortPrice(slot.price)}</div>
                                       </div>
@@ -913,7 +848,8 @@ function PartnerAvailabilityMaintenance() {
                       {monthCells.map(({ dateStr, inMonth }) => {
                         const list = slotsByDate.get(dateStr) ?? [];
                         const availCount = list.filter((s) => s.availability === "AVAILABLE").length;
-                        const bookedCount = list.length - availCount;
+                        const lockedCount = list.filter((s) => s.availability === "LOCKED").length;
+                        const bookedCount = list.filter((s) => s.availability === "BOOKED").length;
                         const isToday = dateStr === today;
                         const isSelected = dateStr === anchorDate;
                         return (
@@ -948,6 +884,11 @@ function PartnerAvailabilityMaintenance() {
                                     {bookedCount} đặt
                                   </span>
                                 )}
+                                {lockedCount > 0 && (
+                                  <span className="rounded bg-warning-100 px-1.5 py-0.5 text-[11px] font-medium text-warning-800">
+                                    {lockedCount} khóa
+                                  </span>
+                                )}
                               </div>
                             )}
 
@@ -975,93 +916,31 @@ function PartnerAvailabilityMaintenance() {
                 )}
               </section>
 
-              {/* Right Sidebar: Bulk/Single Auto-generate 7 days + Maintenance toggle */}
+              {/* Right Sidebar: Auto-schedule summary + Maintenance toggle */}
               <aside className="flex min-w-0 flex-col gap-5">
-                <form
-                  onSubmit={handleAutoGenerateWeek}
-                  className="flex flex-col items-start gap-4 rounded-xl border border-solid border-neutral-border bg-white p-5"
-                >
-                  <div>
-                    <h2 className="w-full text-heading-3 font-heading-3 text-default-font">
-                      Tự động mở lịch tuần (1–7 ngày)
-                    </h2>
-                    <p className="mt-1 text-caption text-neutral-600">
-                      Áp dụng cho:{" "}
-                      <strong>
-                        {singleCourt
-                          ? `${singleCourt.name} (${singleCourt.sport.name})`
-                          : `Tất cả ${activeCourts.length} sân đang lọc`}
-                      </strong>
-                    </p>
-                  </div>
-
-                  <div className="grid w-full grid-cols-2 gap-3">
-                    <label className="flex flex-col gap-1">
-                      <span className="text-caption-bold text-default-font">Từ ngày</span>
-                      <input
-                        type="date"
-                        className="rounded-md border border-neutral-300 px-2.5 py-2 text-body"
-                        value={manualStartDate}
-                        onChange={(e) => setManualStartDate(e.target.value)}
-                        required
-                      />
-                    </label>
-                    <label className="flex flex-col gap-1">
-                      <span className="text-caption-bold text-default-font">Số ngày</span>
-                      <select
-                        className="rounded-md border border-neutral-300 bg-white px-2.5 py-2 text-body"
-                        value={manualDays}
-                        onChange={(e) => setManualDays(Number(e.target.value))}
-                      >
-                        <option value={7}>7 ngày (1 tuần)</option>
-                        <option value={5}>5 ngày</option>
-                        <option value={3}>3 ngày</option>
-                        <option value={1}>1 ngày</option>
-                      </select>
-                    </label>
-                  </div>
-
-                  <p className="text-caption text-neutral-600">
-                    Sinh khung giờ từ mẫu lịch đã lưu của sân (tự bỏ qua ngày nghỉ và các khung giờ đã tồn tại).
+                <div className="flex flex-col items-start gap-3 rounded-xl border border-solid border-neutral-border bg-white p-5">
+                  <h2 className="w-full text-heading-3 font-heading-3 text-default-font">
+                    Lịch mở tự động 30 phút
+                  </h2>
+                  <p className="text-body text-neutral-600">
+                    Mọi sân đang hoạt động được tự động sinh khung giờ <strong>30 phút</strong> từ{" "}
+                    <strong>giờ mở cửa đến giờ đóng cửa của cụm sân</strong> cho <strong>30 ngày liên tiếp</strong>.
                   </p>
-
-                  <Button type="submit" className="w-full" disabled={busy || activeCourts.length === 0}>
-                    {busy
-                      ? "Đang mở lịch..."
-                      : `Mở tự động ${manualDays} ngày (${activeCourts.length} sân)`}
-                  </Button>
-                </form>
-
-                {singleCourt && (
-                  <form
-                    onSubmit={handleSaveSchedule}
-                    className="flex flex-col items-start gap-3 rounded-xl border border-solid border-neutral-border bg-white p-5"
+                  {venues.map((venue) => <p key={venue.id} className="text-caption text-neutral-600">
+                    {venue.name}: {venue.openTime}–{venue.closeTime} (giờ Việt Nam)
+                  </p>)}
+                  <Button variant="secondary" onClick={() => navigate("/doi-tac/thong-tin-cum-san")}>Sửa giờ hoạt động cụm sân</Button>
+                  <p className="text-caption text-neutral-600">
+                    Bạn chỉ cần chỉnh giá thuê theo khung giờ hoặc bấm khóa/mở khóa những giờ cần bảo trì.
+                  </p>
+                  <Button
+                    variant="secondary"
+                    className="w-full"
+                    onClick={() => navigate("/doi-tac/san-bang-gia")}
                   >
-                    <h3 className="text-heading-3 font-heading-3 text-default-font">
-                      Mẫu lịch tự động ({singleCourt.name})
-                    </h3>
-                    {scheduleLoading ? (
-                      <p className="text-caption text-neutral-600">Đang tải mẫu lịch...</p>
-                    ) : (
-                      <>
-                        {scheduleError && (
-                          <p className="text-caption text-error-700">{scheduleError}</p>
-                        )}
-                        <label className="flex items-center gap-2 text-body text-default-font">
-                          <input
-                            type="checkbox"
-                            checked={scheduleEnabled}
-                            onChange={(e) => setScheduleEnabled(e.target.checked)}
-                          />
-                          <span>Bật tự động sinh lịch hằng ngày</span>
-                        </label>
-                        <Button type="submit" variant="secondary" disabled={busy}>
-                          {busy ? "Đang lưu..." : "Lưu mẫu lịch tự động"}
-                        </Button>
-                      </>
-                    )}
-                  </form>
-                )}
+                    Chỉnh bảng giá hàng loạt
+                  </Button>
+                </div>
 
                 {singleCourt && (
                   <div className="flex flex-col items-start gap-3 rounded-xl border border-solid border-neutral-border bg-white p-5">

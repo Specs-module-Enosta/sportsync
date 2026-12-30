@@ -5,8 +5,11 @@ import { useNavigate } from "react-router-dom";
 import { AppHeader } from "@/ui/components/AppHeader";
 import { Button } from "@/ui/components/Button";
 import {
+  MATCH_FORMATS_BY_SPORT,
+  matchFormatOption,
   readCreateTeamDraft,
   saveCreateTeamDraft,
+  type MatchFormat,
   type TeamLevel,
   type TeamPlayType,
 } from "@/lib/create-team-draft";
@@ -36,6 +39,13 @@ function CreateTeamStep1Info() {
   const [sportCode, setSportCode] = useState<MatchSportCode>(
     SPORTS.find((sport) => sport.code === draft.sportCode)?.code ?? "FOOTBALL",
   );
+  const [matchFormat, setMatchFormat] = useState<MatchFormat>(() => {
+    const savedSport = SPORTS.find((sport) => sport.code === draft.sportCode)?.code ?? "FOOTBALL";
+    const saved = draft.matchFormat
+      ? MATCH_FORMATS_BY_SPORT[savedSport].find((option) => option.code === draft.matchFormat)
+      : undefined;
+    return (saved ?? MATCH_FORMATS_BY_SPORT[savedSport][0]).code;
+  });
   const [teamName, setTeamName] = useState(draft.teamName ?? "");
   const [playType, setPlayType] = useState<TeamPlayType>(
     PLAY_TYPES.find((item) => item.code === draft.playType)?.code ?? "FRIENDLY",
@@ -43,22 +53,19 @@ function CreateTeamStep1Info() {
   const [level, setLevel] = useState<TeamLevel>(
     LEVELS.find((item) => item.code === draft.level)?.code ?? "INTERMEDIATE",
   );
-  const [maxPlayers, setMaxPlayers] = useState(
-    draft.maxPlayers ? String(draft.maxPlayers) : "10",
-  );
   const [description, setDescription] = useState(draft.description ?? "");
   const [formError, setFormError] = useState("");
 
   function continueToVenue() {
     const name = teamName.trim();
     const text = description.trim();
-    const max = Number(maxPlayers);
+    const option = matchFormatOption(sportCode, matchFormat);
     if (name.length < 2 || name.length > 120) {
       setFormError("Tên đội phải từ 2 đến 120 ký tự.");
       return;
     }
-    if (!Number.isInteger(max) || max < 2 || max > 100) {
-      setFormError("Số người tối đa phải là số nguyên từ 2 đến 100.");
+    if (!option) {
+      setFormError("Hãy chọn loại đấu cho môn thể thao này.");
       return;
     }
     if (text.length > 500) {
@@ -76,7 +83,8 @@ function CreateTeamStep1Info() {
       playType,
       level,
       description: text,
-      maxPlayers: max,
+      matchFormat: option.code,
+      maxPlayers: option.players,
       location: keepLocation,
     });
     navigate("/tao-doi-2-san-va-thoi-gian");
@@ -144,7 +152,11 @@ function CreateTeamStep1Info() {
                   key={sport.code}
                   variant={sportCode === sport.code ? "primary" : "secondary"}
                   aria-pressed={sportCode === sport.code}
-                  onClick={() => { setSportCode(sport.code); setFormError(""); }}
+                  onClick={() => {
+                    setSportCode(sport.code);
+                    setMatchFormat(MATCH_FORMATS_BY_SPORT[sport.code][0].code);
+                    setFormError("");
+                  }}
                 >
                   {sport.label}
                 </Button>
@@ -219,17 +231,22 @@ function CreateTeamStep1Info() {
             <span
               className="w-full text-body-bold font-body-bold text-default-font"
             >
-              Số người tối đa, gồm bạn *
+              Loại đấu *
             </span>
-            <input
-              className={inputClass}
-              placeholder=""
-              min={2}
-              max={100}
-              value={maxPlayers}
-              onChange={(event) => { setMaxPlayers(event.target.value); setFormError(""); }}
-              type="number"
-            />
+            <div
+              className="flex w-full flex-wrap gap-2 items-stretch"
+            >
+              {MATCH_FORMATS_BY_SPORT[sportCode].map((option) => (
+                <Button
+                  key={option.code}
+                  variant={matchFormat === option.code ? "primary" : "secondary"}
+                  aria-pressed={matchFormat === option.code}
+                  onClick={() => { setMatchFormat(option.code); setFormError(""); }}
+                >
+                  {option.label} · {option.players} người
+                </Button>
+              ))}
+            </div>
           </div>
           <div
             className="flex w-full flex-col items-start gap-2"
