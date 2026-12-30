@@ -18,6 +18,7 @@ import {
 } from "@/lib/matches-api";
 import {
   formatDateDotTime,
+  matchFormatOption,
   readCreateTeamDraft,
   saveCreateTeamDraft,
   type CreateTeamLocationDraft,
@@ -42,6 +43,8 @@ function CreateTeamStep2VenueTime() {
   const savedPartner = saved?.locationType === "PARTNER_VENUE" ? saved : undefined;
   const teamSport = SPORTS.find((sport) => sport.code === initial.sportCode)?.code;
   const teamSportLabel = SPORTS.find((sport) => sport.code === teamSport)?.label ?? "";
+  const teamFormat = matchFormatOption(teamSport, initial.matchFormat)?.code;
+  const teamFormatLabel = matchFormatOption(teamSport, initial.matchFormat)?.label ?? "";
   const step1Ready = Boolean(initial.teamName && initial.sportCode && initial.maxPlayers);
 
   const [formError, setFormError] = useState("");
@@ -72,7 +75,7 @@ function CreateTeamStep2VenueTime() {
     if (!step1Ready || !dateValid) return;
     const controller = new AbortController();
     getPublicVenues(
-      { date, ...(teamSport ? { sport: teamSport } : {}) },
+      { date, ...(teamSport ? { sport: teamSport } : {}), ...(teamFormat ? { format: teamFormat } : {}) },
       controller.signal,
     ).then((list) => {
       if (controller.signal.aborted) return;
@@ -86,7 +89,7 @@ function CreateTeamStep2VenueTime() {
       if (!controller.signal.aborted) setVenuesLoading(false);
     });
     return () => controller.abort();
-  }, [step1Ready, date, dateValid, teamSport, venuesRevision]);
+  }, [step1Ready, date, dateValid, teamSport, teamFormat, venuesRevision]);
 
   useEffect(() => {
     if (!step1Ready || !selectedVenueId || !validVenueDate(date)) return;
@@ -124,6 +127,7 @@ function CreateTeamStep2VenueTime() {
 
   const selectedVenue = venues.find((venue) => venue.id === selectedVenueId);
   const bookableSlots = (venueDetails?.slots ?? []).filter((slot) =>
+    (!teamFormat || slot.matchFormats.length === 0 || slot.matchFormats.includes(teamFormat)) &&
     slot.cutoffMinutes !== null &&
     Date.parse(slot.startsAt) - slot.cutoffMinutes * 60_000 > detailsNow);
   const selectedSlots = bookableSlots
@@ -208,6 +212,11 @@ function CreateTeamStep2VenueTime() {
                 <span className="text-body font-body text-neutral-700">
                   {teamSportLabel || "Chưa chọn"} · đã chọn ở bước 1
                 </span>
+                {teamFormatLabel && (
+                  <span className="text-caption font-caption text-neutral-600">
+                    Loại đấu: {teamFormatLabel} · Chỉ hiện sân và khung giờ còn trống hỗ trợ loại đấu này.
+                  </span>
+                )}
               </div>
               <label className="flex w-full flex-col items-start gap-2">
                 <span className={labelClass}>Ngày thi đấu *</span>

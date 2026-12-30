@@ -54,6 +54,8 @@ export function publicVenueStatement(input: PublicVenueQuery, start: Date, end: 
         AND ${sports.isActive} = true
         AND ${sports.code} IN ('BADMINTON', 'PICKLEBALL', 'FOOTBALL')
         ${input.sport ? sql`AND ${sports.code} = ${input.sport}` : sql``}
+        ${input.format ? sql`AND (${courts.matchFormats} = '[]'::jsonb
+          OR ${courts.matchFormats} @> ${JSON.stringify([input.format])}::jsonb)` : sql``}
         ${input.search ? sql`AND (position(lower(${input.search}) in lower(${venues.name})) > 0
           OR position(lower(${input.search}) in lower(${venues.address})) > 0)` : sql``}
         ${input.area ? sql`AND position(lower(${input.area}) in lower(${venues.areaName})) > 0` : sql``}
@@ -106,7 +108,8 @@ export async function findPublicVenue(db: Db, id: string) {
 export function publicVenueSlotsStatement(id: string, start: Date, end: Date, now: Date) {
   return sql`
     SELECT ${courtSlots.id} AS id, ${courts.id} AS "courtId",
-      ${courts.name} AS "courtName", ${sports.code} AS "sportCode",
+      ${courts.name} AS "courtName", ${courts.matchFormats} AS "matchFormats",
+      ${sports.code} AS "sportCode",
       ${sports.name} AS "sportName", ${sports.cutoffMinutes} AS "cutoffMinutes",
       ${courtSlots.startsAt} AS "startsAt",
       ${courtSlots.endsAt} AS "endsAt", ${courtSlots.price} AS price
@@ -133,13 +136,17 @@ export function publicVenueSlotsStatement(id: string, start: Date, end: Date, no
 
 type SlotRow = {
   id: string; courtId: string; courtName: string; sportCode: string; sportName: string;
+  matchFormats: unknown;
   cutoffMinutes: number | string | null; startsAt: Date | string; endsAt: Date | string; price: string;
 };
 
 export async function findPublicVenueSlots(db: Db, id: string, start: Date, end: Date, now: Date) {
   const result = await db.execute(publicVenueSlotsStatement(id, start, end, now));
   return (result.rows as SlotRow[]).map((slot) => ({
-    ...slot, cutoffMinutes: slot.cutoffMinutes == null ? null : Number(slot.cutoffMinutes),
+    ...slot,
+    matchFormats: Array.isArray(slot.matchFormats)
+      ? slot.matchFormats.filter((value): value is string => typeof value === "string") : [],
+    cutoffMinutes: slot.cutoffMinutes == null ? null : Number(slot.cutoffMinutes),
     startsAt: new Date(slot.startsAt).toISOString(),
     endsAt: new Date(slot.endsAt).toISOString(), price: Number(slot.price),
   }));
