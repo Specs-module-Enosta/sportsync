@@ -10,6 +10,9 @@ import { signIn } from "@/lib/auth-api";
 function SignIn() {
   const navigate = useNavigate();
   const location = useLocation();
+  const notice = location.state && typeof location.state === "object" &&
+    "notice" in location.state && typeof location.state.notice === "string"
+    ? location.state.notice : "";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -113,6 +116,7 @@ function SignIn() {
             >
               Tiếp tục quản lý lịch chơi và các lượt đặt sân của bạn.
             </p>
+            {notice && <p role="status" className="w-full text-body text-success-700">{notice}</p>}
             <form onSubmit={submit} className="flex w-full flex-col items-start gap-5">
               <div
                 className="flex w-full flex-col items-start gap-2"

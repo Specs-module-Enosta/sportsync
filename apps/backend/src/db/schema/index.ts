@@ -17,6 +17,7 @@ import { courts, courtSchedules, courtSlots, venues } from "./venues.js";
 import { walletTopupWebhooks, walletTopups, walletTransactions, wallets } from "./wallets.js";
 
 export * from "./users.js";
+export * from "./auth.js";
 export * from "./sports.js";
 export * from "./venues.js";
 export * from "./bookings.js";

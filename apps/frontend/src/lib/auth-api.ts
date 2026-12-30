@@ -8,8 +8,18 @@ export interface AuthUser {
 
 export type SignUpRole = "PLAYER" | "VENUE_OWNER";
 
+type AuthPayload = {
+  email: string;
+  password?: string;
+  role?: SignUpRole;
+  displayName?: string;
+  phone?: string;
+  code?: string;
+  newPassword?: string;
+};
+
 async function authRequest<T>(path: string, method: "GET" | "POST",
-  payload?: { email: string; password: string; role?: SignUpRole; displayName?: string; phone?: string }, signal?: AbortSignal): Promise<T> {
+  payload?: AuthPayload, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`${API_BASE}/users/${path}`, {
     method,
     credentials: "include",
@@ -69,4 +79,12 @@ export async function currentUser(signal?: AbortSignal): Promise<AuthUser> {
 
 export async function signOut(): Promise<void> {
   await authRequest("signOut", "POST");
+}
+
+export async function sendPasswordResetOtp(email: string): Promise<void> {
+  await authRequest<unknown>("forgotPassword", "POST", { email });
+}
+
+export async function resetPassword(email: string, code: string, newPassword: string): Promise<void> {
+  await authRequest<unknown>("resetPassword", "POST", { email, code, newPassword });
 }

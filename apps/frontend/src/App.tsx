@@ -67,7 +67,8 @@ function SupportFooter({ settings }: { settings: PublicSettings | null }) {
 export default function App() {
   const { pathname } = useLocation();
   const isAdminRoute = pathname === "/quan-tri" || pathname.startsWith("/quan-tri/");
-  const isAuthRoute = pathname === "/dang-nhap" || pathname === "/dang-ky" || pathname === "/quen-mat-khau";
+  const isAuthRoute = pathname === "/dang-nhap" || pathname === "/dang-ky" ||
+    pathname === "/quen-mat-khau" || pathname === "/dat-lai-mat-khau";
   const [settings, setSettings] = useState<PublicSettings | null>(null);
   const [loaded, setLoaded] = useState(false);
 

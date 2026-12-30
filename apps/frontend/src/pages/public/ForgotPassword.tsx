@@ -1,13 +1,42 @@
 "use client";
 
-import React from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useState, type FormEvent } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { BrandLogo } from "@/ui/components/BrandLogo";
 import { Badge } from "@/ui/components/Badge";
 import { Button } from "@/ui/components/Button";
+import { sendPasswordResetOtp } from "@/lib/auth-api";
 
 function ForgotPassword() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const stateEmail = location.state && typeof location.state === "object" &&
+    "email" in location.state && typeof location.state.email === "string"
+    ? location.state.email : "";
+  const [email, setEmail] = useState(stateEmail);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await sendPasswordResetOtp(email.trim());
+      navigate("/dat-lai-mat-khau", {
+        state: {
+          email: email.trim(),
+          notice: "Nếu tài khoản tồn tại, mã xác minh sẽ được gửi đến email.",
+        },
+      });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Không thể gửi mã đặt lại mật khẩu.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div
       className="flex h-full w-full bg-default-background items-stretch mobile:flex-col"
@@ -67,39 +96,29 @@ function ForgotPassword() {
             >
               Quên mật khẩu
             </h1>
-            <span
-              className="text-body font-body text-subtext-color"
-            >
-              Nhập email đã đăng ký. Chúng tôi sẽ gửi hướng dẫn đặt lại mật khẩu
-              cho bạn.
+            <span className="text-body font-body text-subtext-color">
+              Nhập email đã đăng ký. Nếu tài khoản tồn tại, chúng tôi sẽ gửi mã xác minh.
             </span>
           </div>
-          <div
-            className="flex w-full flex-col items-start gap-1"
-          >
-            <span
-              className="text-body-bold font-body-bold text-default-font"
-            >
+          <form onSubmit={submit} className="flex w-full flex-col items-start gap-4">
+            <label htmlFor="forgot-email" className="flex w-full flex-col gap-1 text-body-bold font-body-bold text-default-font">
               Email
-            </span>
-            <div
-              className="flex h-11 w-full flex-none items-center rounded-md border border-solid border-neutral-border bg-default-background px-3 shrink"
-            >
               <input
-                className="grow shrink-0 basis-0 text-body font-body text-default-font outline-none placeholder:text-[#a3a3a3]"
+                id="forgot-email"
+                className="h-11 w-full rounded-md border border-solid border-neutral-border bg-default-background px-3 text-body font-body font-normal text-default-font outline-none placeholder:text-[#a3a3a3] focus-visible:outline-2 focus-visible:outline-brand-600"
                 placeholder="ban@email.com"
-                defaultValue=""
                 type="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
               />
-            </div>
-          </div>
-          <Button
-            className="h-12 w-full flex-none"
-            size="large"
-            onClick={(e) => { e.stopPropagation(); navigate("/dat-lai-mat-khau"); }}
-          >
-            Gửi hướng dẫn
-          </Button>
+            </label>
+            {error && <p role="alert" className="w-full text-body text-error-700">{error}</p>}
+            <Button className="h-12 w-full flex-none" type="submit" size="large" disabled={busy}>
+              {busy ? "Đang gửi mã…" : "Gửi mã xác minh"}
+            </Button>
+          </form>
           <div
             className="flex w-full items-center justify-center gap-1"
           >
@@ -108,11 +127,9 @@ function ForgotPassword() {
             >
               Đã nhớ mật khẩu?
             </span>
-            <span
-              className="text-body-bold font-body-bold text-brand-600 cursor-pointer" onClick={(e) => { e.stopPropagation(); navigate("/dang-nhap"); }}
-            >
+            <Link to="/dang-nhap" className="text-body-bold font-body-bold text-brand-600 hover:underline">
               Quay lại đăng nhập
-            </span>
+            </Link>
           </div>
         </div>
       </div>

@@ -18,5 +18,15 @@ export const signInSchema = z.object({
     password: z.string().min(1),
 });
 
+export const emailOtpSchema = z.object({
+    email: z.string().trim().pipe(z.email().max(255)).transform((email) => email.toLowerCase()),
+});
+
+export const resetPasswordSchema = emailOtpSchema.extend({
+    code: z.string().regex(/^\d{6}$/),
+    newPassword: passwordSchema,
+});
+
 export type SignUpInput = z.infer<typeof signUpSchema>;
 export type SignInInput = z.infer<typeof signInSchema>;
+export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;

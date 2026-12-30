@@ -50,6 +50,13 @@
       "when": 1798431651776,
       "tag": "0014_venue_coordinates",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1798646269391,
+      "tag": "0015_slim_slyde",
+      "breakpoints": true
     }
   ]
 }

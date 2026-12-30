@@ -65,8 +65,10 @@ map and lists real public partner venues for today from `GET /public/venues` wit
 search, sport and area filters. `/` shows up to two real public venues and passes
 its search text or chosen sport to the guest explore page. Invalid or missing
 team links show a safe state; all guest lists have loading, empty and retryable
-error states. Legacy auth-recovery mock screens are not linked to the active
-sign-in/sign-up flow and need an email/OTP provider; they remain out of scope.
+error states. Password recovery sends a short-lived email OTP from
+`/quen-mat-khau`, then verifies the code and updates the password at
+`/dat-lai-mat-khau`. The backend uses Resend and requires migration
+`0015_slim_slyde.sql` before the recovery endpoints can access OTP challenges.
 
 ## Guest booking (venue owner)
 
