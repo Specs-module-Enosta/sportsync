@@ -8,6 +8,7 @@ import {
   computeTeamFinance,
   formatDateDotTime,
   formatVnd,
+  matchFormatOption,
   readCreateTeamDraft,
 } from "@/lib/create-team-draft";
 import { getPublicSportConfig, type PublicSportConfig } from "@/lib/public-sports-api";
@@ -23,6 +24,7 @@ function CreateTeamStep3SharedFund() {
 
   const location = initial.location;
   const maxPlayers = initial.maxPlayers ?? 0;
+  const teamFormatLabel = matchFormatOption(initial.sportCode, initial.matchFormat)?.label ?? "";
   const teamReady = Boolean(initial.teamName && initial.sportCode && maxPlayers);
   const redirectTo = !teamReady ? "/tao-doi-1-thong-tin-doi"
     : !location ? "/tao-doi-2-san-va-thoi-gian" : null;
@@ -97,7 +99,9 @@ function CreateTeamStep3SharedFund() {
                 </div>
                 <div className="flex flex-col items-start gap-1">
                   <span className="w-full text-caption font-caption text-neutral-600">Tổng số người chơi</span>
-                  <span className="w-full text-heading-3 font-heading-3 text-default-font">{maxPlayers} người, gồm bạn</span>
+                  <span className="w-full text-heading-3 font-heading-3 text-default-font">
+                    {teamFormatLabel ? `${teamFormatLabel} · ` : ""}{maxPlayers} người, gồm bạn
+                  </span>
                 </div>
               </div>
               <div className="flex w-full flex-col items-start gap-2">

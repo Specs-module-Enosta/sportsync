@@ -8,7 +8,7 @@ export const publicVenueRoutes = new Hono<AppEnv>();
 
 publicVenueRoutes.get("/", async (c) => {
   const params = new URL(c.req.url).searchParams;
-  const allowed = new Set(["search", "sport", "area", "date", "from", "to"]);
+  const allowed = new Set(["search", "sport", "format", "area", "date", "from", "to"]);
   if ([...params.keys()].some((key) => !allowed.has(key) || params.getAll(key).length !== 1)) {
     return c.json({ error: "Invalid query" }, 400);
   }

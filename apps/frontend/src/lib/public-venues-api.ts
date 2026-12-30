@@ -1,5 +1,6 @@
 import { todayVietnamDate } from "./courts-api";
 import { validUuid } from "./matches-api";
+import type { MatchFormat } from "./create-team-draft";
 
 const API_BASE = (import.meta.env.VITE_API_URL || "/api").replace(/\/$/, "");
 const DATE_PATTERN = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -28,6 +29,7 @@ export interface PublicVenueSlot {
   courtName: string;
   sportCode: string;
   sportName: string;
+  matchFormats: string[];
   cutoffMinutes: number | null;
   startsAt: string;
   endsAt: string;
@@ -53,6 +55,7 @@ export class VenueApiError extends Error {
 export interface PublicVenueFilters {
   date: string;
   sport?: PublicVenueSport;
+  format?: MatchFormat;
   search?: string;
   area?: string;
   from?: string;
@@ -163,10 +166,16 @@ export async function getPublicVenueDetails(
       !Number.isFinite(Date.parse(slot.endsAt as string)) ||
       (slot.cutoffMinutes !== null &&
         (typeof slot.cutoffMinutes !== "number" || !Number.isSafeInteger(slot.cutoffMinutes) || slot.cutoffMinutes <= 0)) ||
-      typeof slot.price !== "number" || !Number.isSafeInteger(slot.price) || slot.price <= 0) {
+      typeof slot.price !== "number" || !Number.isSafeInteger(slot.price) || slot.price <= 0 ||
+      (slot.matchFormats !== undefined &&
+        (!Array.isArray(slot.matchFormats) || !slot.matchFormats.every((value) => typeof value === "string")))) {
       throw new Error("Dữ liệu khung giờ không hợp lệ.");
     }
-    return slot as unknown as PublicVenueSlot;
+    return {
+      ...(slot as unknown as PublicVenueSlot),
+      matchFormats: Array.isArray(slot.matchFormats)
+        ? (slot.matchFormats as string[]).filter((value) => typeof value === "string") : [],
+    };
   });
   return { id, name: venue.name as string, address: venue.address as string,
     areaName: venue.areaName as string, city: venue.city as string,
@@ -220,6 +229,7 @@ export async function getPublicVenues(
   if (invalid) throw new Error(invalid);
   const query = new URLSearchParams({ date: filters.date });
   if (filters.sport) query.set("sport", filters.sport);
+  if (filters.format) query.set("format", filters.format);
   if (filters.search?.trim()) query.set("search", filters.search.trim());
   if (filters.area?.trim()) query.set("area", filters.area.trim());
   if (filters.from) query.set("from", filters.from);

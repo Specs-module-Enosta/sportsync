@@ -21,6 +21,46 @@ export type CreateTeamLocationDraft = PartnerLocationDraft;
 
 export type TeamPlayType = "FIND_PLAYERS" | "FRIENDLY";
 export type TeamLevel = "BEGINNER" | "INTERMEDIATE" | "ADVANCED" | "ANY";
+export type MatchFormat = "1v1" | "2v2" | "5v5" | "7v7" | "11v11";
+
+export interface MatchFormatOption {
+  code: MatchFormat;
+  label: string;
+  players: number;
+}
+
+// Formats follow the court configuration used by venue owners (MATCH_FORMATS_BY_SPORT on the server).
+export const MATCH_FORMATS_BY_SPORT: Record<MatchSportCode, MatchFormatOption[]> = {
+  BADMINTON: [
+    { code: "1v1", label: "1 vs 1", players: 2 },
+    { code: "2v2", label: "2 vs 2", players: 4 },
+  ],
+  PICKLEBALL: [
+    { code: "1v1", label: "1 vs 1", players: 2 },
+    { code: "2v2", label: "2 vs 2", players: 4 },
+  ],
+  FOOTBALL: [
+    { code: "5v5", label: "5 vs 5", players: 10 },
+    { code: "7v7", label: "7 vs 7", players: 14 },
+    { code: "11v11", label: "11 vs 11", players: 22 },
+  ],
+};
+
+export function matchFormatOption(sportCode: MatchSportCode | undefined, format: string | undefined): MatchFormatOption | undefined {
+  if (!sportCode || !format) return undefined;
+  return MATCH_FORMATS_BY_SPORT[sportCode]?.find((option) => option.code === format);
+}
+
+export function matchFormatLabel(format: string | undefined): string {
+  switch (format) {
+    case "1v1": return "1 vs 1";
+    case "2v2": return "2 vs 2";
+    case "5v5": return "5 vs 5";
+    case "7v7": return "7 vs 7";
+    case "11v11": return "11 vs 11";
+    default: return format ?? "";
+  }
+}
 
 export interface CreateTeamDraft {
   ownerUserId?: string;
@@ -30,6 +70,7 @@ export interface CreateTeamDraft {
   level?: TeamLevel;
   description?: string;
   location?: CreateTeamLocationDraft;
+  matchFormat?: MatchFormat;
   minPlayers?: number;
   maxPlayers?: number;
 }
