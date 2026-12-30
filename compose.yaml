@@ -4,13 +4,13 @@ services:
       context: ./apps/backend
       dockerfile: Dockerfile.dev
     ports:
-      - "127.0.0.1:8080:3000"
+      - "127.0.0.1:3000:3000"
     env_file:
       - path: ./apps/backend/.env
         required: false
     environment:
       PORT: "3000"
-      CORS_ALLOWED_ORIGIN: http://localhost:3000
+      CORS_ALLOWED_ORIGIN: http://localhost:5173
       CHOKIDAR_USEPOLLING: "true"
     volumes:
       - ./apps/backend:/app
@@ -26,7 +26,7 @@ services:
       context: ./apps/frontend
       dockerfile: Dockerfile.dev
     ports:
-      - "127.0.0.1:3000:5173"
+      - "127.0.0.1:5173:5173"
     depends_on:
       backend:
         condition: service_healthy
@@ -36,6 +36,7 @@ services:
     environment:
       VITE_API_URL: /api
       VITE_APP_NAME: Sport Sync
+      BACKEND_PROXY_TARGET: http://backend:3000
       CHOKIDAR_USEPOLLING: "true"
     volumes:
       - ./apps/frontend:/app

@@ -11,6 +11,10 @@ export const errorHandler: ErrorHandler<AppEnv> = (error, c) => {
   if (error instanceof AppError) {
     return c.json({ error: error.message }, error.status as ContentfulStatusCode);
   }
+  const cause = (error as { cause?: { name?: string; message?: string; code?: string; detail?: string } }).cause;
   console.error(error);
+  if (cause) {
+    console.error("Error cause:", `${cause.name ?? "Error"}: ${cause.message ?? "unknown"} | code=${cause.code ?? ""} | detail=${cause.detail ?? ""}`);
+  }
   return c.json({ error: "Internal server error" }, 500);
 };

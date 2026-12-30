@@ -137,6 +137,41 @@ function TeamCaptainManagement() {
                   <p className="w-full text-[14px] leading-[20px] text-neutral-600">Đội trưởng là quyền theo từng đội, không phải role riêng</p>
                 </div>
               </div>
+              <section className="flex w-full flex-col items-start gap-3 rounded-2xl border border-solid border-neutral-200 bg-white px-5 py-4">
+                <div className="flex w-full items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <span aria-hidden="true" className="flex h-8 w-8 flex-none items-center justify-center rounded-full bg-brand-100 text-[14px] leading-[20px] text-brand-700">
+                      💬
+                    </span>
+                    <h2 className="text-[15px] font-semibold leading-[22px] text-neutral-900">Nhóm chat đội</h2>
+                  </div>
+                  {detail.chat && detail.chat.unreadCount > 0 && (
+                    <Badge variant="error">{detail.chat.unreadCount} tin mới</Badge>
+                  )}
+                </div>
+                {detail.chat?.lastMessage ? (
+                  <div className="flex w-full flex-col items-start gap-1">
+                    <p className="line-clamp-2 w-full text-[14px] leading-[20px] text-neutral-700">
+                      <span className="font-semibold text-neutral-900">{detail.chat.lastMessage.senderName}: </span>
+                      {detail.chat.lastMessage.body}
+                    </p>
+                    <span className="text-[12px] leading-[16px] text-neutral-500">
+                      {formatVietnamDateTime(detail.chat.lastMessage.createdAt)}
+                    </span>
+                  </div>
+                ) : (
+                  <p className="w-full text-[14px] leading-[20px] text-neutral-600">
+                    Chưa có tin nhắn. Mở nhóm chat để bắt đầu trò chuyện với đội.
+                  </p>
+                )}
+                <Button
+                  className="h-9 w-full flex-none"
+                  variant="secondary"
+                  onClick={() => navigate(`/nguoi-choi/nhom-chat-doi?matchId=${detail.team.id}`)}
+                >
+                  Mở nhóm chat đội
+                </Button>
+              </section>
               <section className="flex w-full flex-col items-start gap-4 rounded-2xl border border-solid border-neutral-200 bg-white px-5 py-5">
                 <div className="flex w-full items-center justify-between">
                   <h2 className="text-[18px] font-semibold leading-[28px] text-neutral-900">Người tham gia · {activeParticipants.length}/{detail.team.maxPlayers}</h2>

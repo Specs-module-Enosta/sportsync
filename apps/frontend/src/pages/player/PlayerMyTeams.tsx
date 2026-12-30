@@ -149,6 +149,7 @@ function PlayerMyTeams() {
                         <Badge variant={sportBadgeVariant(team.sportCode)}>{team.sportName}</Badge>
                         {team.isHost && <Badge variant="brand">Bạn tổ chức</Badge>}
                         {team.participantStatus === "WAITLISTED" && <Badge variant="warning">Danh sách chờ</Badge>}
+                        {team.chatUnreadCount > 0 && <Badge variant="error">{team.chatUnreadCount} tin mới</Badge>}
                       </div>
                       <h2 className="text-heading-3 font-heading-3 text-default-font">
                         {team.sportName} · {team.venueName}
@@ -176,6 +177,11 @@ function PlayerMyTeams() {
                     <Button className="h-10 w-full flex-none" variant="primary" onClick={() => navigate(`/nguoi-choi/chi-tiet-doi-cua-toi?matchId=${team.id}`)}>
                       Xem chi tiết đội
                     </Button>
+                    {["HOST", "HOLD", "PAID"].includes(team.participantStatus ?? "") && (
+                      <Button className="h-10 w-full flex-none" variant="secondary" onClick={() => navigate(`/nguoi-choi/nhom-chat-doi?matchId=${team.id}`)}>
+                        Nhóm chat đội{team.chatUnreadCount > 0 ? ` · ${team.chatUnreadCount} tin mới` : ""}
+                      </Button>
+                    )}
                     {team.isHost && (
                       <Button className="h-10 w-full flex-none" variant="secondary" onClick={() => navigate(`/nguoi-choi/quan-ly-doi?matchId=${team.id}`)}>
                         Quản lý đội

@@ -56,7 +56,7 @@ export function VenueMap({
 
   useEffect(() => {
     if (!containerRef.current) return;
-    const map = L.map(containerRef.current, { scrollWheelZoom: false }).setView(
+    const map = L.map(containerRef.current, { scrollWheelZoom: true }).setView(
       [DANANG_CENTER.lat, DANANG_CENTER.lng], 13,
     );
     const markerIndex = markerRef.current;

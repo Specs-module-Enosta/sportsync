@@ -120,16 +120,16 @@ function SignIn() {
                 <label htmlFor="sign-in-email"
                   className="w-full text-body-bold font-body-bold text-default-font"
                 >
-                  Email
+                  Tên đăng nhập, số điện thoại hoặc email
                 </label>
                 <input
                   id="sign-in-email"
                   className="w-full rounded-md border border-solid border-neutral-300 px-3 py-3 text-body font-body text-default-font outline-none placeholder:text-[#a3a3a3] focus:border-brand-600 focus-visible:outline-2 focus-visible:outline-brand-600"
-                  placeholder="Nhập email của bạn"
+                  placeholder="Tên đăng nhập / SĐT / email"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
-                  type="email"
-                  autoComplete="email"
+                  type="text"
+                  autoComplete="username"
                   required
                 />
               </div>

@@ -4,13 +4,14 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AppHeader } from "@/ui/components/AppHeader";
 import { Button } from "@/ui/components/Button";
-import { formatVnd } from "@/lib/courts-api";
+import { formatVnd, getOwnerVenues } from "@/lib/courts-api";
 import {
   bookingPaymentMethodLabel,
   bookingPaymentStatusLabel,
   bookingStatusLabel,
   bookingTypeLabel,
   decideBooking,
+  formatBookingCode,
   formatVietnamDateTime,
   formatVietnamTime,
   getBookings,
@@ -28,8 +29,10 @@ function formatBookingTime(booking: Booking): string {
 function PartnerBookingManagement() {
   const navigate = useNavigate();
   const [bookings, setBookings] = useState<Booking[]>([]);
+  const [hasVenues, setHasVenues] = useState(false);
   const [filter, setFilter] = useState<FilterStatus>("ALL");
   const [search, setSearch] = useState("");
+  const [date, setDate] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
   const [loadedKey, setLoadedKey] = useState(-1);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -39,7 +42,10 @@ function PartnerBookingManagement() {
 
   useEffect(() => {
     const controller = new AbortController();
-    getBookings(controller.signal)
+    getOwnerVenues(controller.signal).then((venues) => {
+      if (!controller.signal.aborted) setHasVenues(venues.length > 0);
+    }).catch(() => { /* Keep venue tools hidden when venue access cannot be confirmed. */ });
+    getBookings(controller.signal, date || undefined)
       .then((list) => {
         setBookings(list);
         setError("");
@@ -52,7 +58,7 @@ function PartnerBookingManagement() {
         if (!controller.signal.aborted) setLoadedKey(reloadKey);
       });
     return () => controller.abort();
-  }, [reloadKey]);
+  }, [reloadKey, date]);
 
   const pendingCount = bookings.filter(
     (booking) => booking.bookingType === "MATCH" && booking.status === "PENDING_APPROVAL",
@@ -76,6 +82,7 @@ function PartnerBookingManagement() {
     if (query) {
       const haystack = [
         booking.id,
+        formatBookingCode(booking.id),
         booking.venueName,
         booking.courtName,
         booking.guestName,
@@ -115,28 +122,36 @@ function PartnerBookingManagement() {
 
   return (
     <div className="flex h-full min-h-screen w-full flex-col items-start bg-[#f2f7fd]">
-      <AppHeader mode="partner" />
-      <div className="flex w-full items-center justify-end gap-3 bg-white px-8 py-3 mobile:flex-wrap mobile:justify-start mobile:px-4">
-        <Button variant="secondary" onClick={() => navigate("/doi-tac/tong-quan")}>
-          Về tổng quan sân
-        </Button>
-        <Button variant="secondary" onClick={() => navigate("/doi-tac/san-bang-gia")}>
-          Sân &amp; bảng giá
-        </Button>
-        <Button onClick={() => navigate("/doi-tac/dat-san-ho-khach")}>+ Đặt sân hộ khách</Button>
-      </div>
+      <AppHeader mode="partner" hasVenues={hasVenues} />
 
       <main className="mx-auto flex w-full max-w-[1280px] flex-col items-start gap-5 px-8 py-7 mobile:px-4 mobile:py-5">
         <div className="flex w-full flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-heading-2 font-heading-2 text-default-font">Quản lý lượt đặt</h1>
             <p className="text-body font-body text-neutral-600">
-              Theo dõi lượt đặt đội chờ duyệt, đặt trực tiếp chưa thu tiền và lượt đặt hộ khách.
+              Theo dõi lượt đặt đội chờ duyệt và đặt trực tiếp chưa thu tiền.
             </p>
           </div>
-          <Button variant="secondary" onClick={() => setReloadKey((key) => key + 1)}>
-            Làm mới
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="booking-date" className="text-caption-bold text-neutral-700">
+              Lọc theo ngày
+            </label>
+            <input
+              id="booking-date"
+              type="date"
+              className="rounded-md border border-neutral-300 px-3 py-2 text-body text-default-font outline-none"
+              value={date}
+              onChange={(event) => setDate(event.target.value)}
+            />
+            {date && (
+              <Button variant="secondary" onClick={() => setDate("")}>
+                Bỏ lọc ngày
+              </Button>
+            )}
+            <Button variant="secondary" onClick={() => setReloadKey((key) => key + 1)}>
+              Làm mới
+            </Button>
+          </div>
         </div>
 
         <div className="flex w-full flex-wrap gap-2">
@@ -209,8 +224,8 @@ function PartnerBookingManagement() {
         ) : (
           <section className="flex w-full flex-col gap-3">
             {filtered.map((booking) => {
-               const isGuest = booking.bookingType === "GUEST";
-               const isDirect = booking.bookingType === "DIRECT";
+              const isGuest = booking.bookingType === "GUEST";
+              const isDirect = booking.bookingType === "DIRECT";
               const canDecide = booking.bookingType === "MATCH" && booking.status === "PENDING_APPROVAL";
               return (
                 <article
@@ -235,7 +250,7 @@ function PartnerBookingManagement() {
                     {booking.courtName && (
                       <p className="text-caption text-neutral-600">Sân: {booking.courtName}</p>
                     )}
-                     {isGuest && (
+                    {isGuest && (
                       <>
                         <p className="text-caption text-neutral-700">
                           Khách: <strong>{booking.guestName || "Chưa có"}</strong> · SĐT:{" "}
@@ -248,16 +263,24 @@ function PartnerBookingManagement() {
                         </p>
                         {booking.note && (
                           <p className="break-words text-caption text-neutral-600">Ghi chú: {booking.note}</p>
-                     )}
-                     {isDirect && (
-                       <p className="text-caption text-neutral-700">
-                         Giá trị đặt sân: <strong>{formatVnd(booking.totalPrice)}</strong> ·{" "}
-                         <strong>{bookingPaymentStatusLabel(booking.paymentStatus)}</strong>. Xác nhận slot không có nghĩa đã thu tiền.
-                       </p>
-                     )}
+                        )}
                       </>
                     )}
-                    <p className="break-all text-caption text-neutral-600">Mã booking: {booking.id}</p>
+                    {isDirect && (
+                      <>
+                        <p className="text-caption text-neutral-700">
+                          Giá trị đặt sân: <strong>{formatVnd(booking.totalPrice)}</strong> · Thanh toán:{" "}
+                          <strong>{bookingPaymentMethodLabel(booking.paymentMethod)}</strong> ·{" "}
+                          <strong>{bookingPaymentStatusLabel(booking.paymentStatus)}</strong>
+                        </p>
+                        {booking.note && (
+                          <p className="break-words text-caption text-neutral-600">Ghi chú: {booking.note}</p>
+                        )}
+                      </>
+                    )}
+                    <p className="text-caption text-neutral-600">
+                      Mã đặt sân: <strong title={booking.id} className="text-default-font">{formatBookingCode(booking.id)}</strong>
+                    </p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">

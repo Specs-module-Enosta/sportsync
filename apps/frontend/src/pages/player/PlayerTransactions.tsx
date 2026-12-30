@@ -20,7 +20,7 @@ type TransactionFilter = "ALL" | "TOPUP" | "DEPOSIT" | "REFUND";
 const FILTERS: { key: TransactionFilter; label: string }[] = [
   { key: "ALL", label: "Tất cả" },
   { key: "TOPUP", label: "Nạp tiền" },
-  { key: "DEPOSIT", label: "Cọc đội" },
+  { key: "DEPOSIT", label: "Thanh toán" },
   { key: "REFUND", label: "Hoàn tiền" },
 ];
 
@@ -51,6 +51,10 @@ function transactionStatusLabel(status: string): string {
 function transactionTitle(transaction: WalletTransaction): string {
   const type = transaction.transactionType.toUpperCase();
   if (type === "TOPUP") return "Nạp tiền qua PayOS (VietQR)";
+  if (type === "DEPOSIT_PAYMENT") return "Thanh toán tiền cọc bằng ví";
+  if (type === "SETTLEMENT_PAYMENT") return "Thanh toán quyết toán bằng ví";
+  if (type === "BOOKING_PAYMENT") return "Thanh toán đặt sân bằng ví";
+  if (type === "BOOKING_REFUND") return "Hoàn tiền đặt sân vào ví";
   if (type.includes("REFUND")) return "Hoàn tiền vào ví";
   return transaction.description?.trim() || `Giao dịch ${type}`;
 }

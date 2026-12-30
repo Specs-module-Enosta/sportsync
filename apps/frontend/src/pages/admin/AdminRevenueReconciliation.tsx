@@ -170,7 +170,7 @@ export default function AdminRevenueReconciliation() {
                   {item.venueName} · {item.venueAreaName}, {item.venueCity}
                 </p>
                 <p className="text-caption font-caption text-neutral-600">
-                  Chủ sân: {item.ownerEmail} · ID bản ghi: {item.id}
+                  Chủ sân: {item.ownerEmail || "Không cung cấp email"} · ID bản ghi: {item.id}
                 </p>
               </div>
 

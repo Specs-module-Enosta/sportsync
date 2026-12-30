@@ -19,6 +19,7 @@ import {
   levelLabel,
   relativeStartLabel,
   sportBadgeClass,
+  sportBannerImage,
   sportImage,
   type PublicSportCode,
 } from "@/lib/guest-format";
@@ -60,6 +61,7 @@ function GuestExploreTeams() {
   const rawSport = searchParams.get("sport");
   const sport = isPublicSport(rawSport) ? rawSport : undefined;
   const [searchInput, setSearchInput] = useState(search);
+  const bannerImage = sportImage(sport ?? "BADMINTON");
 
   const [teams, setTeams] = useState<PublicTeam[]>([]);
   const [teamsLoadedKey, setTeamsLoadedKey] = useState("");
@@ -150,27 +152,28 @@ function GuestExploreTeams() {
         <section
           className="flex min-h-[400px] w-full flex-col items-start justify-center overflow-hidden rounded-[32px] bg-[#0b1120] px-14 py-12 relative mobile:min-h-[360px] mobile:flex-none mobile:px-6 mobile:py-8"
         >
+          <img key={bannerImage} src={bannerImage} alt="" aria-hidden="true" className="pointer-events-none absolute right-0 top-0 h-full w-[38%] rounded-r-[32px] object-cover mobile:relative mobile:order-last mobile:mt-6 mobile:h-[150px] mobile:w-full mobile:rounded-2xl" />
           <div
-            className="flex h-[430px] w-[430px] flex-none items-start rounded-full border border-solid border-[#19c5d94d] absolute -right-12 -top-20 shrink mobile:hidden mobile:shrink"
+            className="flex h-[430px] w-[430px] flex-none items-start rounded-full border border-solid border-[#19c5d94d] absolute -right-12 -top-20 z-[1] shrink mobile:hidden mobile:shrink"
           />
           <span
-            className="font-['Be_Vietnam_Pro'] text-[14px] font-[600] leading-[20px] text-[#74e6f4] rounded-full border border-white/15 bg-white/5 px-4 py-2"
+            className="relative z-10 font-['Be_Vietnam_Pro'] text-[14px] font-[600] leading-[20px] text-[#74e6f4] rounded-full border border-white/15 bg-white/5 px-4 py-2"
           >
             Cộng đồng thể thao Đà Nẵng · Xem công khai
           </span>
           <h1
-            className="max-w-[760px] font-['Be_Vietnam_Pro'] text-[58px] font-[800] leading-[60.32px] tracking-tight text-white mt-7 mobile:text-[38px] mobile:leading-[41.04px]"
+            className="relative z-10 w-[65%] max-w-[760px] font-['Be_Vietnam_Pro'] text-[58px] font-[800] leading-[60.32px] tracking-tight text-white mt-7 mobile:w-full mobile:text-[38px] mobile:leading-[41.04px]"
           >
             Thêm một trận hay. Thêm vài người bạn mới.
           </h1>
           <p
-            className="max-w-[720px] font-['Be_Vietnam_Pro'] text-[18px] font-[400] leading-[28px] text-[#d2d9e5] mt-6 mobile:text-[16px] mobile:leading-[28px] mobile:tracking-normal"
+            className="relative z-10 w-[65%] max-w-[720px] font-['Be_Vietnam_Pro'] text-[18px] font-[400] leading-[28px] text-[#d2d9e5] mt-6 mobile:w-full mobile:text-[16px] mobile:leading-[28px] mobile:tracking-normal"
           >
             Tìm đội cầu lông, Pickleball và bóng đá quanh thành phố. Chỉ hiển
             thị địa điểm đã được xác minh.
           </p>
           <form
-            className="flex w-full max-w-[850px] items-center gap-3 mt-8 mobile:flex-col mobile:items-stretch"
+            className="relative z-10 flex w-[65%] max-w-[850px] items-center gap-3 mt-8 mobile:w-full mobile:flex-col mobile:items-stretch"
             onSubmit={submitSearch}
           >
             <div
@@ -204,7 +207,7 @@ function GuestExploreTeams() {
             </button>
           </form>
           <div
-            className="flex flex-wrap items-center justify-center gap-3 mt-5"
+            className="relative z-10 flex w-[65%] flex-wrap items-center justify-center gap-3 mt-5 mobile:w-full"
             data-layer-name="Quick Entry Actions"
           >
             <button
@@ -548,29 +551,26 @@ function GuestExploreTeams() {
               })}
             </div>
           )}
-          <div
-            className="flex w-full items-center justify-between rounded-[28px] bg-[#0b1120] px-8 py-8 text-white mobile:flex-col mobile:items-start mobile:justify-start mobile:gap-4"
-          >
-            <div className="flex flex-col items-start">
-              <h2
-                className="font-['Be_Vietnam_Pro'] text-[24px] font-[700] leading-[32px] text-white"
+          <div className="flex w-full flex-col gap-6 rounded-[28px] bg-[#0b1120] px-8 py-8 text-white mobile:px-5 mobile:py-6">
+            <div className="flex w-full items-center justify-between gap-6 mobile:flex-col mobile:items-start">
+              <div className="flex min-w-0 flex-1 flex-col items-start">
+                <h2 className="font-['Be_Vietnam_Pro'] text-[24px] font-[700] leading-[32px] text-white">
+                  Một cộng đồng tốt bắt đầu từ một buổi chơi vui.
+                </h2>
+                <p className="mt-2 font-['Be_Vietnam_Pro'] text-[14px] font-[400] leading-[20px] text-[#d2d9e5]">
+                  Hẹn sân, chia sẻ chi phí rõ ràng và gặp thêm người cùng đam mê
+                  tại Đà Nẵng.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="shrink-0 rounded-xl bg-[#2888f0] px-5 py-3 font-['Be_Vietnam_Pro'] text-[14px] font-[700] leading-[20px] text-white cursor-pointer"
+                onClick={() => navigate("/dang-nhap")}
               >
-                Một cộng đồng tốt bắt đầu từ một buổi chơi vui.
-              </h2>
-              <p
-                className="grow shrink-0 basis-0 font-['Be_Vietnam_Pro'] text-[14px] font-[400] leading-[20px] text-[#d2d9e5] mt-2"
-              >
-                Hẹn sân, chia sẻ chi phí rõ ràng và gặp thêm người cùng đam mê
-                tại Đà Nẵng.
-              </p>
+                Tạo đội của bạn
+              </button>
             </div>
-            <button
-              type="button"
-              className="font-['Be_Vietnam_Pro'] text-[14px] font-[700] leading-[20px] text-white rounded-xl bg-[#2888f0] px-5 py-3 cursor-pointer"
-              onClick={() => navigate("/dang-nhap")}
-            >
-              Tạo đội của bạn
-            </button>
+            <img key={bannerImage} src={sportBannerImage(sport)} alt="" aria-hidden="true" className="h-[180px] w-full rounded-2xl object-cover mobile:h-[150px]" />
           </div>
         </section>
       </main>

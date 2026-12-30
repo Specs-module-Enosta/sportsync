@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { courtSchedules, courtSlots, courts } from "../dist/db/schema/index.js";
 import {
   autoGenerateWeekSlots, generateCourtSlotsForScheduledCourts, getCourtSchedule, putCourtSchedule,
-} from "../dist/modules/courts/courts.service.js";
+} from "../dist/modules/venue/courts/courts.service.js";
 import worker, {
   DAILY_SLOT_GENERATION_CRON, runScheduledJobs,
 } from "../dist/worker.js";
@@ -13,13 +13,13 @@ const owner = "00000000-0000-4000-8000-000000000002";
 const monday = { dayOfWeek: 1, openTime: "08:00", closeTime: "10:00",
   durationMinutes: 60, price: 175000 };
 
-function fakeDb(initialSchedule = null) {
+function fakeDb(initialSchedule = null, hours = { openTime: "00:00", closeTime: "24:00" }) {
   let schedule = initialSchedule;
   const storedSlots = [];
   let writes = 0;
   const query = (table) => {
     let rows;
-    if (table === courts) rows = [{ id }];
+    if (table === courts) rows = [{ id, ...hours }];
     else if (table === courtSchedules) rows = schedule ? [schedule] : [];
     else if (table === courtSlots) rows = storedSlots;
     else rows = [];
@@ -161,4 +161,22 @@ test("past generation is rejected without touching existing slots", async () => 
   await assert.rejects(autoGenerateWeekSlots(store.db, owner, id,
     { startDate: "2020-01-01", days: 1 }), { status: 400 });
   assert.equal(store.writes, 0);
+});
+
+test("generation clips an existing schedule to the venue's current opening hours", async () => {
+  const store = fakeDb({ enabled: true, days: [{ ...monday, openTime: "00:00", closeTime: "24:00", durationMinutes: 30 }],
+    closedDates: [] }, { openTime: "08:30", closeTime: "09:30" });
+  const result = await autoGenerateWeekSlots(store.db, owner, id, { startDate: "2030-01-07", days: 1 });
+  assert.equal(result.createdCount, 2);
+  assert.equal(result.slots[0].startsAt.toISOString(), "2030-01-07T01:30:00.000Z");
+  assert.equal(result.slots[1].endsAt.toISOString(), "2030-01-07T02:30:00.000Z");
+});
+
+test("a full-day schedule creates all 48 half-hour slots, ending at next midnight", async () => {
+  const store = fakeDb({ enabled: true, days: [{ ...monday, openTime: "00:00", closeTime: "24:00", durationMinutes: 30 }],
+    closedDates: [] });
+  const result = await autoGenerateWeekSlots(store.db, owner, id, { startDate: "2030-01-07", days: 1 });
+  assert.equal(result.createdCount, 48);
+  assert.equal(result.slots[0].startsAt.toISOString(), "2030-01-06T17:00:00.000Z");
+  assert.equal(result.slots[47].endsAt.toISOString(), "2030-01-07T17:00:00.000Z");
 });

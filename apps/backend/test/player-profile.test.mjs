@@ -4,7 +4,7 @@ import { createAdaptorServer } from "@hono/node-server";
 import { Hono } from "hono";
 import { app } from "../dist/app.js";
 import worker from "../dist/worker.js";
-import { createProfileControllers } from "../dist/modules/users/users.controller.js";
+import { createProfileControllers } from "../dist/modules/system/users/users.controller.js";
 import { requireTrustedOrigin } from "../dist/middlewares/trusted-origin.js";
 import { errorHandler } from "../dist/middlewares/error-handler.js";
 

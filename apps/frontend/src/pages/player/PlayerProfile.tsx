@@ -5,6 +5,7 @@ import { AppHeader } from "@/ui/components/AppHeader";
 import { Avatar } from "@/ui/components/Avatar";
 import { Badge } from "@/ui/components/Badge";
 import { Button } from "@/ui/components/Button";
+import { getMyReputation, type MyReputation } from "@/lib/player-community-api";
 
 function PlayerProfile() {
   const navigate = useNavigate();
@@ -14,9 +15,16 @@ function PlayerProfile() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const [reputation, setReputation] = useState<MyReputation | null>(null);
+  const [reputationError, setReputationError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
+    getMyReputation(controller.signal).then((data) => {
+      if (!controller.signal.aborted) { setReputation(data); setReputationError(""); }
+    }).catch((cause: unknown) => {
+      if (!controller.signal.aborted) setReputationError(cause instanceof Error ? cause.message : "Không thể tải điểm uy tín.");
+    });
     getPlayerProfile(controller.signal)
       .then((data) => { if (!controller.signal.aborted) setProfile(data); })
       .catch((cause: unknown) => {
@@ -65,12 +73,40 @@ function PlayerProfile() {
             </section>
             <section className="w-full rounded-xl border border-neutral-border bg-default-background p-6 mobile:p-4">
               <h2 className="text-heading-3 font-heading-3 text-default-font">Môn thể thao</h2>
-              <p className="mt-2 text-body text-subtext-color">Chưa có dữ liệu trình độ được công bố. Trình độ không thể chỉnh sửa trong hồ sơ cá nhân.</p>
+              <Link className="mt-2 inline-block text-brand-700 underline" to="/nguoi-choi/trinh-do-the-thao">Xem trình độ và đánh giá theo môn thể thao</Link>
             </section>
             <section className="w-full rounded-xl border border-neutral-border bg-default-background p-6 mobile:p-4">
-              <h2 className="text-heading-3 font-heading-3 text-default-font">Đánh giá cộng đồng</h2>
-              <p className="mt-2 text-body text-subtext-color">Chưa có kết quả được công bố. Danh tính người gửi không hiển thị trên hồ sơ.</p>
+              <h2 className="text-heading-3 font-heading-3 text-default-font">Điểm uy tín</h2>
+              {reputation ? <p className="mt-2 text-heading-2 font-heading-2">{reputation.user.reputationScore} / 100</p>
+                : <p role={reputationError ? "alert" : "status"} className="mt-2">{reputationError || "Đang tải điểm uy tín…"}</p>}
+              <Link className="mt-2 inline-block text-brand-700 underline" to="/nguoi-choi/trust-score">Xem lịch sử điểm và khiếu nại</Link>
             </section>
+            <nav aria-label="Chức năng hồ sơ cá nhân" className="grid w-full grid-cols-3 gap-3 mobile:grid-cols-1">
+              {[
+                ["/nguoi-choi/tong-quan", "Tổng quan người chơi"],
+                ["/nguoi-choi/chinh-sua-ho-so", "Chỉnh sửa hồ sơ"],
+                ["/doi-mat-khau", "Đổi mật khẩu"],
+                ["/nguoi-choi/doi-cua-toi", "Đội của tôi"],
+                ["/tao-doi-1-thong-tin-doi", "Tạo đội"],
+                ["/nguoi-choi/lich-su-ghep-tran", "Lịch sử tham gia"],
+                ["/nguoi-choi/san-da-dat", "Sân đã đặt & chuẩn bị đá"],
+                ["/nguoi-choi/trang-thai-dat-san", "Đặt sân của tôi"],
+                ["/nguoi-choi/giao-dich-cua-toi", "Ví và giao dịch"],
+                ["/nguoi-choi/trust-score", "Điểm uy tín và khiếu nại"],
+                ["/nguoi-choi/trinh-do-the-thao", "Trình độ thể thao"],
+                ["/nguoi-choi/danh-gia-nguoi-choi", "Đánh giá người chơi"],
+                ["/nguoi-choi/trung-tam-thong-bao", "Thông báo"],
+                ["/nguoi-choi/bao-cao-vi-pham", "Báo cáo vi phạm"],
+                ["/nguoi-choi/diem-danh-qr", "Điểm danh QR"],
+                ["/nguoi-choi/quan-ly-doi", "Quản lý đội"],
+                ["/nguoi-choi/dang-tim-nguoi-gap-sos", "Tìm người gấp SOS"],
+                ["/nguoi-choi/danh-sach-cho-rut-lui", "Danh sách chờ và rút lui"],
+                ["/nguoi-choi/trang-thai-hoan-tien", "Trạng thái hoàn tiền"],
+                ["/dieu-khoan-su-dung", "Điều khoản sử dụng"],
+                ["/chinh-sach-bao-mat", "Chính sách bảo mật"],
+              ].map(([path, label]) => <Link key={path} to={path}
+                className="rounded-xl border border-neutral-border bg-white p-4 text-brand-700 hover:bg-brand-50">{label}</Link>)}
+            </nav>
           </>
         )}
       </main>

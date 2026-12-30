@@ -69,6 +69,7 @@ export interface PlayerTeam {
   cancelReason: string | null;
   refundTotal: number;
   pendingRefundCount: number;
+  chatUnreadCount: number;
 }
 
 export interface PlayerParticipant {
@@ -119,6 +120,12 @@ export interface PlayerTeamDetail {
   };
   participants: PlayerParticipant[];
   refunds: PlayerRefund[];
+  chat?: {
+    canChat: boolean;
+    canSend: boolean;
+    unreadCount: number;
+    lastMessage: { id: string; body: string; senderName: string; createdAt: string } | null;
+  };
 }
 
 export interface PlayerOverview {

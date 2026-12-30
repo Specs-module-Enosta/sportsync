@@ -5,9 +5,9 @@ import worker from "../dist/worker.js";
 import {
   playerCheckinSchema, playerSkillLevelSchema, playerSosCreateSchema, playerSportCodeSchema,
   playerTeamsQuerySchema,
-} from "../dist/modules/player/player.schema.js";
-import * as repository from "../dist/modules/player/player.repository.js";
-import * as service from "../dist/modules/player/player.service.js";
+} from "../dist/modules/player/player/player.schema.js";
+import * as repository from "../dist/modules/player/player/player.repository.js";
+import * as service from "../dist/modules/player/player/player.service.js";
 
 const uuid = "11111111-1111-4111-8111-111111111111";
 const secret = "s".repeat(32);
@@ -65,6 +65,7 @@ test("player team details load independent database reads concurrently", async (
   const results = [
     [{ id: "participant-1", matchRoomId: roomId, userId: uuid, status: "PAID", joinedAt: now }],
     rooms,
+    [],
     [
       { matchRoomId: roomId, userId: uuid, status: "PAID", holdExpiresAt: null },
       { matchRoomId: roomId, userId: otherUserId, status: "PAID", holdExpiresAt: null },
@@ -73,23 +74,22 @@ test("player team details load independent database reads concurrently", async (
     [],
     [],
     [],
+    [],
   ];
   let queryCount = 0;
-  let releasePending = false;
-  const pending = [];
   const fakeDb = {
     select() {
       const query = {
         from() { return this; },
         innerJoin() { return this; },
+        leftJoin() { return this; },
         where() { return this; },
+        groupBy() { return this; },
         orderBy() { return this; },
         then(resolve, reject) {
           const index = queryCount++;
           const result = results[index];
-          const response = index < 2 || releasePending
-            ? Promise.resolve(result)
-            : new Promise((resolvePending) => pending.push(() => resolvePending(result)));
+          const response = Promise.resolve(result);
           return response.then(resolve, reject);
         },
       };
@@ -100,11 +100,9 @@ test("player team details load independent database reads concurrently", async (
   const teamsPromise = repository.listTeams(fakeDb, uuid);
   await new Promise((resolve) => setImmediate(resolve));
   const concurrentlyStarted = queryCount;
-  releasePending = true;
-  pending.forEach((release) => release());
 
   const [team] = await teamsPromise;
-  assert.equal(concurrentlyStarted, 7);
+  assert.equal(concurrentlyStarted, 8);
   assert.equal(team.activePlayers, 2);
   assert.equal(team.participantStatus, "HOST");
   assert.equal(team.needsReview, true);

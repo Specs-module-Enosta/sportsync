@@ -103,7 +103,7 @@ function PlayerEditProfile() {
             </form>
             <aside className="rounded-2xl bg-[#0f172b] p-6 text-sm leading-6 text-white">
               <h2 className="font-semibold text-[#a2f4fd]">Quyền riêng tư</h2>
-              <p className="mt-3 text-[#e2e8f0]">Thông tin đánh giá trên hồ sơ không bao gồm tên hoặc ảnh người gửi. Hiện chưa có kết quả đánh giá được công bố.</p>
+              <p className="mt-3 text-[#e2e8f0]">Thông tin đánh giá trên hồ sơ không bao gồm tên hoặc ảnh người gửi. Bạn có thể xem điểm uy tín và lịch sử đánh giá trong hồ sơ cá nhân.</p>
             </aside>
           </div>
         )}

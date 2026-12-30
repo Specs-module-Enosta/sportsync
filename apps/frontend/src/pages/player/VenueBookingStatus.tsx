@@ -5,7 +5,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { AppHeader } from "@/ui/components/AppHeader";
 import { Badge } from "@/ui/components/Badge";
 import { Button } from "@/ui/components/Button";
-import { formatVietnamDateTime, formatVietnamTime, validUuid } from "@/lib/matches-api";
+import { cancelPlayerDirectBooking, formatBookingCode, formatVietnamDateTime, formatVietnamTime, validUuid } from "@/lib/matches-api";
 import { bookingPaymentMethodLabel, bookingPaymentStatusLabel, bookingStatusLabel, bookingTypeLabel } from "@/lib/matches-api";
 import { getPlayerBookings, type PlayerBooking } from "@/lib/player-api";
 import { moneyVnd, PlayerEmpty, PlayerError, PlayerLoading } from "./PlayerStates";
@@ -31,6 +31,12 @@ function BookingStatus() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelNotice, setCancelNotice] = useState("");
+  const [cancelError, setCancelError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -38,6 +44,7 @@ function BookingStatus() {
       .then((result) => {
         if (controller.signal.aborted) return;
         setBookings(result);
+        setNow(Date.now());
         setSelectedId((current) => {
           if (current && result.some((item) => item.id === current)) return current;
           return result[0]?.id ?? null;
@@ -121,8 +128,8 @@ function BookingStatus() {
                 <span className="text-body font-body text-subtext-color">{description}</span>
               </div>
               <div className="flex flex-none flex-col items-end gap-0.5 mobile:items-start">
-                <span className="text-caption font-caption text-subtext-color">Mã yêu cầu</span>
-                <span className="break-all text-body-bold font-body-bold text-default-font">{booking.id.slice(0, 8).toUpperCase()}</span>
+                <span className="text-caption font-caption text-subtext-color">Mã đặt sân</span>
+                <span title={booking.id} className="text-body-bold font-body-bold text-default-font">{formatBookingCode(booking.id)}</span>
               </div>
             </div>
 
@@ -208,7 +215,102 @@ function BookingStatus() {
               </Button>
             )}
 
+            {cancelNotice && (
+              <div role="status" className="w-full rounded-lg border border-success-300 bg-success-50 px-4 py-3 text-body text-success-900">
+                {cancelNotice}
+              </div>
+            )}
+            {cancelError && (
+              <div role="alert" className="w-full rounded-lg border border-error-300 bg-error-50 px-4 py-3 text-body text-error-800">
+                {cancelError}
+              </div>
+            )}
+
+            {booking.bookingType === "DIRECT" && booking.status === "CONFIRMED" && Date.parse(booking.startsAt) > now && (() => {
+              const msBeforeStart = Date.parse(booking.startsAt) - now;
+              const refundPercent = msBeforeStart >= 30 * 60 * 1000 ? 100 : 80;
+              const refundAmount = Math.round((Number(booking.totalPrice) * refundPercent) / 100);
+              return cancelOpen ? (
+                <div className="flex w-full flex-col gap-3 rounded-lg border border-error-200 bg-error-50/60 p-4">
+                  <p className="text-body-bold font-body-bold text-error-900">
+                    Xác nhận hủy sân #{formatBookingCode(booking.id)}
+                  </p>
+                  <p className="text-caption text-default-font">
+                    {refundPercent === 100
+                      ? `Hủy trước giờ chơi từ 30 phút trở lên: hệ thống hoàn 100% (${moneyVnd(refundAmount)}) vào ví SportSync.`
+                      : `Hủy trong vòng 30 phút trước giờ chơi: hệ thống hoàn 80% (${moneyVnd(refundAmount)}) vào ví SportSync (phí hủy trễ 20%).`}
+                  </p>
+                  <input
+                    type="text"
+                    maxLength={255}
+                    value={cancelReason}
+                    onChange={(event) => setCancelReason(event.target.value)}
+                    placeholder="Lý do hủy (không bắt buộc, tối thiểu 3 ký tự nếu nhập)"
+                    className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-body text-default-font"
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="secondary"
+                      disabled={cancelling}
+                      onClick={() => {
+                        setCancelOpen(false);
+                        setCancelError("");
+                      }}
+                    >
+                      Quay lại
+                    </Button>
+                    <Button
+                      variant="primary"
+                      disabled={cancelling}
+                      onClick={async () => {
+                        setCancelling(true);
+                        setCancelError("");
+                        setCancelNotice("");
+                        try {
+                          const res = await cancelPlayerDirectBooking(booking.id, cancelReason);
+                          window.dispatchEvent(new Event("wallet:updated"));
+                          setCancelOpen(false);
+                          setCancelReason("");
+                          setCancelNotice(
+                            res.refundAmount > 0
+                              ? `Đã hủy sân thành công và hoàn ${res.refundPercent}% (${moneyVnd(res.refundAmount)}) về ví SportSync.`
+                              : "Đã hủy sân thành công.",
+                          );
+                          setRevision((value) => value + 1);
+                        } catch (cause) {
+                          setCancelError(cause instanceof Error ? cause.message : "Không thể hủy sân.");
+                        } finally {
+                          setCancelling(false);
+                        }
+                      }}
+                    >
+                      {cancelling ? "Đang hủy..." : `Xác nhận hủy sân (hoàn ${refundPercent}%)`}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex w-full items-center justify-between gap-3 rounded-lg border border-neutral-border bg-neutral-50 px-4 py-3 mobile:flex-col mobile:items-start">
+                  <span className="text-caption text-subtext-color">
+                    {refundPercent === 100
+                      ? "Hủy trước 30 phút được hoàn 100% tiền sân về ví SportSync."
+                      : "Còn dưới 30 phút trước giờ chơi: hủy sân được hoàn 80% tiền sân về ví SportSync."}
+                  </span>
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setCancelOpen(true);
+                      setCancelError("");
+                      setCancelNotice("");
+                    }}
+                  >
+                    Hủy sân
+                  </Button>
+                </div>
+              );
+            })()}
+
             <div className="flex w-full items-center gap-3 mobile:flex-col mobile:items-stretch">
+              <Button variant="secondary" onClick={() => navigate("/nguoi-choi/san-da-dat")}>Sân đã đặt &amp; chuẩn bị đá</Button>
               <Button variant="secondary" onClick={() => navigate("/chi-tiet-san")}>Về trang chi tiết sân</Button>
               {rejected && (
                 <Button variant="primary" onClick={() => navigate("/dat-san-chon-khung-gio")}>Chọn khung giờ khác</Button>
