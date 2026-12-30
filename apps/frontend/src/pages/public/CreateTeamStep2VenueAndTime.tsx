@@ -11,7 +11,6 @@ import {
   validVenueDate,
   type PublicVenue,
   type PublicVenueDetails,
-  type PublicVenueSport,
 } from "@/lib/public-venues-api";
 import {
   formatVietnamTime,
@@ -42,16 +41,13 @@ function CreateTeamStep2VenueTime() {
   const saved = initial.location;
   const savedPartner = saved?.locationType === "PARTNER_VENUE" ? saved : undefined;
   const teamSport = SPORTS.find((sport) => sport.code === initial.sportCode)?.code;
-  const savedPartnerSport = SPORTS.find((sport) => sport.code === savedPartner?.sportCode)?.code;
+  const teamSportLabel = SPORTS.find((sport) => sport.code === teamSport)?.label ?? "";
   const step1Ready = Boolean(initial.teamName && initial.sportCode && initial.maxPlayers);
 
   const [formError, setFormError] = useState("");
 
   // Partner venue state
   const [date, setDate] = useState(savedPartner?.date ?? todayVietnamVenueDate());
-  const [sportFilter, setSportFilter] = useState<"" | PublicVenueSport>(
-    savedPartnerSport ?? teamSport ?? "",
-  );
   const [venues, setVenues] = useState<PublicVenue[]>([]);
   const [venuesLoading, setVenuesLoading] = useState(true);
   const [venuesError, setVenuesError] = useState("");
@@ -76,7 +72,7 @@ function CreateTeamStep2VenueTime() {
     if (!step1Ready || !dateValid) return;
     const controller = new AbortController();
     getPublicVenues(
-      { date, ...(sportFilter ? { sport: sportFilter } : {}) },
+      { date, ...(teamSport ? { sport: teamSport } : {}) },
       controller.signal,
     ).then((list) => {
       if (controller.signal.aborted) return;
@@ -90,7 +86,7 @@ function CreateTeamStep2VenueTime() {
       if (!controller.signal.aborted) setVenuesLoading(false);
     });
     return () => controller.abort();
-  }, [step1Ready, date, dateValid, sportFilter, venuesRevision]);
+  }, [step1Ready, date, dateValid, teamSport, venuesRevision]);
 
   useEffect(() => {
     if (!step1Ready || !selectedVenueId || !validVenueDate(date)) return;
@@ -122,11 +118,6 @@ function CreateTeamStep2VenueTime() {
       setVenueDetails(null);
       setDetailsLoading(true);
     }
-  }
-
-  function changeSportFilter(value: "" | PublicVenueSport) {
-    setSportFilter(value);
-    setVenuesLoading(true);
   }
 
   const venuesShownError = !dateValid ? "Ngày thi đấu không hợp lệ." : venuesError;
@@ -212,19 +203,16 @@ function CreateTeamStep2VenueTime() {
         <section className="flex w-full flex-col items-start gap-5 rounded-lg border border-solid border-neutral-border bg-white px-6 py-6" data-layer-name="Step form">
           <h2 className="text-heading-2 font-heading-2 text-default-font">Sân và thời gian</h2>
           <>
-              <div className="grid w-full grid-cols-2 gap-4 mobile:grid-cols-1">
-                <label className="flex flex-col items-start gap-2">
-                  <span className={labelClass}>Ngày thi đấu *</span>
-                  <input type="date" value={date} onChange={(event) => changeDate(event.target.value)} className={inputClass} />
-                </label>
-                <label className="flex flex-col items-start gap-2">
-                  <span className={labelClass}>Môn thể thao</span>
-                  <select value={sportFilter} onChange={(event) => changeSportFilter(event.target.value as "" | PublicVenueSport)} className={inputClass}>
-                    <option value="">Tất cả môn</option>
-                    {SPORTS.map((sport) => <option key={sport.code} value={sport.code}>{sport.label}</option>)}
-                  </select>
-                </label>
+              <div className="flex w-full flex-col items-start gap-2">
+                <span className={labelClass}>Môn thể thao</span>
+                <span className="text-body font-body text-neutral-700">
+                  {teamSportLabel || "Chưa chọn"} · đã chọn ở bước 1
+                </span>
               </div>
+              <label className="flex w-full flex-col items-start gap-2">
+                <span className={labelClass}>Ngày thi đấu *</span>
+                <input type="date" value={date} onChange={(event) => changeDate(event.target.value)} className={inputClass} />
+              </label>
               {dateValid && venuesLoading && <p role="status" className="text-body text-neutral-600">Đang tải sân đối tác…</p>}
               {venuesShownError && (
                 <p role="alert" className="text-body text-error-700">

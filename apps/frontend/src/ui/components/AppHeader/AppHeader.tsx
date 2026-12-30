@@ -75,10 +75,17 @@ const NAV_BY_MODE: Record<AppHeaderMode, NavItem[]> = {
       label: "Đội của tôi",
       path: "/nguoi-choi/doi-cua-toi",
       match: (p) =>
-        p.startsWith("/nguoi-choi") ||
+        (p.startsWith("/nguoi-choi") && !p.startsWith("/nguoi-choi/san-da-dat") && !p.startsWith("/nguoi-choi/trang-thai-dat-san")) ||
         p.startsWith("/chu-keo") ||
         p.startsWith("/trang-thai/danh-gia") ||
         p.startsWith("/trang-thai/diem-danh"),
+    },
+    {
+      key: "booked-venues",
+      label: "Sân đã đặt",
+      path: "/nguoi-choi/san-da-dat",
+      match: (p) =>
+        p === "/nguoi-choi/san-da-dat" || p === "/nguoi-choi/trang-thai-dat-san",
     },
     {
       key: "create",

@@ -144,6 +144,8 @@ export function bookingPaymentMethodLabel(method: string | null | undefined): st
       return "Tiền mặt";
     case "BANK_TRANSFER":
       return "Chuyển khoản";
+    case "WALLET":
+      return "Ví SportSync";
     default:
       return "Chưa ghi nhận";
   }

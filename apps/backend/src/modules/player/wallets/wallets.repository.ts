@@ -66,6 +66,31 @@ export async function debitWallet(tx: Tx, input: {
   return { walletId: wallet.id, balance: balance - input.amount };
 }
 
+export async function creditWallet(tx: Tx, input: {
+  userId: string; amount: number; transactionType: string; description: string;
+  matchParticipantId?: string | null; courtBookingId?: string | null; matchPaymentId?: string | null;
+}) {
+  if (!Number.isSafeInteger(input.amount) || input.amount <= 0) conflict("Invalid payment amount");
+  await tx.execute(sql`SELECT id FROM wallets WHERE user_id = ${input.userId} FOR UPDATE`);
+  const wallet = await ensureWallet(tx, input.userId);
+  if (wallet.status !== "ACTIVE") conflict("Wallet is not active");
+  const balance = Number(wallet.balance);
+  if (!Number.isFinite(balance)) conflict("Wallet is unavailable");
+  const now = new Date();
+  await tx.update(wallets).set({
+    balance: sql`${wallets.balance} + ${input.amount}`, updatedAt: now,
+  }).where(eq(wallets.id, wallet.id));
+  await tx.insert(walletTransactions).values({
+    toWalletId: wallet.id, initiatedByUserId: input.userId,
+    matchParticipantId: input.matchParticipantId ?? null,
+    courtBookingId: input.courtBookingId ?? null,
+    matchPaymentId: input.matchPaymentId ?? null,
+    transactionType: input.transactionType, amount: String(input.amount), status: "COMPLETED",
+    description: input.description.slice(0, 255), completedAt: now,
+  });
+  return { walletId: wallet.id, balance: balance + input.amount };
+}
+
 export async function getWalletSummary(db: Db, userId: string) {
   const now = new Date();
   const [wallet] = await db.select().from(wallets).where(eq(wallets.userId, userId));

@@ -40,6 +40,7 @@ export interface PublicVenueDetails {
   address: string;
   areaName: string;
   city: string;
+  imageUrl: string | null;
   slots: PublicVenueSlot[];
 }
 
@@ -168,10 +169,19 @@ export async function getPublicVenueDetails(
     return slot as unknown as PublicVenueSlot;
   });
   return { id, name: venue.name as string, address: venue.address as string,
-    areaName: venue.areaName as string, city: venue.city as string, slots };
+    areaName: venue.areaName as string, city: venue.city as string,
+    imageUrl: typeof venue.imageUrl === "string" && venue.imageUrl ? venue.imageUrl : null, slots };
 }
 
-export async function createDirectBooking(courtSlotId: string): Promise<{ id: string; status: string; paymentStatus: string }> {
+export interface DirectBookingResult {
+  id: string;
+  status: "CONFIRMED";
+  paymentStatus: "COLLECTED";
+  paymentMethod: "WALLET";
+  walletBalance: number;
+}
+
+export async function createDirectBooking(courtSlotId: string): Promise<DirectBookingResult> {
   if (!validUuid(courtSlotId)) throw new Error("Khung giờ không hợp lệ.");
   const response = await fetch(`${API_BASE}/bookings/direct`, {
     method: "POST",
@@ -187,10 +197,19 @@ export async function createDirectBooking(courtSlotId: string): Promise<{ id: st
     throw new Error("Phản hồi đặt sân không hợp lệ.");
   }
   if (!isRecord(body) || !isRecord(body.booking) || !validUuid(body.booking.id as string) ||
-    body.booking.status !== "CONFIRMED" || body.booking.paymentStatus !== "UNCOLLECTED") {
+    body.booking.status !== "CONFIRMED" || body.booking.paymentStatus !== "COLLECTED" ||
+    body.booking.paymentMethod !== "WALLET" ||
+    typeof body.booking.walletBalance !== "number" || !Number.isFinite(body.booking.walletBalance) ||
+    body.booking.walletBalance < 0) {
     throw new Error("Phản hồi đặt sân không hợp lệ. Vui lòng kiểm tra lịch đặt trước khi thử lại.");
   }
-  return { id: body.booking.id as string, status: "CONFIRMED", paymentStatus: "UNCOLLECTED" };
+  return {
+    id: body.booking.id as string,
+    status: "CONFIRMED",
+    paymentStatus: "COLLECTED",
+    paymentMethod: "WALLET",
+    walletBalance: body.booking.walletBalance,
+  };
 }
 
 export async function getPublicVenues(

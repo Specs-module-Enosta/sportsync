@@ -22,4 +22,5 @@ export const routes: PageRoute[] = [
   { path: "/nguoi-choi/danh-sach-cho-rut-lui", title: "Đội trưởng - Danh sách chờ & rút lui", Component: lazy(() => import("./TeamCaptainWaitlistWithdrawals")) },
   { path: "/nguoi-choi/ma-qr-diem-danh", title: "Đội trưởng - Mã QR điểm danh", Component: lazy(() => import("./TeamCaptainCheckInQrCode")) },
   { path: "/nguoi-choi/trang-thai-dat-san", title: "Đặt sân · Trạng thái đặt sân", Component: lazy(() => import("./VenueBookingStatus")) },
+  { path: "/nguoi-choi/san-da-dat", title: "Đặt sân · Sân đã đặt & chuẩn bị đá", Component: lazy(() => import("./PlayerBookedVenues")) },
 ];

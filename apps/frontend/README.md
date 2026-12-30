@@ -44,9 +44,12 @@ eligible free slots, it is not shown. The page handles loading, empty results
 and retryable errors. The detail link passes venue ID and date to
 `/chi-tiet-san`, which requests `GET /public/venues/:id?date=` and shows only
 real free slots and prices. A signed-in PLAYER can submit `POST /bookings/direct`
-for a selected slot; 401 prompts sign-in and returns to the detail page, 409
-reloads availability. A confirmed booking is displayed as **uncollected**:
-this flow does not request a PayOS payment or claim that money was received.
+for a selected slot and pay from the wallet shown on the page; 401 prompts sign-in
+and returns to the detail page, 402 prompts a wallet top-up, 409 reloads
+availability. The server confirms the booking and debits the wallet in one
+transaction, so the slot becomes `BOOKED` in the owner's schedule and the owner
+booking list shows wallet payment as collected. Cancelling a wallet-paid direct
+booking before it starts refunds the full amount to the player's wallet.
 The legacy guest detail and slot-selection routes no longer display fabricated
 availability; neither displays photos, ratings or opening hours without data.
 

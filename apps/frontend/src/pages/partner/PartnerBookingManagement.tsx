@@ -248,7 +248,7 @@ function PartnerBookingManagement() {
                     {booking.courtName && (
                       <p className="text-caption text-neutral-600">Sân: {booking.courtName}</p>
                     )}
-                     {isGuest && (
+                    {isGuest && (
                       <>
                         <p className="text-caption text-neutral-700">
                           Khách: <strong>{booking.guestName || "Chưa có"}</strong> · SĐT:{" "}
@@ -261,13 +261,19 @@ function PartnerBookingManagement() {
                         </p>
                         {booking.note && (
                           <p className="break-words text-caption text-neutral-600">Ghi chú: {booking.note}</p>
-                     )}
-                     {isDirect && (
-                       <p className="text-caption text-neutral-700">
-                         Giá trị đặt sân: <strong>{formatVnd(booking.totalPrice)}</strong> ·{" "}
-                         <strong>{bookingPaymentStatusLabel(booking.paymentStatus)}</strong>. Xác nhận slot không có nghĩa đã thu tiền.
-                       </p>
-                     )}
+                        )}
+                      </>
+                    )}
+                    {isDirect && (
+                      <>
+                        <p className="text-caption text-neutral-700">
+                          Giá trị đặt sân: <strong>{formatVnd(booking.totalPrice)}</strong> · Thanh toán:{" "}
+                          <strong>{bookingPaymentMethodLabel(booking.paymentMethod)}</strong> ·{" "}
+                          <strong>{bookingPaymentStatusLabel(booking.paymentStatus)}</strong>
+                        </p>
+                        {booking.note && (
+                          <p className="break-words text-caption text-neutral-600">Ghi chú: {booking.note}</p>
+                        )}
                       </>
                     )}
                     <p className="break-all text-caption text-neutral-600">Mã booking: {booking.id}</p>
