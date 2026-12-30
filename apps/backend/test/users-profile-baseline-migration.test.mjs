@@ -45,14 +45,20 @@ test("baseline migration creates the full schema including profile and match loc
   const chatSql = readFileSync(`${migrations}0003_brief_fat_cobra.sql`, "utf8");
   assert.match(chatSql, /CREATE TABLE "team_messages"/);
   assert.match(chatSql, /CREATE TABLE "team_chat_reads"/);
-  assert.equal(journal.entries.length, 4);
-  assert.deepEqual(journal.entries.map((entry) => entry.idx), [0, 1, 2, 3]);
+  assert.equal(journal.entries.length, 5);
+  assert.deepEqual(journal.entries.map((entry) => entry.idx), [0, 1, 2, 3, 4]);
   assert.equal(journal.entries[0].tag, "0000_baseline");
   assert.equal(journal.entries[1].tag, "0001_wallet_payment");
   assert.equal(journal.entries[2].tag, "0002_venue_coordinates_and_match_formats");
   assert.equal(journal.entries[3].tag, "0003_brief_fat_cobra");
+  assert.equal(journal.entries[4].tag, "0004_backfill_user_wallets");
   const snapshots = readdirSync(metadata).filter((name) => name.endsWith("_snapshot.json")).sort();
-  assert.deepEqual(snapshots, ["0000_snapshot.json", "0001_snapshot.json", "0002_snapshot.json", "0003_snapshot.json"]);
+  assert.deepEqual(snapshots, [
+    "0000_snapshot.json", "0001_snapshot.json", "0002_snapshot.json",
+    "0003_snapshot.json", "0004_snapshot.json",
+  ]);
+  const backfillSnapshot = readJson(`${metadata}0004_snapshot.json`);
+  assert.equal(backfillSnapshot.prevId, readJson(`${metadata}0003_snapshot.json`).id);
 
   const userColumns = getTableColumns(users);
   for (const [property, name, type, defaultValue] of [
@@ -84,4 +90,13 @@ test("baseline migration creates the full schema including profile and match loc
     assert.equal(roomColumns[property].notNull, true);
     assert.equal(roomColumns[property].default, defaultValue);
   }
+});
+
+test("backfill migration gives existing non-admin users their personal wallet", () => {
+  const sql = readFileSync(`${migrations}0004_backfill_user_wallets.sql`, "utf8");
+  assert.match(sql, /INSERT INTO "wallets" \("user_id", "wallet_type"\)/);
+  assert.match(sql, /SELECT "id", 'PERSONAL' FROM "users"/);
+  assert.match(sql, /WHERE "role" <> 'ADMIN'/);
+  assert.match(sql, /ON CONFLICT \("user_id"\) DO NOTHING/);
+  assert.doesNotMatch(sql, /DROP\s+(TABLE|SCHEMA|COLUMN)|TRUNCATE|DELETE\s+FROM/i);
 });
