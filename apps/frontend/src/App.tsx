@@ -67,6 +67,7 @@ function SupportFooter({ settings }: { settings: PublicSettings | null }) {
 export default function App() {
   const { pathname } = useLocation();
   const isAdminRoute = pathname === "/quan-tri" || pathname.startsWith("/quan-tri/");
+  const isForgotPasswordRoute = pathname === "/quen-mat-khau";
   const [settings, setSettings] = useState<PublicSettings | null>(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -99,7 +100,7 @@ export default function App() {
           <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>
-      {!isAdminRoute && <SupportFooter settings={settings} />}
+      {!isAdminRoute && !isForgotPasswordRoute && <SupportFooter settings={settings} />}
     </>
   );
 }
