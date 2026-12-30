@@ -13,8 +13,12 @@ export function constantTimeEqual(left: string, right: string): boolean {
 }
 
 export function generateOtp(): string {
-    const bytes = crypto.getRandomValues(new Uint32Array(1));
-    return String(bytes[0]! % 1_000_000).padStart(6, "0");
+    const range = Math.floor(0x1_0000_0000 / 1_000_000) * 1_000_000;
+    const value = new Uint32Array(1);
+    do {
+        crypto.getRandomValues(value);
+    } while (value[0]! >= range);
+    return String(value[0]! % 1_000_000).padStart(6, "0");
 }
 
 export async function hashEmailOtp(
@@ -48,6 +52,7 @@ export async function sendOtpEmail(
     try {
         response = await fetch("https://api.resend.com/emails", {
             method: "POST",
+            signal: AbortSignal.timeout(10_000),
             headers: {
                 Authorization: `Bearer ${env.RESEND_API_KEY}`,
                 "Content-Type": "application/json",

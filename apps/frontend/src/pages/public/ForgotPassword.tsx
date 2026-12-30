@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { BrandLogo } from "@/ui/components/BrandLogo";
 import { Badge } from "@/ui/components/Badge";
 import { Button } from "@/ui/components/Button";
@@ -9,21 +9,24 @@ import { sendPasswordResetOtp } from "@/lib/auth-api";
 
 function ForgotPassword() {
   const navigate = useNavigate();
-  const [email, setEmail] = useState("");
+  const location = useLocation();
+  const stateEmail = location.state && typeof location.state === "object" &&
+    "email" in location.state && typeof location.state.email === "string"
+    ? location.state.email : "";
+  const [email, setEmail] = useState(stateEmail);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
     setBusy(true);
     setError("");
-    setNotice("");
     try {
       await sendPasswordResetOtp(email.trim());
-      setNotice("Nếu tài khoản tồn tại, mã đặt lại mật khẩu sẽ được gửi đến email.");
-      navigate("/dat-lai-mat-khau", { state: { email: email.trim() } });
+      navigate("/dat-lai-mat-khau", {
+        state: { email: email.trim(), notice: "Nếu tài khoản tồn tại, mã đặt lại mật khẩu sẽ được gửi đến email." },
+      });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Không thể gửi mã đặt lại mật khẩu.");
     } finally {
@@ -103,7 +106,6 @@ function ForgotPassword() {
                 placeholder="ban@email.com" type="email" autoComplete="email" required value={email}
                 onChange={(event) => setEmail(event.target.value)} />
             </label>
-            {notice && <p role="status" className="text-body text-success-700">{notice}</p>}
             {error && <p role="alert" className="text-body text-error-700">{error}</p>}
             <Button className="h-12 w-full flex-none" type="submit" size="large" disabled={busy}>
               {busy ? "Đang gửi mã…" : "Gửi mã OTP"}

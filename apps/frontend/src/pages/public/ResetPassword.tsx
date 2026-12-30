@@ -5,12 +5,13 @@ import { BrandLogo } from "@/ui/components/BrandLogo";
 import { Button } from "@/ui/components/Button";
 import { PasswordToggleButton } from "@/ui/components/PasswordToggleButton";
 
-type ResetLocationState = { email?: unknown };
+type ResetLocationState = { email?: unknown; notice?: unknown };
 
 export default function ResetPassword() {
   const navigate = useNavigate();
   const location = useLocation();
   const initialEmail = (location.state as ResetLocationState | null)?.email;
+  const initialNotice = (location.state as ResetLocationState | null)?.notice;
   const [email, setEmail] = useState(typeof initialEmail === "string" ? initialEmail : "");
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
@@ -53,6 +54,7 @@ export default function ResetPassword() {
             Nhập mã OTP trong email và tạo mật khẩu mới.
           </p>
         </div>
+        {typeof initialNotice === "string" && <p role="status" className="text-body text-success-700">{initialNotice}</p>}
         {saved ? (
           <section role="status" className="flex flex-col gap-4 rounded-xl bg-success-50 p-5">
             <p>Mật khẩu đã được đặt lại. Vui lòng đăng nhập lại.</p>
@@ -95,7 +97,7 @@ export default function ResetPassword() {
             </Button>
           </form>
         )}
-        <Link to="/quen-mat-khau" className="text-center text-brand-700 underline">Gửi lại mã OTP</Link>
+        <Link to="/quen-mat-khau" state={{ email }} className="text-center text-brand-700 underline">Gửi lại mã OTP</Link>
       </div>
     </main>
   );

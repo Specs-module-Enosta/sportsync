@@ -68,8 +68,8 @@ map and lists real public partner venues for today from `GET /public/venues` wit
 search, sport and area filters. `/` shows up to two real public venues and passes
 its search text or chosen sport to the guest explore page. Invalid or missing
 team links show a safe state; all guest lists have loading, empty and retryable
-error states. Legacy auth-recovery mock screens are not linked to the active
-sign-in/sign-up flow and need an email/OTP provider; they remain out of scope.
+error states. Password recovery starts at `/quen-mat-khau` and verifies the
+emailed OTP at `/dat-lai-mat-khau`; the backend requires a verified Resend sender.
 
 ## Guest booking (venue owner)
 
@@ -124,8 +124,7 @@ to be applied to the target database; no sample statement data is seeded.
 
 ## Develop with Docker (one command, hot reload)
 
-Keep `Sportsync-frontend` and `Sportsync-backend` as sibling directories.
-From `Sportsync-frontend`, start both services with one command:
+From the monorepo root, start both services with one command:
 
 ```sh
 docker compose up --build -d

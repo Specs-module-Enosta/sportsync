@@ -166,13 +166,27 @@ export async function sendEmailOtp(
     }
     if (purpose === "password_reset") {
         const user = await findAuthUserByEmail(db, email);
-        if (!user || !["ACTIVE", "Active"].includes(user.status)) return;
+        if (!user || !["ACTIVE", "Active", "RESET_REQUIRED"].includes(user.status)) return;
     }
     const code = generateOtp();
     const now = new Date();
     const codeHash = await hashEmailOtp(email, purpose, code, secret);
-    await saveEmailOtpChallenge(db, email, purpose, codeHash, now, new Date(now.getTime() + 10 * 60_000));
-    await sendOtpEmail(env, email, code, purpose);
+    try {
+        await saveEmailOtpChallenge(
+            db, email, purpose, codeHash, now, new Date(now.getTime() + 10 * 60_000),
+            () => sendOtpEmail(env, email, code, purpose),
+        );
+    } catch (error) {
+        if (purpose === "password_reset" && error instanceof AppError) {
+            // A cooldown or provider error must not disclose account existence.
+            if (error.status === 429) return;
+            if (error.status === 502) {
+                console.error("Password reset email delivery failed");
+                return;
+            }
+        }
+        throw error;
+    }
 }
 
 export async function resetPasswordByEmailOtp(

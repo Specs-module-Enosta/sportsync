@@ -53,6 +53,7 @@ export async function saveEmailOtpChallenge(
     codeHash: string,
     now: Date,
     expiresAt: Date,
+    deliver: () => Promise<void>,
 ) {
     await db.transaction(async (tx) => {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${email}), hashtext(${purpose}))`);
@@ -76,6 +77,8 @@ export async function saveEmailOtpChallenge(
             target: [authOtpChallenges.email, authOtpChallenges.purpose],
             set: { codeHash, attempts: 0, expiresAt, lastSentAt: now, consumedAt: null },
         });
+        // Roll back a replacement when delivery fails, retaining the prior valid code.
+        await deliver();
     });
 }
 
@@ -171,13 +174,14 @@ export async function resetPasswordWithOtp(
         if (!(await consumeEmailOtp(tx, email, "password_reset", codeHash, now))) return false;
         const [user] = await tx.select({ id: users.id }).from(users).where(and(
             eq(users.email, email),
-            or(eq(users.status, "ACTIVE"), eq(users.status, "Active")),
+            or(eq(users.status, "ACTIVE"), eq(users.status, "Active"), eq(users.status, "RESET_REQUIRED")),
         )).limit(1);
         if (!user) return false;
 
         const passwordHash = await hashPassword();
         const [updated] = await tx.update(users).set({
             passwordHash,
+            status: "ACTIVE",
             authVersion: sql`${users.authVersion} + 1`,
             updatedAt: now,
         }).where(eq(users.id, user.id)).returning({ id: users.id });
