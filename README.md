@@ -25,7 +25,7 @@ Unified monorepo containing both the SportSync backend and frontend applications
 docker compose up --build -d
 ```
 
-- Frontend: http://localhost:3000 (API proxy: http://localhost:3000/api/health)
+- Frontend: http://127.0.0.1:5173 (API proxy: http://127.0.0.1:5173/api/health)
 - Backend: http://localhost:8080 (health: http://localhost:8080/health)
 
 Stop both services with `docker compose down`.

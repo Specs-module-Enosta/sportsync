@@ -23,7 +23,7 @@ The Node server listens on `http://localhost:3000` and binds `0.0.0.0`.
 
 To test the Cloudflare Worker locally against the development Neon database, fill in `DATABASE_URL`, `CORS_ALLOWED_ORIGIN` and `AUTH_SECRET` in the ignored `.dev.vars.staging` file, then run `npx wrangler dev --env staging` from this directory. Check `/health/ready` on the local Wrangler URL to verify the connection. Node and Docker also read these values from their own environment, so supply them separately.
 
-For a single-command Docker development stack, keep this repository next to `Sportsync-frontend` and run `docker compose up --build -d` from the frontend directory. The backend runs `npm run dev:docker` (`tsx watch`) with bind-mounted source, so TypeScript edits restart it without rebuilding. Access its health endpoint through the frontend Vite proxy at `http://localhost:3000/api/health`, or directly at `http://localhost:8080/health`. The dev stack replaces the old local containers; the production Dockerfile is separate from this dev stack. The backend service in `compose.yaml` only passes `PORT` and `CHOKIDAR_USEPOLLING`; add `DATABASE_URL`, `CORS_ALLOWED_ORIGIN` and `AUTH_SECRET` there if the container needs database or authentication endpoints.
+For a single-command Docker development stack, run `docker compose up --build -d` from the monorepo root. The backend runs `npm run dev:docker` (`tsx watch`) with bind-mounted source, so TypeScript edits restart it without rebuilding. Access its health endpoint through the frontend Vite proxy at `http://127.0.0.1:5173/api/health`, or directly at `http://127.0.0.1:8080/health`. The dev stack replaces the old local containers; the production Dockerfile is separate from this dev stack. The backend service in `compose.yaml` reads `apps/backend/.env` and sets `CORS_ALLOWED_ORIGIN` to `http://127.0.0.1:5173`.
 
 `npm run dev:node` runs `tsx watch --env-file=.env src/server.ts`, so it loads `.env`. `npm start` and `npm run dev` read `process.env` and do not load `.env` automatically. `drizzle.config.ts` loads `.env` when present; CI can run `db:migrate` with `DATABASE_URL` supplied as an environment secret.
 
@@ -38,7 +38,7 @@ Before applying migrations to a **confirmed non-production target**, inspect its
 | Name | Required | Description |
 |---|---|---|
 | `DATABASE_URL` | For `/health/ready` and database-backed user routes, including `/users/me/profile` | Neon connection string; when missing, those endpoints return 503 (`Database not configured` or `database: "not_configured"`) |
-| `CORS_ALLOWED_ORIGIN` | For cross-origin browser clients | Exact single origin allowed by CORS (for example `http://localhost:5173`); disallowed or missing origins get no CORS headers and preflight `OPTIONS` returns 403 |
+| `CORS_ALLOWED_ORIGIN` | For cross-origin browser clients | Exact single origin allowed by CORS (for example `http://127.0.0.1:5173`); disallowed or missing origins get no CORS headers and preflight `OPTIONS` returns 403 |
 | `AUTH_SECRET` | For `/users/signUp`, `/users/signIn`, `/users/:id`, and `/users/me/profile` | At least 32 random characters used to sign the session cookie; when missing or shorter, those endpoints return 503 `{ "error": "Authentication is not configured" }` |
 | `PORT` | No | Node server port, default `3000`; must be an integer 1–65535 or startup throws. Ignored by the Worker |
 
@@ -206,7 +206,7 @@ docker run --rm -p 3000:3000 -e DATABASE_URL=... -e CORS_ALLOWED_ORIGIN=... -e A
 
 `DATABASE_URL`, `CORS_ALLOWED_ORIGIN` and `AUTH_SECRET` are passed at runtime; `/health` and `POST /users/signOut` work without them, while `/health/ready` and database/auth routes return 503 until their required variables are configured.
 
-`Dockerfile.dev` builds a development image (`npm ci --foreground-scripts`, `CMD ["npm", "run", "dev:docker"]`, exposes port `3000`). The sibling `Sportsync-frontend/compose.yaml` bind-mounts this repository into `/app`. Its backend service currently does not pass `DATABASE_URL`, `CORS_ALLOWED_ORIGIN` or `AUTH_SECRET`; configure those environment variables in Compose if Docker needs database-backed or authenticated endpoints.
+`Dockerfile.dev` builds a development image (`npm ci --foreground-scripts`, `CMD ["npm", "run", "dev:docker"]`, exposes port `3000`). The monorepo-root `compose.yaml` bind-mounts this repository into `/app`, reads `apps/backend/.env`, and exposes the backend at `127.0.0.1:8080`; the frontend dev server is exposed at `127.0.0.1:5173`.
 
 ## CI/CD
 

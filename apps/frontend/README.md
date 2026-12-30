@@ -128,13 +128,13 @@ From `Sportsync-frontend`, start both services with one command:
 docker compose up --build -d
 ```
 
-Open http://localhost:3000. Both repositories are bind-mounted into their dev
+Open http://127.0.0.1:5173. Both repositories are bind-mounted into their dev
 containers: Vite updates frontend files and `tsx watch` restarts the backend
 after TypeScript edits, without rebuilding images or restarting containers.
 The frontend uses `/api` and Vite proxies requests to the backend container;
-check http://localhost:3000/api/health. The backend is also available directly
+check http://127.0.0.1:5173/api/health. The backend is also available directly
 at http://localhost:8080/health. Both ports bind only to the local machine.
-The development backend allows the frontend origin `http://localhost:3000`
+The development backend allows the frontend origin `http://127.0.0.1:5173`
 for cookie-protected match mutations. Authentication and database routes still
 require `AUTH_SECRET` and `DATABASE_URL` to be supplied for a confirmed
 development database; Compose intentionally does not invent or inject secrets.

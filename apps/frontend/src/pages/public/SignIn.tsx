@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { BrandLogo } from "@/ui/components/BrandLogo";
 import { Button } from "@/ui/components/Button";
 import { PasswordToggleButton } from "@/ui/components/PasswordToggleButton";
@@ -144,6 +144,9 @@ function SignIn() {
                   >
                     Mật khẩu
                   </label>
+                  <Link to="/quen-mat-khau" className="text-caption font-caption text-brand-700 underline hover:text-brand-800">
+                    Quên mật khẩu?
+                  </Link>
                 </div>
                 <div className="flex w-full items-center rounded-md border border-solid border-neutral-300 bg-white pr-2 focus-within:border-brand-600 focus-within:outline-2 focus-within:outline-brand-600">
                   <input
