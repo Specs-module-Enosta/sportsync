@@ -78,6 +78,13 @@
       "when": 1798608400000,
       "tag": "player/0010_restore_legacy_match_wallet_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798609700000,
+      "tag": "player/0011_allow_legacy_manual_match",
+      "breakpoints": true
     }
   ]
 }
