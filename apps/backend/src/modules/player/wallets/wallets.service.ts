@@ -45,7 +45,14 @@ async function syncTopup(env: Bindings, topup: {
 }
 
 export async function summary(env: Bindings, actor: { id: string }) {
-  const candidates = await withDb(env.DATABASE_URL, (db) => getSyncCandidateTopups(db, actor.id));
+  const { candidates, current } = await withDb(env.DATABASE_URL, async (db) => {
+    const candidates = await getSyncCandidateTopups(db, actor.id);
+    return {
+      candidates,
+      current: candidates.length ? null : await getWalletSummary(db, actor.id),
+    };
+  });
+  if (current) return current;
   for (const candidate of candidates) {
     try {
       await syncTopup(env, candidate);
