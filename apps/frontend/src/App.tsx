@@ -115,6 +115,7 @@ function SupportFooter({ settings }: { settings: PublicSettings | null }) {
 export default function App() {
   const { pathname } = useLocation();
   const isAdminRoute = pathname === "/quan-tri" || pathname.startsWith("/quan-tri/");
+  const isAuthFormRoute = pathname === "/dang-nhap" || pathname === "/dang-ky";
   const [settings, setSettings] = useState<PublicSettings | null>(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -152,7 +153,7 @@ export default function App() {
           </Routes>
         </Suspense>
       </div>
-      {!isAdminRoute && <SupportFooter settings={settings} />}
+      {!isAdminRoute && !isAuthFormRoute && <SupportFooter settings={settings} />}
     </div>
   );
 }
