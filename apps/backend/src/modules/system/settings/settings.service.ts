@@ -1,3 +1,4 @@
+import { neon } from "@neondatabase/serverless";
 import { eq } from "drizzle-orm";
 import type { Db, Tx } from "../../../db/client.js";
 import { platformSettings } from "../../../db/schema/index.js";
@@ -46,6 +47,46 @@ export async function getAppliedSettings(db: Db | Tx): Promise<AppliedSettings> 
     bookingCancelCutoffHours: row.bookingCancelCutoffHours,
     cancellationPolicy: row.cancellationPolicy,
   };
+}
+
+const MAINTENANCE_CACHE_TTL_MS = 30_000;
+let maintenanceCache: { databaseUrl: string; expiresAt: number; settings: AppliedSettings } | undefined;
+
+export function invalidateMaintenanceCache(): void {
+  maintenanceCache = undefined;
+}
+
+function parseTimestamp(value: unknown): Date | null {
+  if (value instanceof Date) return value;
+  if (typeof value === "string" || typeof value === "number") return new Date(value);
+  return null;
+}
+
+// Maintenance is checked on most requests, so keep a short isolate-local cache and
+// fetch misses with Neon's stateless HTTP driver instead of opening a WebSocket pool.
+export async function getMaintenanceSettings(databaseUrl: string): Promise<AppliedSettings> {
+  const now = Date.now();
+  if (maintenanceCache?.databaseUrl === databaseUrl && maintenanceCache.expiresAt > now) {
+    return maintenanceCache.settings;
+  }
+  const sql = neon(databaseUrl);
+  const rows = await sql`SELECT maintenance_active, maintenance_start_at, maintenance_end_at,
+    maintenance_message FROM platform_settings WHERE id = true LIMIT 1`;
+  const row = rows[0] as {
+    maintenance_active?: boolean;
+    maintenance_start_at?: unknown;
+    maintenance_end_at?: unknown;
+    maintenance_message?: string;
+  } | undefined;
+  const settings: AppliedSettings = {
+    ...DEFAULT_SETTINGS,
+    maintenanceActive: Boolean(row?.maintenance_active),
+    maintenanceStartAt: parseTimestamp(row?.maintenance_start_at),
+    maintenanceEndAt: parseTimestamp(row?.maintenance_end_at),
+    maintenanceMessage: row?.maintenance_message ?? "",
+  };
+  maintenanceCache = { databaseUrl, expiresAt: now + MAINTENANCE_CACHE_TTL_MS, settings };
+  return settings;
 }
 
 export function maintenanceWindow(settings: AppliedSettings, now = new Date()) {

@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hash, compare } from "bcryptjs";
+import { hash } from "bcryptjs";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { app } from "../dist/app.js";
 import worker from "../dist/worker.js";
 import { signUpSchema, signInSchema, changePasswordSchema } from "../dist/modules/system/auth/auth.schema.js";
 import { normalizePhone } from "../dist/modules/system/auth/auth.phone.js";
 import { changeUserPassword, createSessionValue, parseSessionValue, signInUser } from "../dist/modules/system/auth/auth.service.js";
+import { hashPassword, verifyPassword } from "../dist/modules/system/auth/auth.password.js";
 import { findAuthUserByIdentifier } from "../dist/modules/system/auth/auth.repository.js";
 import { createVenueSchema, courtScheduleSchema } from "../dist/modules/venue/courts/courts.schema.js";
 import { isWithinVenueHours } from "../dist/modules/venue/courts/venue-hours.js";
@@ -49,7 +50,7 @@ test("sign-in accepts username/mobile and keeps the legacy email contract", asyn
   assert.match(query.sql, /email/);
   assert.match(query.sql, /phone/);
   assert.ok(query.params.includes("0905123456"));
-  const passwordHash = await hash("correct-password", 4);
+  const passwordHash = await hashPassword("correct-password");
   const authDb = { select: () => ({ from: () => ({ where: async () => [{
     id, email: null, username: "new_player", status: "ACTIVE", passwordHash, authVersion: 0,
   }] }) }) };
@@ -58,6 +59,25 @@ test("sign-in accepts username/mobile and keeps the legacy email contract", asyn
   assert.equal(user.username, "new_player");
   assert.equal("passwordHash" in user, false);
   assert.equal(await signInUser(authDb, { identifier: "new_player", password: "wrong" }), null);
+});
+
+test("sign-in upgrades legacy bcrypt hashes to PBKDF2 without invalidating sessions", async () => {
+  const legacyHash = await hash("legacy-password", 4);
+  let updated;
+  const db = {
+    select: () => ({ from: () => ({ where: async () => [{
+      id, username: "legacy", status: "ACTIVE", passwordHash: legacyHash, authVersion: 2,
+    }] }) }),
+    update: () => ({ set: (input) => { updated = input; return {
+      where: () => ({ returning: async () => [{ id }] }),
+    }; } }),
+  };
+  const user = await signInUser(db, { identifier: "legacy", password: "legacy-password" });
+  assert.equal(user.username, "legacy");
+  assert.ok(updated.passwordHash.startsWith("pbkdf2_sha256$"));
+  assert.equal("authVersion" in updated, false);
+  assert.equal(await verifyPassword("legacy-password", updated.passwordHash), true);
+  assert.equal(await verifyPassword("wrong-password", updated.passwordHash), false);
 });
 
 test("password change checks current password, hashes replacement and increments session version atomically", async () => {
@@ -74,7 +94,8 @@ test("password change checks current password, hashes replacement and increments
   assert.equal(values, undefined);
   await changeUserPassword(db, id, "old-password", "new-password");
   assert.notEqual(values.passwordHash, "new-password");
-  assert.equal(await compare("new-password", values.passwordHash), true);
+  assert.ok(values.passwordHash.startsWith("pbkdf2_sha256$"));
+  assert.equal(await verifyPassword("new-password", values.passwordHash), true);
   assert.match(new PgDialect().sqlToQuery(values.authVersion).sql, /auth_version.*\+ 1/);
   const predicate = new PgDialect().sqlToQuery(where);
   assert.ok(predicate.params.includes(id));

@@ -6,6 +6,8 @@
   "env": {
     "staging": {
       "name": "sportsync-backend-staging",
+      "minify": true,
+      "keep_names": false,
       "triggers": { "crons": ["* * * * *", "10 17 * * *"] },
       "vars": {
         "CORS_ALLOWED_ORIGIN": "https://sportsync-frontend-staging.vercel.app",

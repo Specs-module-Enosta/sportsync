@@ -1,7 +1,6 @@
 import type { MiddlewareHandler } from "hono";
-import { withDb } from "../db/client.js";
 import type { AppEnv } from "../types.js";
-import { getAppliedSettings, maintenanceWindow } from "../modules/system/settings/settings.service.js";
+import { getMaintenanceSettings, maintenanceWindow } from "../modules/system/settings/settings.service.js";
 
 const EXEMPT_PREFIXES = ["/health", "/public/settings", "/admin", "/users/signIn", "/users/signOut", "/users/me", "/payments/payos/webhook"];
 
@@ -11,7 +10,7 @@ export const maintenanceMiddleware: MiddlewareHandler<AppEnv> = async (c, next) 
   if (EXEMPT_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))) return next();
   if (!c.env.DATABASE_URL) return next();
   try {
-    const settings = await withDb(c.env.DATABASE_URL, (db) => getAppliedSettings(db));
+    const settings = await getMaintenanceSettings(c.env.DATABASE_URL);
     const maintenance = maintenanceWindow(settings);
     if (maintenance.active) {
       return c.json({
