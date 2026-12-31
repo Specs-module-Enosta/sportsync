@@ -238,12 +238,13 @@ test("owner booking list left-joins match rooms and exposes guest and manual pay
   const db = { select(fields) { selectFields = fields; return chain; } };
   const result = await ownerBookings(db, actorId);
 
-  assert.equal(leftJoins, 1);
+  assert.equal(leftJoins, 2);
   assert.equal(innerJoins, 3);
   assert.equal(limitValue, 100);
   for (const key of [
     "id", "bookingType", "matchId", "status", "startsAt", "endsAt", "venueName", "courtName",
-    "totalPrice", "guestName", "guestPhone", "note", "paymentMethod", "paymentStatus",
+    "totalPrice", "guestName", "guestPhone", "bookerName", "bookerPhone", "bookerEmail",
+    "note", "paymentMethod", "paymentStatus",
   ]) {
     assert.ok(key in selectFields, key);
   }
