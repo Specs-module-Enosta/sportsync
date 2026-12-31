@@ -747,7 +747,10 @@ export async function ensureOwnerWeekSlots(db: Db, ownerUserId: string, now = ne
             days: existing.days,
             closedDates: existing.closedDates,
           });
-          if (parsed.success && parsed.data.enabled) {
+          const isLegacyDefault = parsed.success &&
+            parsed.data.days.length === 7 &&
+            parsed.data.days.every((d) => d.openTime === "06:00" && (d.closeTime === "23:00" || d.closeTime === "22:00") && d.durationMinutes === 30);
+          if (parsed.success && parsed.data.enabled && !isLegacyDefault) {
             schedule = parsed.data;
           } else {
             await saveCourtSchedule(tx, court.id, DEFAULT_30M_SCHEDULE);

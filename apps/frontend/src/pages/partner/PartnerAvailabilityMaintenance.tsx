@@ -148,8 +148,14 @@ function PartnerAvailabilityMaintenance() {
   const [anchorDate, setAnchorDate] = useState(today);
   const [reloadKey, setReloadKey] = useState(0);
   const [loadedKey, setLoadedKey] = useState(-1);
+  const [now, setNow] = useState(() => Date.now());
   const loading = loadedKey !== reloadKey;
   const ensuredRef = useRef(false);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const [editingSlotKey, setEditingSlotKey] = useState<string | null>(null);
   const [editingPrice, setEditingPrice] = useState("");
@@ -218,10 +224,16 @@ function PartnerAvailabilityMaintenance() {
 
   const singleCourt = activeCourts.length === 1 && selectedCourtId !== "ALL" ? activeCourts[0]! : null;
 
-  // Flatten and index all slots across activeCourts by YYYY-MM-DD
+  // Flatten and index upcoming/active slots across activeCourts by YYYY-MM-DD.
+  // Past unbooked/locked slots disappear automatically once real time passes startsAt;
+  // booked slots remain visible while the match is in progress and disappear after endsAt.
   const slotsByDate = new Map<string, EnrichedSlot[]>();
   for (const court of activeCourts) {
     for (const slot of court.slots) {
+      const cutoffMs = slot.availability === "BOOKED"
+        ? Date.parse(slot.endsAt)
+        : Date.parse(slot.startsAt);
+      if (Number.isFinite(cutoffMs) && cutoffMs <= now) continue;
       const dKey = vietnamDatePart(slot.startsAt);
       const list = slotsByDate.get(dKey) ?? [];
       list.push({

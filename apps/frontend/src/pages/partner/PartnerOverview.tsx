@@ -31,8 +31,14 @@ function PartnerOverview() {
   const [notice, setNotice] = useState("");
   const [confirmingClose, setConfirmingClose] = useState(false);
   const [togglingVenueStatus, setTogglingVenueStatus] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
   const loading = loadedKey !== reloadKey;
   const ensuredRef = useRef(false);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -107,7 +113,11 @@ function PartnerOverview() {
 
   const daySlots = venueCourts.flatMap((court) =>
     court.slots
-      .filter((s) => vietnamDatePart(s.startsAt) === date)
+      .filter((s) => {
+        if (vietnamDatePart(s.startsAt) !== date) return false;
+        const cutoffMs = s.availability === "BOOKED" ? Date.parse(s.endsAt) : Date.parse(s.startsAt);
+        return !Number.isFinite(cutoffMs) || cutoffMs > now;
+      })
       .map((s) => ({ ...s, courtName: court.name, sportName: court.sport.name })),
   );
   const availableSlotsCount = daySlots.filter((s) => s.availability === "AVAILABLE").length;
