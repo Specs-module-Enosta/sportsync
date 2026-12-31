@@ -18,10 +18,36 @@ export const firebaseApp = firebaseConfig.projectId
   : null;
 const vapidKey = import.meta.env.VITE_FIREBASE_VAPID_KEY;
 
+async function waitForActiveWorker(
+  registration: ServiceWorkerRegistration,
+): Promise<ServiceWorkerRegistration> {
+  if (registration.active?.state === "activated") return registration;
+  const worker = registration.installing ?? registration.waiting ?? registration.active;
+  if (!worker) return navigator.serviceWorker.ready;
+  await new Promise<void>((resolve, reject) => {
+    const onStateChange = () => {
+      if (worker.state === "activated") {
+        worker.removeEventListener("statechange", onStateChange);
+        resolve();
+      } else if (worker.state === "redundant") {
+        worker.removeEventListener("statechange", onStateChange);
+        reject(new Error("Service Worker không thể kích hoạt. Hãy tải lại trang và thử lại."));
+      }
+    };
+    if (worker.state === "activated") {
+      resolve();
+      return;
+    }
+    worker.addEventListener("statechange", onStateChange);
+  });
+  return registration;
+}
+
 async function registerMessagingWorker() {
   const scriptUrl = new URL("/firebase-messaging-sw.js", window.location.origin);
   scriptUrl.searchParams.set("config", JSON.stringify(firebaseConfig));
-  return navigator.serviceWorker.register(scriptUrl.toString(), { scope: "/" });
+  const registration = await navigator.serviceWorker.register(scriptUrl.toString(), { scope: "/" });
+  return waitForActiveWorker(registration);
 }
 
 export const analytics = firebaseApp

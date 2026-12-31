@@ -1,6 +1,14 @@
 globalThis.importScripts("https://www.gstatic.com/firebasejs/13.5.1/firebase-app-compat.js");
 globalThis.importScripts("https://www.gstatic.com/firebasejs/13.5.1/firebase-messaging-compat.js");
 
+self.addEventListener("install", () => {
+  self.skipWaiting();
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
 const serializedConfig = new URL(self.location.href).searchParams.get("config");
 if (serializedConfig) {
   globalThis.firebase.initializeApp(JSON.parse(serializedConfig));

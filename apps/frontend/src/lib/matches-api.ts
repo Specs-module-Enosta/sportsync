@@ -84,6 +84,9 @@ export interface Booking {
   totalPrice?: string | null;
   guestName?: string | null;
   guestPhone?: string | null;
+  bookerName?: string | null;
+  bookerPhone?: string | null;
+  bookerEmail?: string | null;
   note?: string | null;
   paymentMethod?: string | null;
   paymentStatus?: string | null;

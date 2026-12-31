@@ -87,6 +87,9 @@ function PartnerBookingManagement() {
         booking.courtName,
         booking.guestName,
         booking.guestPhone,
+        booking.bookerName,
+        booking.bookerPhone,
+        booking.bookerEmail,
         booking.note,
         booking.bookingType,
         bookingTypeLabel(booking.bookingType),
@@ -269,6 +272,22 @@ function PartnerBookingManagement() {
                     {isDirect && (
                       <>
                         <p className="text-caption text-neutral-700">
+                          Người đặt:{" "}
+                          <strong>{booking.bookerName || booking.bookerEmail || "Người chơi"}</strong>
+                          {booking.bookerPhone ? (
+                            <>
+                              {" "}
+                              · SĐT: <strong>{booking.bookerPhone}</strong>
+                            </>
+                          ) : null}
+                          {booking.bookerEmail && booking.bookerName ? (
+                            <>
+                              {" "}
+                              · {booking.bookerEmail}
+                            </>
+                          ) : null}
+                        </p>
+                        <p className="text-caption text-neutral-700">
                           Giá trị đặt sân: <strong>{formatVnd(booking.totalPrice)}</strong> · Thanh toán:{" "}
                           <strong>{bookingPaymentMethodLabel(booking.paymentMethod)}</strong> ·{" "}
                           <strong>{bookingPaymentStatusLabel(booking.paymentStatus)}</strong>
@@ -277,6 +296,18 @@ function PartnerBookingManagement() {
                           <p className="break-words text-caption text-neutral-600">Ghi chú: {booking.note}</p>
                         )}
                       </>
+                    )}
+                    {!isGuest && !isDirect && (booking.bookerName || booking.bookerPhone || booking.bookerEmail) && (
+                      <p className="text-caption text-neutral-700">
+                        Chủ đội đặt sân:{" "}
+                        <strong>{booking.bookerName || booking.bookerEmail || "Người chơi"}</strong>
+                        {booking.bookerPhone ? (
+                          <>
+                            {" "}
+                            · SĐT: <strong>{booking.bookerPhone}</strong>
+                          </>
+                        ) : null}
+                      </p>
                     )}
                     <p className="text-caption text-neutral-600">
                       Mã đặt sân: <strong title={booking.id} className="text-default-font">{formatBookingCode(booking.id)}</strong>

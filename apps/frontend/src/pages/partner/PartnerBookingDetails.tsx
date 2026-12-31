@@ -371,11 +371,29 @@ export default function PartnerBookingDetail() {
                 <p>
                   Giờ chơi: <strong>{formatBookingTime(selectedBooking)}</strong>
                 </p>
-                {isGuest && (
+                {isGuest ? (
                   <p>
                     Khách: <strong>{selectedBooking.guestName || "Chưa có"}</strong> · SĐT:{" "}
                     <strong>{selectedBooking.guestPhone || "Chưa có"}</strong>
                   </p>
+                ) : (
+                  <div className="rounded-lg border border-neutral-border bg-neutral-50 px-4 py-3 text-body">
+                    <p className="text-caption-bold font-caption-bold text-neutral-700">
+                      Thông tin người đặt sân
+                    </p>
+                    <p className="mt-1">
+                      Họ tên:{" "}
+                      <strong>{selectedBooking.bookerName || selectedBooking.bookerEmail || "Chưa cập nhật"}</strong>
+                    </p>
+                    <p>
+                      Số điện thoại: <strong>{selectedBooking.bookerPhone || "Chưa cập nhật"}</strong>
+                    </p>
+                    {selectedBooking.bookerEmail && (
+                      <p>
+                        Email: <strong>{selectedBooking.bookerEmail}</strong>
+                      </p>
+                    )}
+                  </div>
                 )}
                 {selectedBooking.bookingType === "MATCH" && (
                   <p>

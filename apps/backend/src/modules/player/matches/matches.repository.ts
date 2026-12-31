@@ -746,6 +746,9 @@ const ownerBookingSelection = {
   totalPrice: courtBookings.totalPrice,
   guestName: courtBookings.guestName,
   guestPhone: courtBookings.guestPhone,
+  bookerName: users.displayName,
+  bookerPhone: users.phone,
+  bookerEmail: users.email,
   note: courtBookings.note,
   paymentMethod: courtBookings.paymentMethod,
   paymentStatus: courtBookings.paymentStatus,
@@ -766,6 +769,7 @@ export async function ownerBookings(db: Db, actorId: string, range?: { start: Da
   const rows = await db.select(ownerBookingSelection).from(courtBookings)
     .leftJoin(matchRooms, or(eq(matchRooms.courtBookingId, courtBookings.id),
       eq(courtBookings.matchRoomId, matchRooms.id)))
+    .leftJoin(users, eq(users.id, courtBookings.bookedByUserId))
     .innerJoin(courtSlots, eq(courtSlots.id, courtBookings.courtSlotId))
     .innerJoin(courts, eq(courts.id, courtSlots.courtId))
     .innerJoin(venues, eq(venues.id, courts.venueId))
@@ -781,6 +785,7 @@ export async function getOwnerBooking(db: Db, bookingId: string, actorId: string
   const [booking] = await db.select(ownerBookingSelection).from(courtBookings)
     .leftJoin(matchRooms, or(eq(matchRooms.courtBookingId, courtBookings.id),
       eq(courtBookings.matchRoomId, matchRooms.id)))
+    .leftJoin(users, eq(users.id, courtBookings.bookedByUserId))
     .innerJoin(courtSlots, eq(courtSlots.id, courtBookings.courtSlotId))
     .innerJoin(courts, eq(courts.id, courtSlots.courtId))
     .innerJoin(venues, eq(venues.id, courts.venueId))
@@ -802,6 +807,9 @@ async function lockManualBooking(tx: Tx, bookingId: string) {
     paymentStatus: courtBookings.paymentStatus,
     guestName: courtBookings.guestName,
     guestPhone: courtBookings.guestPhone,
+    bookerName: users.displayName,
+    bookerPhone: users.phone,
+    bookerEmail: users.email,
     note: courtBookings.note,
     bookedByUserId: courtBookings.bookedByUserId,
     startsAt: courtSlots.startsAt,
@@ -811,6 +819,7 @@ async function lockManualBooking(tx: Tx, bookingId: string) {
     courtName: courts.name,
     ownerId: venues.ownerUserId,
   }).from(courtBookings)
+    .leftJoin(users, eq(users.id, courtBookings.bookedByUserId))
     .innerJoin(courtSlots, eq(courtSlots.id, courtBookings.courtSlotId))
     .innerJoin(courts, eq(courts.id, courtSlots.courtId))
     .innerJoin(venues, eq(venues.id, courts.venueId))
@@ -822,7 +831,9 @@ async function lockManualBooking(tx: Tx, bookingId: string) {
 function manualBookingProjection(booking: {
   id: string; bookingType: string; status: string; totalPrice: string;
   paymentMethod: string | null; paymentStatus: string | null;
-  guestName: string | null; guestPhone: string | null; note: string | null;
+  guestName: string | null; guestPhone: string | null;
+  bookerName?: string | null; bookerPhone?: string | null; bookerEmail?: string | null;
+  note: string | null;
   startsAt: Date; endsAt: Date; venueId: string; venueName: string; courtName: string;
 }, overrides: { status?: string; paymentMethod?: string | null; paymentStatus?: string | null } = {}) {
   return {
@@ -838,6 +849,9 @@ function manualBookingProjection(booking: {
     totalPrice: booking.totalPrice,
     guestName: booking.guestName,
     guestPhone: booking.guestPhone,
+    bookerName: booking.bookerName ?? null,
+    bookerPhone: booking.bookerPhone ?? null,
+    bookerEmail: booking.bookerEmail ?? null,
     note: booking.note,
     paymentMethod: overrides.paymentMethod !== undefined ? overrides.paymentMethod : booking.paymentMethod,
     paymentStatus: overrides.paymentStatus !== undefined ? overrides.paymentStatus : booking.paymentStatus,
