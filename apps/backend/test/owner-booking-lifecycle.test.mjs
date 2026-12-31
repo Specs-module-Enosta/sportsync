@@ -55,6 +55,7 @@ function lifecycleDb(booking, { updateReturns = true } = {}) {
     select: () => ({
       from: () => {
         const chain = {
+          leftJoin: () => chain,
           innerJoin: () => chain,
           where: (condition) => {
             state.locks.push(condition);
