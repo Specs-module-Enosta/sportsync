@@ -218,6 +218,11 @@ export default function AdminSystemSettings() {
                 <span className="text-body-bold text-default-font">Hạn hủy đặt sân trước giờ bắt đầu (giờ)</span>
                 <input className={inputClass} type="number" min={0} max={720} value={form.bookingCancelCutoffHours ?? ""} onChange={(event) => setForm(set(form, "bookingCancelCutoffHours", toNumberOrNull(event.target.value)))} placeholder="Chưa cấu hình" />
               </label>
+              <label className="grid w-full grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-4 mobile:grid-cols-1">
+                <span className="text-body-bold text-default-font">Phí đăng tin tìm người SOS (đ/lần)</span>
+                <input className={inputClass} type="number" min={0} max={1000000} step={1000} value={form.sosPostingFee} onChange={(event) => setForm(set(form, "sosPostingFee", Number(event.target.value)))} />
+              </label>
+              <p className="text-caption text-subtext-color">Mặc định 10.000đ. Đặt 0đ để miễn phí; mức mới chỉ áp dụng cho tin SOS đăng sau khi xác nhận cấu hình.</p>
               <label className="flex w-full flex-col gap-2">
                 <span className="text-body-bold text-default-font">Chính sách hủy đội &amp; hoàn tiền</span>
                 <textarea className={`${inputClass} min-h-[100px]`} maxLength={5000} value={form.cancellationPolicy} onChange={(event) => setForm(set(form, "cancellationPolicy", event.target.value))} placeholder="Nhập điều kiện, thời hạn, cách tính và các ngoại lệ đã được phê duyệt" />

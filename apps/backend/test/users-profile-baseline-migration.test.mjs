@@ -51,8 +51,8 @@ test("baseline migration creates the full schema including profile and match loc
   assert.match(completionSql, /ADD COLUMN IF NOT EXISTS "open_time" varchar\(5\) DEFAULT '00:00' NOT NULL/);
   assert.match(completionSql, /ADD COLUMN IF NOT EXISTS "close_time" varchar\(5\) DEFAULT '24:00' NOT NULL/);
   assert.match(completionSql, /IF NOT EXISTS \([\s\S]*users_username_unique/);
-  assert.equal(journal.entries.length, 12);
-  assert.deepEqual(journal.entries.map((entry) => entry.idx), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  assert.equal(journal.entries.length, 15);
+  assert.deepEqual(journal.entries.map((entry) => entry.idx), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15]);
   assert.equal(journal.entries[0].tag, "0000_baseline");
   assert.equal(journal.entries[1].tag, "player/0001_wallet_payment");
   assert.equal(journal.entries[2].tag, "venue/0002_venue_coordinates_and_match_formats");
@@ -65,6 +65,19 @@ test("baseline migration creates the full schema including profile and match loc
   assert.equal(journal.entries[9].tag, "player/0009_backfill_user_wallets");
   assert.equal(journal.entries[10].tag, "player/0010_restore_legacy_match_wallet_columns");
   assert.equal(journal.entries[11].tag, "player/0011_allow_legacy_manual_match");
+  assert.equal(journal.entries[12].tag, "system/0012_sos_posting_fee");
+  assert.equal(journal.entries[13].tag, "0013_auth_email_otp");
+  assert.equal(journal.entries[14].tag, "0015_slim_slyde");
+  const otpSql = readFileSync(`${migrations}0013_auth_email_otp.sql`, "utf8");
+  assert.match(otpSql, /CREATE TABLE "auth_otp_challenges"/);
+  assert.match(otpSql, /"code_hash" varchar\(64\) NOT NULL/);
+  assert.doesNotMatch(otpSql, /ALTER TABLE/);
+  const reconciliationSql = readFileSync(`${migrations}0015_slim_slyde.sql`, "utf8");
+  assert.match(reconciliationSql, /CREATE TABLE IF NOT EXISTS "auth_otp_challenges"/);
+  assert.match(reconciliationSql, /ADD COLUMN IF NOT EXISTS "auth_version"/);
+  assert.match(reconciliationSql, /CREATE UNIQUE INDEX IF NOT EXISTS "auth_otp_challenges_email_purpose_unique"/);
+  const sosFeeSql = readFileSync(`${migrations}system/0012_sos_posting_fee.sql`, "utf8");
+  assert.match(sosFeeSql, /ADD COLUMN IF NOT EXISTS "sos_posting_fee" integer DEFAULT 10000 NOT NULL/);
   const chatSql = readFileSync(`${migrations}player/0008_team_chat.sql`, "utf8");
   assert.match(chatSql, /CREATE TABLE "team_messages"/);
   assert.match(chatSql, /CREATE TABLE "team_chat_reads"/);
@@ -84,7 +97,11 @@ test("baseline migration creates the full schema including profile and match loc
     assert.match(roomColumnsSql, new RegExp(`ADD COLUMN IF NOT EXISTS "${column}"`));
   }
   const snapshots = readdirSync(metadata).filter((name) => name.endsWith("_snapshot.json")).sort();
-  assert.deepEqual(snapshots, ["0000_snapshot.json", "0001_snapshot.json", "0002_snapshot.json", "0003_snapshot.json", "0004_snapshot.json", "0005_snapshot.json", "0006_snapshot.json"]);
+  assert.deepEqual(snapshots, ["0000_snapshot.json", "0001_snapshot.json", "0002_snapshot.json", "0003_snapshot.json", "0004_snapshot.json", "0005_snapshot.json", "0006_snapshot.json", "0013_snapshot.json", "0015_snapshot.json"]);
+  const firstOtpSnapshot = readJson(`${metadata}0013_snapshot.json`);
+  const reconciledSnapshot = readJson(`${metadata}0015_snapshot.json`);
+  assert.equal(reconciledSnapshot.prevId, firstOtpSnapshot.id);
+  assert.deepEqual(reconciledSnapshot.tables, firstOtpSnapshot.tables);
   const mergedSql = readFileSync(`${migrations}venue/0005_venue_images_and_match_room.sql`, "utf8");
   assert.match(mergedSql, /ADD COLUMN IF NOT EXISTS "image_url" text/);
   assert.match(mergedSql, /ADD COLUMN IF NOT EXISTS "image_public_id" text/);

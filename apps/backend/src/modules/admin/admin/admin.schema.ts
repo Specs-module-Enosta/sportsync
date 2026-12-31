@@ -94,6 +94,7 @@ export const platformSettingsValuesSchema = z.strictObject({
   paymentTimeoutMinutes: z.number().int().min(1).max(1440).nullable(),
   withdrawalCutoffHours: z.number().int().min(0).max(720).nullable(),
   bookingCancelCutoffHours: z.number().int().min(0).max(720).nullable(),
+  sosPostingFee: z.number().int().min(0).max(1_000_000),
   cancellationPolicy: z.string().trim().max(5000),
 });
 

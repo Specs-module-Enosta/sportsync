@@ -47,7 +47,7 @@ Venue owners enter their address in **Đối tác → Thông tin cụm sân**. T
 ## Account and venue updates
 
 - New registrations require a username and Vietnamese mobile number; email is optional. Login accepts username, phone (local or +84), or an existing email. Existing accounts keep email/phone login without an automatically assigned username.
-- Password changes require the current password and invalidate all sessions. SMS password recovery is deferred; the existing recovery screens are not connected to an SMS service.
+- Password changes require the current password and invalidate all sessions. Email OTP supports password recovery; SMS recovery is deferred.
 - Internal legal pages: `/dieu-khoan-su-dung`, `/chinh-sach-bao-mat`. Review their content before public release.
 - Venue registrations include opening/closing times (default `00:00`–`24:00`, Vietnam time) and integer child-court counts per sport (1–100). Registration saves the venue and initial courts atomically. Outside-hours slots are unavailable on calendars, public listings, and backend booking. Existing bookings are not cancelled by an hours change.
 - New migration `0003_account_venue_completion.sql` makes email nullable, adds usernames/session versions/venue hours, and normalizes legacy Vietnamese phone numbers. If canonical phone numbers collide, reconcile account ownership before migration; the unique constraint deliberately rejects the collision. Do not apply this migration against an unverified database.

@@ -139,6 +139,22 @@ test("GET /users/me requires a signed session in Node and Worker", async () => {
   assert.deepEqual(await edge.json(), { error: "Authentication required" });
 });
 
+test("Node server and Worker validate the OTP request contract", async () => {
+  const body = JSON.stringify({ email: "invalid" });
+  const node = await fetch(`${baseUrl}/users/sendSignUpOtp`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: baseUrl },
+    body,
+  });
+  const edge = await worker.fetch(new Request("https://sportsync.test/users/sendSignUpOtp", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: "https://sportsync.test" },
+    body,
+  }), { AUTH_SECRET: "a".repeat(32) });
+  assert.equal(node.status, 400);
+  assert.equal(edge.status, 400);
+});
+
 test("notification history and FCM token registration require the signed session", async () => {
   const history = await worker.fetch(new Request("https://sportsync.test/notifications"), {
     AUTH_SECRET: "a".repeat(32),
@@ -165,12 +181,16 @@ test("sign-in validates malformed input before requiring the database", async ()
   assert.deepEqual(await response.json(), { error: "Validation failed" });
 });
 
-test("signup permits only player and venue owner roles, defaulting legacy clients to player", () => {
-  const input = { email: " Owner@Example.com ", username: "owner", phone: "0905123456", password: "password-123" };
+test("signup permits only player and venue owner roles and requires verified email data", () => {
+  const input = {
+    email: " Owner@Example.com ", username: "owner", phone: "0905123456",
+    password: "password-123", verificationCode: "123456",
+  };
   assert.equal(signUpSchema.parse({ ...input, role: "VENUE_OWNER" }).role, "VENUE_OWNER");
   assert.equal(signUpSchema.parse({ ...input, role: "PLAYER" }).role, "PLAYER");
   assert.equal(signUpSchema.parse(input).role, "PLAYER");
   assert.equal(signUpSchema.parse(input).email, "owner@example.com");
+  assert.equal(signUpSchema.safeParse({ ...input, verificationCode: "bad" }).success, false);
   for (const role of ["ADMIN", "admin", "", null, 1]) {
     assert.equal(signUpSchema.safeParse({ ...input, role }).success, false);
   }

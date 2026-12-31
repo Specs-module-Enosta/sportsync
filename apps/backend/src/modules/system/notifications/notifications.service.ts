@@ -17,6 +17,16 @@ export type CreateNotificationInput = {
   dedupeKey?: string;
 };
 
+const matchReasonLabels: Record<string, string> = {
+  HOST_DEPOSIT_EXPIRED: "đội trưởng quá hạn đóng cọc",
+  SETTLEMENT_EXPIRED: "quá hạn thanh toán phần còn lại",
+  VENUE_NOT_APPROVED: "sân chưa duyệt yêu cầu đặt sân",
+  NOT_ENOUGH_PAID_PLAYERS: "chưa đủ người chơi đã thanh toán",
+  VENUE_REJECTED: "sân từ chối yêu cầu đặt sân",
+  LATE_OR_CANCELLED_PAYMENT: "thanh toán quá hạn hoặc trận đã bị hủy",
+  EXCESS_SETTLEMENT: "thanh toán vượt số tiền cần thiết",
+};
+
 export function localizeNotificationContent(type: string, title: string, body: string) {
   if (type === "ACCOUNT_REGISTERED" &&
     (title === "Account created" || body.startsWith("Welcome to Sport Sync."))) {
@@ -41,6 +51,16 @@ export function localizeNotificationContent(type: string, title: string, body: s
         : "Thông tin cụm sân đã được cập nhật thành công.",
     };
   }
+  if (type === "BOOKING_CONFIRMED" && title === "Booking confirmed" && body === "The booking was confirmed.") {
+    return { title: "Đặt sân thành công", body: "Lượt đặt sân đã được xác nhận." };
+  }
+  if (type === "MATCH_CANCELLED" || type === "REFUND") {
+    const localizedBody = body.replace(
+      /(?:Trận đã hủy: |Yêu cầu đặt sân đã hủy: |Đã hoàn \d+ VND vào ví do )(HOST_DEPOSIT_EXPIRED|SETTLEMENT_EXPIRED|VENUE_NOT_APPROVED|NOT_ENOUGH_PAID_PLAYERS|VENUE_REJECTED|LATE_OR_CANCELLED_PAYMENT|EXCESS_SETTLEMENT)(?=\.)/g,
+      (match, reason: string) => match.replace(reason, matchReasonLabels[reason]),
+    );
+    return { title, body: localizedBody };
+  }
   return { title, body };
 }
 
@@ -52,12 +72,13 @@ function notificationValues(input: CreateNotificationInput) {
       throw new Error("Notification target must be a same-origin path");
     }
   }
+  const localized = localizeNotificationContent(input.type, input.title.trim(), input.body.trim());
   return {
     userId: input.userId,
     type: input.type,
     category: input.category ?? "SYSTEM",
-    title: input.title.trim().slice(0, 160),
-    body: input.body.trim(),
+    title: localized.title.slice(0, 160),
+    body: localized.body,
     entityType: input.entityType ?? null,
     entityId: input.entityId ?? null,
     targetUrl: targetUrl ?? null,

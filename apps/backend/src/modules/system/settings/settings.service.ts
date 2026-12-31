@@ -14,6 +14,7 @@ export type AppliedSettings = {
   paymentTimeoutMinutes: number | null;
   withdrawalCutoffHours: number | null;
   bookingCancelCutoffHours: number | null;
+  sosPostingFee: number;
   cancellationPolicy: string;
 };
 
@@ -28,6 +29,7 @@ export const DEFAULT_SETTINGS: AppliedSettings = {
   paymentTimeoutMinutes: null,
   withdrawalCutoffHours: null,
   bookingCancelCutoffHours: null,
+  sosPostingFee: 10_000,
   cancellationPolicy: "",
 };
 
@@ -85,6 +87,7 @@ export async function getAppliedSettings(db: Db | Tx): Promise<AppliedSettings> 
     paymentTimeoutMinutes: row.paymentTimeoutMinutes,
     withdrawalCutoffHours: row.withdrawalCutoffHours,
     bookingCancelCutoffHours: row.bookingCancelCutoffHours,
+    sosPostingFee: row.sosPostingFee,
     cancellationPolicy: row.cancellationPolicy,
   };
 }

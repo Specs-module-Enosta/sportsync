@@ -27,6 +27,7 @@ export * from "./player/reputation.js";
 export * from "./venue/revenue.js";
 export * from "./player/wallets.js";
 export * from "./system/notifications.js";
+export * from "./system/auth.js";
 export * from "./admin/admin.js";
 export * from "./player/player.js";
 export * from "./player/chat.js";

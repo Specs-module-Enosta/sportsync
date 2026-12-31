@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { AppHeader } from "@/ui/components/AppHeader";
 import { Badge } from "@/ui/components/Badge";
 import { Button } from "@/ui/components/Button";
-import { formatVietnamDateTime, formatVietnamTime, validUuid } from "@/lib/matches-api";
+import { cancelMatch, formatVietnamDateTime, formatVietnamTime, validUuid } from "@/lib/matches-api";
+import { getPublicVenueDetails, todayVietnamVenueDate } from "@/lib/public-venues-api";
 import {
   getPlayerTeam, getPlayerTeams, participantStatusLabel, teamStatusLabel,
   type PlayerTeam, type PlayerTeamDetail,
@@ -23,6 +24,19 @@ function TeamCaptainManagement() {
   const [loadingDetail, setLoadingDetail] = useState(Boolean(queryMatchId));
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
+  const [cancelReason, setCancelReason] = useState("");
+  const [reasonError, setReasonError] = useState("");
+  const reasonInputRef = useRef<HTMLTextAreaElement>(null);
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [cancelError, setCancelError] = useState("");
+  const [cancelNotice, setCancelNotice] = useState("");
+  const [now, setNow] = useState(() => Date.now());
+  const [venueImage, setVenueImage] = useState<{ venueId: string; url: string | null } | null>(null);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 10_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -53,6 +67,20 @@ function TeamCaptainManagement() {
     return () => controller.abort();
   }, [selectedId, revision]);
 
+  useEffect(() => {
+    const venueId = detail?.team.venueId;
+    if (!venueId) return;
+    const controller = new AbortController();
+    getPublicVenueDetails(venueId, todayVietnamVenueDate(), controller.signal)
+      .then((venue) => {
+        if (!controller.signal.aborted) setVenueImage({ venueId, url: venue.imageUrl });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setVenueImage({ venueId, url: null });
+      });
+    return () => controller.abort();
+  }, [detail?.team.venueId]);
+
   const retry = useCallback(() => {
     setLoadingList(true);
     if (selectedId) setLoadingDetail(true);
@@ -63,188 +91,226 @@ function TeamCaptainManagement() {
   const activeParticipants = useMemo(() =>
     detail?.participants.filter((item) => ["PAID", "HOLD"].includes(item.status.toUpperCase())) ?? [],
   [detail]);
+  const canCancel = detail?.team.id === selectedId && detail.team.isHost &&
+    ["DRAFT", "OPEN"].includes(detail.team.status.toUpperCase()) &&
+    Date.parse(detail.team.cutoffAt) > now;
+
+  async function cancelTeam() {
+    if (!detail || !canCancel || cancelBusy) return;
+    if (Date.parse(detail.team.cutoffAt) <= Date.now()) {
+      setCancelError("Đã qua hạn hủy đội. Hãy cập nhật trạng thái.");
+      return;
+    }
+    const reason = cancelReason.trim();
+    if (!reason || reason.length < 3 || reason.length > 255) {
+      setCancelError("");
+      setReasonError(!reason ? "Vui lòng nhập lý do hủy đội." :
+        reason.length < 3 ? "Lý do hủy phải có ít nhất 3 ký tự." : "Lý do hủy không được quá 255 ký tự.");
+      reasonInputRef.current?.focus();
+      return;
+    }
+    setReasonError("");
+    if (!window.confirm("Xác nhận hủy toàn bộ đội? Máy chủ sẽ xử lý hoàn tiền cho các khoản đã thanh toán.")) return;
+    setCancelBusy(true);
+    setCancelError("");
+    setCancelNotice("");
+    try {
+      const result = await cancelMatch(detail.team.id, reason);
+      setDetail((current) => current?.team.id === detail.team.id
+        ? { ...current, team: { ...current.team, status: result.status, cancelReason: reason } } : current);
+      setCancelReason("");
+      setReasonError("");
+      setCancelNotice("Đã hủy đội. Trạng thái hoàn tiền sẽ được cập nhật từ hệ thống.");
+      setRevision((value) => value + 1);
+    } catch (cause) {
+      setCancelError(cause instanceof Error ? cause.message : "Không thể hủy đội.");
+    } finally {
+      setCancelBusy(false);
+    }
+  }
 
   if (loadingList && hostedTeams.length === 0) {
     return (
-      <div className="flex min-h-full w-full flex-col items-start bg-neutral-50">
+      <div className="flex min-h-full w-full flex-col bg-page-background">
         <AppHeader mode="player" />
-        <main className="mx-auto w-full max-w-[1280px] px-8 py-7 mobile:px-4"><PlayerLoading /></main>
+        <main className="mx-auto w-full max-w-[1120px] px-6 py-10 mobile:px-4"><PlayerLoading /></main>
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-full w-full flex-col items-start bg-neutral-50">
+    <div className="flex min-h-full w-full flex-col bg-page-background">
       <AppHeader mode="player" />
-      <main className="mx-auto flex w-full max-w-[1280px] flex-col items-start gap-5 px-8 pb-28 pt-7 mobile:px-4 mobile:py-5">
+      <main className="mx-auto flex w-full max-w-[1120px] flex-col items-start gap-6 px-6 py-10 mobile:gap-5 mobile:px-4 mobile:pt-6 mobile:pb-24">
+        <header className="flex w-full flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-caption font-caption text-subtext-color">Đội của tôi / Quản lý đội</p>
+            <h1 className="mt-2 text-heading-1 font-heading-1 text-default-font mobile:text-heading-2 mobile:font-heading-2">Quản lý đội</h1>
+            <p className="mt-2 text-body font-body text-subtext-color">Theo dõi thành viên, lịch chơi và các công việc của đội trưởng.</p>
+          </div>
+          <Button variant="secondary" onClick={() => navigate("/nguoi-choi/doi-cua-toi")}>Về Đội của tôi</Button>
+        </header>
         {error && <PlayerError message={error} onRetry={retry} />}
+        {cancelError && <p role="alert" className="w-full rounded-xl border border-error-100 bg-error-50 p-4 text-body text-error-700">{cancelError}</p>}
+        {cancelNotice && <p role="status" className="w-full rounded-xl border border-success-100 bg-success-50 p-4 text-body text-success-800">{cancelNotice}</p>}
         {!error && hostedTeams.length === 0 && (
           <PlayerEmpty>
             Bạn chưa tạo đội nào.{" "}
-            <span className="cursor-pointer font-semibold text-brand-700" onClick={() => navigate("/tao-doi-1-thong-tin-doi")}>Tạo đội mới</span>
+            <button type="button" className="font-semibold text-brand-700 underline" onClick={() => navigate("/tao-doi-1-thong-tin-doi")}>Tạo đội mới</button>
           </PlayerEmpty>
         )}
         {hostedTeams.length > 1 && (
-          <div className="flex w-full flex-wrap items-center gap-2">
-            <span className="text-caption font-caption text-subtext-color">Chọn đội:</span>
-            {hostedTeams.map((team) => (
-              <button
-                key={team.id}
-                type="button"
-                onClick={() => { setLoadingDetail(true); setSelectedId(team.id); }}
-                className={`rounded-full px-3 py-1 text-caption ${selectedId === team.id ? "bg-brand-600 font-caption-bold text-white" : "border border-solid border-neutral-border bg-white text-default-font"}`}
-              >
-                {team.sportName} · {formatVietnamDateTime(team.startsAt)}
-              </button>
-            ))}
-          </div>
+          <section className="flex w-full flex-col gap-3 rounded-2xl border border-neutral-border bg-white p-5 shadow-sm mobile:p-4">
+            <h2 className="text-body-bold font-body-bold text-default-font">Đội bạn tổ chức</h2>
+            <div className="flex w-full flex-wrap gap-2" role="group" aria-label="Chọn đội để quản lý">
+              {hostedTeams.map((team) => (
+                <button
+                  key={team.id}
+                  type="button"
+                  aria-pressed={selectedId === team.id}
+                  onClick={() => { setLoadingDetail(true); setDetail(null); setSelectedId(team.id); setCancelReason(""); setReasonError(""); setCancelError(""); setCancelNotice(""); }}
+                  className={`rounded-full border px-4 py-2 text-caption-bold font-caption-bold transition focus-visible:outline-2 focus-visible:outline-brand-600 ${
+                    selectedId === team.id ? "border-brand-600 bg-brand-600 text-white" : "border-neutral-border bg-white text-default-font hover:border-brand-300"
+                  }`}
+                >
+                  {team.sportName} · {formatVietnamDateTime(team.startsAt)}
+                </button>
+              ))}
+            </div>
+          </section>
         )}
         {loadingDetail && !detail && <PlayerLoading />}
         {!loadingDetail && !detail && hostedTeams.length > 0 && !error && (
           <PlayerEmpty>Chọn một đội để xem chi tiết quản lý.</PlayerEmpty>
         )}
-        {detail && (
-          <div className="grid w-full grid-cols-[1fr_380px] items-start gap-6 mobile:grid-cols-1">
-            <section className="flex flex-col items-start gap-5">
-              <div className="relative flex h-64 w-full flex-none items-end overflow-hidden rounded-3xl bg-gradient-to-br from-cyan-950 via-blue-900 to-teal-800 px-7 py-7 mobile:h-48 mobile:px-5 mobile:py-5">
-                <div className="absolute inset-5 flex items-start rounded-2xl border border-white/25" />
-                <div className="absolute inset-y-5 left-1/2 flex w-px flex-none items-start bg-white/20" />
-                <span className="relative text-[48px] font-bold leading-[48px] text-white mobile:text-[36px] mobile:leading-[40px]">
-                  {detail.team.sportName}
-                </span>
-                <span className="absolute right-5 top-5 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold leading-[16px] text-neutral-900">
-                  Còn {Math.max(0, detail.team.maxPlayers - activeParticipants.length)} chỗ
+        {detail?.team.id === selectedId && (
+          <div className="flex w-full flex-col gap-6">
+            <section className="relative flex min-h-[280px] w-full flex-col justify-end overflow-hidden rounded-3xl bg-gradient-to-br from-cyan-950 via-blue-900 to-teal-800 p-7 text-white mobile:min-h-[240px] mobile:p-5">
+              {venueImage?.venueId === detail.team.venueId && venueImage.url && (
+                <img
+                  src={venueImage.url}
+                  alt={`Sân ${detail.team.venueName}`}
+                  className="absolute inset-0 h-full w-full object-cover"
+                  onError={() => setVenueImage({ venueId: detail.team.venueId, url: null })}
+                />
+              )}
+              <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-neutral-900/90 via-neutral-900/40 to-neutral-900/15" />
+              <div className="relative flex flex-wrap items-center gap-2">
+                <span className="rounded-full bg-white px-3 py-1 text-caption-bold font-caption-bold text-default-font">{teamStatusLabel(detail.team.status)}</span>
+                <span className="rounded-full bg-white/20 px-3 py-1 text-caption-bold font-caption-bold text-white">
+                  {activeParticipants.length}/{detail.team.maxPlayers} người · còn {Math.max(0, detail.team.maxPlayers - activeParticipants.length)} chỗ
                 </span>
               </div>
-              <Badge variant={detail.team.isHost ? "brand" : "neutral"}>{teamStatusLabel(detail.team.status)}</Badge>
-              <div className="flex w-full flex-col items-start gap-2">
-                <h1 className="w-full text-[30px] font-bold leading-[36px] text-neutral-900 mobile:text-[24px] mobile:leading-[32px]">
-                  {detail.team.sportName} · {detail.team.venueName}
-                </h1>
-                <p className="w-full text-[14px] leading-[20px] text-neutral-700">
-                  {formatVietnamDateTime(detail.team.startsAt)} · {formatVietnamTime(detail.team.startsAt)}–{formatVietnamTime(detail.team.endsAt)} · {detail.team.venueName}, {detail.team.areaName}
-                </p>
-                <p className="w-full text-[14px] leading-[20px] text-neutral-700">
-                  {detail.team.minPlayers}–{detail.team.maxPlayers} người · {activeParticipants.length}/{detail.team.maxPlayers} đã tham gia · Hạn chốt {formatVietnamDateTime(detail.team.cutoffAt)}
-                </p>
-              </div>
-              <div className="flex w-full items-center gap-3 rounded-2xl border border-solid border-neutral-200 bg-white px-4 py-4">
-                <span className="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-brand-100 text-[14px] font-semibold leading-[21px] text-brand-700">
-                  {(detail.team.hostName || "?").slice(0, 1).toUpperCase()}
-                </span>
-                <div className="flex flex-col items-start gap-1">
-                  <p className="w-full text-[14px] font-semibold leading-[21px] text-neutral-900">{detail.team.hostName} · Đội trưởng</p>
-                  <p className="w-full text-[14px] leading-[20px] text-neutral-600">Đội trưởng là quyền theo từng đội, không phải role riêng</p>
-                </div>
-              </div>
-              <section className="flex w-full flex-col items-start gap-3 rounded-2xl border border-solid border-neutral-200 bg-white px-5 py-4">
-                <div className="flex w-full items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <span aria-hidden="true" className="flex h-8 w-8 flex-none items-center justify-center rounded-full bg-brand-100 text-[14px] leading-[20px] text-brand-700">
-                      💬
-                    </span>
-                    <h2 className="text-[15px] font-semibold leading-[22px] text-neutral-900">Nhóm chat đội</h2>
+              <h2 className="relative mt-4 text-[32px] font-bold leading-tight mobile:text-[26px]">{detail.team.sportName} · {detail.team.venueName}</h2>
+              <p className="relative mt-2 text-body font-body text-white/90">
+                {formatVietnamDateTime(detail.team.startsAt)} · {formatVietnamTime(detail.team.startsAt)}–{formatVietnamTime(detail.team.endsAt)} · {detail.team.areaName}, {detail.team.city}
+              </p>
+            </section>
+            <div className="grid w-full grid-cols-[minmax(0,1fr)_320px] items-start gap-6 max-lg:grid-cols-1">
+              <div className="flex min-w-0 flex-col gap-5">
+                <section className="grid w-full grid-cols-3 gap-3 mobile:grid-cols-1">
+                  <div className="rounded-xl border border-neutral-border bg-white p-4">
+                    <p className="text-caption text-subtext-color">Người tham gia</p>
+                    <p className="mt-1 text-heading-3 font-heading-3 text-default-font">{activeParticipants.length}/{detail.team.maxPlayers}</p>
                   </div>
-                  {detail.chat && detail.chat.unreadCount > 0 && (
-                    <Badge variant="error">{detail.chat.unreadCount} tin mới</Badge>
+                  <div className="rounded-xl border border-neutral-border bg-white p-4">
+                    <p className="text-caption text-subtext-color">Hạn chốt đội</p>
+                    <p className="mt-1 text-body-bold font-body-bold text-default-font">{formatVietnamDateTime(detail.team.cutoffAt)}</p>
+                  </div>
+                  <div className="rounded-xl border border-neutral-border bg-white p-4">
+                    <p className="text-caption text-subtext-color">Tiền cọc / người</p>
+                    <p className="mt-1 text-heading-3 font-heading-3 text-default-font">{moneyVnd(detail.team.depositAmount)}</p>
+                  </div>
+                </section>
+                <section className="flex w-full flex-col gap-4 rounded-2xl border border-neutral-border bg-white p-5 mobile:p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-heading-3 font-heading-3 text-default-font">Thành viên đội</h2>
+                    <span className="text-caption text-brand-700">Còn {Math.max(0, detail.team.maxPlayers - activeParticipants.length)} chỗ</span>
+                  </div>
+                  {activeParticipants.length === 0 ? (
+                    <p className="text-body text-subtext-color">Chưa có thành viên nào.</p>
+                  ) : (
+                    <ul className="flex w-full flex-wrap gap-2">
+                      {activeParticipants.map((member) => (
+                        <li key={member.id} className="rounded-full bg-brand-50 px-3 py-2 text-caption text-default-font">
+                          {member.displayName} · {participantStatusLabel(member.status)}
+                        </li>
+                      ))}
+                    </ul>
                   )}
-                </div>
-                {detail.chat?.lastMessage ? (
-                  <div className="flex w-full flex-col items-start gap-1">
-                    <p className="line-clamp-2 w-full text-[14px] leading-[20px] text-neutral-700">
-                      <span className="font-semibold text-neutral-900">{detail.chat.lastMessage.senderName}: </span>
+                </section>
+                <section className="flex w-full flex-col gap-4 rounded-2xl border border-neutral-border bg-white p-5 mobile:p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-heading-3 font-heading-3 text-default-font">Nhóm chat đội</h2>
+                    {detail.chat && detail.chat.unreadCount > 0 && (
+                      <Badge variant="error">{detail.chat.unreadCount} tin mới</Badge>
+                    )}
+                  </div>
+                  {detail.chat?.lastMessage ? (
+                    <p className="line-clamp-2 text-body text-default-font">
+                      <span className="font-semibold">{detail.chat.lastMessage.senderName}: </span>
                       {detail.chat.lastMessage.body}
                     </p>
-                    <span className="text-[12px] leading-[16px] text-neutral-500">
-                      {formatVietnamDateTime(detail.chat.lastMessage.createdAt)}
-                    </span>
-                  </div>
-                ) : (
-                  <p className="w-full text-[14px] leading-[20px] text-neutral-600">
-                    Chưa có tin nhắn. Mở nhóm chat để bắt đầu trò chuyện với đội.
-                  </p>
-                )}
-                <Button
-                  className="h-9 w-full flex-none"
-                  variant="secondary"
-                  onClick={() => navigate(`/nguoi-choi/nhom-chat-doi?matchId=${detail.team.id}`)}
-                >
-                  Mở nhóm chat đội
-                </Button>
-              </section>
-              <section className="flex w-full flex-col items-start gap-4 rounded-2xl border border-solid border-neutral-200 bg-white px-5 py-5">
-                <div className="flex w-full items-center justify-between">
-                  <h2 className="text-[18px] font-semibold leading-[28px] text-neutral-900">Người tham gia · {activeParticipants.length}/{detail.team.maxPlayers}</h2>
-                  <span className="text-[14px] font-medium leading-[20px] text-brand-700">Còn {Math.max(0, detail.team.maxPlayers - activeParticipants.length)} chỗ</span>
-                </div>
-                <div className="flex w-full flex-wrap items-stretch gap-3">
-                  {activeParticipants.length === 0 && <span className="text-[14px] text-neutral-600">Chưa có thành viên nào.</span>}
-                  {activeParticipants.map((member) => (
-                    <span key={member.id} className="rounded-full bg-brand-50 px-3 py-2 text-[14px] leading-[20px] text-neutral-800">
-                      {member.displayName} · {participantStatusLabel(member.status)}
-                    </span>
-                  ))}
-                </div>
-              </section>
-              <section className="flex w-full flex-col items-start gap-3 rounded-2xl border border-solid border-neutral-200 bg-white px-5 py-5">
-                <h2 className="w-full text-[18px] font-semibold leading-[28px] text-neutral-900">Địa điểm</h2>
-                <p className="w-full text-[14px] leading-[20px] text-neutral-700">
-                  {detail.team.venueName} · {detail.team.areaName}, {detail.team.city} · {detail.team.courtName}
-                </p>
-                {detail.team.status === "CANCELLED" && detail.team.cancelReason && (
-                  <p className="w-full rounded-xl bg-error-50 p-3 text-[12px] leading-[20px] text-error-700">
-                    Đội đã hủy: {detail.team.cancelReason}
-                  </p>
-                )}
-              </section>
-            </section>
-            <aside className="flex flex-col items-start gap-4">
-              <section className="flex w-full flex-col items-start gap-4 rounded-2xl border border-solid border-neutral-200 bg-white px-5 py-5">
-                <div className="flex w-full items-end justify-between">
-                  <div className="flex items-start">
-                    <p className="self-stretch text-[30px] font-bold leading-[36px] text-neutral-900">{moneyVnd(detail.team.courtPrice)}</p>
-                    <p className="self-stretch text-[14px] leading-[20px] text-neutral-600">&nbsp;giá sân</p>
-                  </div>
-                  <span className="text-[14px] font-medium leading-[20px] text-brand-700">{detail.team.maxPlayers} chỗ</span>
-                </div>
-                <div className="flex h-2 w-full flex-none items-start rounded-full bg-neutral-100">
-                  <div className="flex h-2 items-start rounded-full bg-brand-600" style={{ width: `${Math.min(100, Math.round((activeParticipants.length / Math.max(1, detail.team.maxPlayers)) * 100))}%` }} />
-                </div>
-                <div className="flex w-full items-start justify-between text-sm">
-                  <span className="self-stretch text-[14px] leading-[20px] text-neutral-600">Đã đăng ký</span>
-                  <span className="self-stretch text-[14px] font-semibold leading-[21px] text-neutral-900">{activeParticipants.length}/{detail.team.maxPlayers} người</span>
-                </div>
-                <p className="w-full rounded-xl bg-neutral-50 p-3 text-[12px] leading-[20px] text-neutral-700">
-                  Tiền cọc mỗi người: {moneyVnd(detail.team.depositAmount)}. Chi phí cuối cùng tùy số người tham gia và quyết toán của đội trưởng.
-                </p>
-              </section>
-              <div className="flex w-full flex-col items-start gap-3 rounded-2xl border border-solid border-neutral-200 bg-white px-5 py-5">
-                <p className="w-full text-[14px] font-medium leading-[20px] text-neutral-800">
-                  {formatVietnamDateTime(detail.team.startsAt)} · {formatVietnamTime(detail.team.startsAt)}–{formatVietnamTime(detail.team.endsAt)}
-                </p>
-                <Button className="h-10 w-full flex-none" onClick={() => navigate(`/nguoi-choi/chi-tiet-doi-cua-toi?matchId=${detail.team.id}`)}>
-                  Mở chi tiết đội
-                </Button>
-                <p className="w-full text-[12px] leading-[20px] text-neutral-600">
-                  Các thao tác quản lý bên dưới dùng dữ liệu thật của đội này.
-                </p>
+                  ) : (
+                    <p className="text-body text-subtext-color">Chưa có tin nhắn. Mở nhóm chat để trao đổi với đội.</p>
+                  )}
+                  <Button variant="secondary" onClick={() => navigate(`/nguoi-choi/nhom-chat-doi?matchId=${detail.team.id}`)}>
+                    Mở nhóm chat đội
+                  </Button>
+                </section>
+                <section className="flex w-full flex-col gap-3 rounded-2xl border border-neutral-border bg-white p-5 mobile:p-4">
+                  <h2 className="text-heading-3 font-heading-3 text-default-font">Địa điểm và chi phí</h2>
+                  <p className="text-body text-default-font">{detail.team.venueName} · {detail.team.courtName} · {detail.team.areaName}, {detail.team.city}</p>
+                  <p className="text-body text-subtext-color">Giá sân: {moneyVnd(detail.team.courtPrice)} · Cọc mỗi người: {moneyVnd(detail.team.depositAmount)}</p>
+                  {detail.team.status === "CANCELLED" && detail.team.cancelReason && (
+                    <p className="rounded-xl bg-error-50 p-3 text-caption text-error-700">Đội đã hủy: {detail.team.cancelReason}</p>
+                  )}
+                </section>
               </div>
-              <section className="flex w-full flex-col items-start gap-3 rounded-lg border border-solid border-neutral-border bg-white px-5 py-5">
-                <h2 className="w-full text-heading-3 font-heading-3 text-default-font">Thao tác quản lý</h2>
-                <Button className="h-10 w-full flex-none" variant="secondary" onClick={() => navigate(`/nguoi-choi/danh-sach-cho-rut-lui?matchId=${detail.team.id}`)}>
-                  Danh sách chờ và rút lui
-                </Button>
-                <Button className="h-10 w-full flex-none" variant="secondary" onClick={() => navigate(`/nguoi-choi/ma-qr-diem-danh?matchId=${detail.team.id}`)}>
-                  Mã điểm danh
-                </Button>
-                <Button className="h-10 w-full flex-none" variant="secondary" onClick={() => navigate(`/nguoi-choi/dang-tim-nguoi-gap-sos?matchId=${detail.team.id}`)}>
-                  Tìm người gấp SOS
-                </Button>
-                <Button className="h-10 w-full flex-none" variant="secondary" onClick={() => navigate(`/nguoi-choi/trang-thai-hoan-tien?matchId=${detail.team.id}`)}>
-                  Theo dõi hoàn tiền
+              <aside className="flex min-w-0 flex-col gap-4">
+                <section className="flex w-full flex-col gap-3 rounded-2xl border border-neutral-border bg-white p-5 mobile:p-4">
+                  <h2 className="text-heading-3 font-heading-3 text-default-font">Thao tác đội trưởng</h2>
+                  <Button className="w-full" onClick={() => navigate(`/nguoi-choi/chi-tiet-doi-cua-toi?matchId=${detail.team.id}`)}>
+                    Xem chi tiết đội
+                  </Button>
+                  <Button className="w-full" variant="secondary" onClick={() => navigate(`/nguoi-choi/danh-sach-cho-rut-lui?matchId=${detail.team.id}`)}>
+                    Danh sách chờ và rút lui
+                  </Button>
+                  <Button className="w-full" variant="secondary" onClick={() => navigate(`/nguoi-choi/ma-qr-diem-danh?matchId=${detail.team.id}`)}>
+                    Mã điểm danh
+                  </Button>
+                  <Button className="w-full" variant="secondary" onClick={() => navigate(`/nguoi-choi/dang-tim-nguoi-gap-sos?matchId=${detail.team.id}`)}>
+                    Tìm người gấp SOS
+                  </Button>
+                  <Button className="w-full" variant="secondary" onClick={() => navigate(`/nguoi-choi/trang-thai-hoan-tien?matchId=${detail.team.id}`)}>
+                    Theo dõi hoàn tiền
+                  </Button>
+                </section>
+              </aside>
+            </div>
+            {canCancel && (
+              <section className="flex w-full flex-col gap-3 rounded-2xl border border-error-100 bg-white p-5 mobile:p-4">
+                <h2 className="text-body-bold font-body-bold text-error-700">Hủy toàn bộ đội</h2>
+                <p className="text-caption font-caption text-subtext-color">
+                  Chỉ đội trưởng được hủy trước hạn chốt đội. Hệ thống sẽ xử lý hoàn tiền cho các khoản đã thanh toán.
+                </p>
+                <label htmlFor="captain-cancel-reason" className="text-caption-bold font-caption-bold text-default-font">
+                  Lý do hủy đội <span className="text-error-700" aria-hidden="true">*</span>
+                </label>
+                <textarea id="captain-cancel-reason" ref={reasonInputRef} required aria-required="true"
+                  aria-invalid={Boolean(reasonError)} aria-describedby={reasonError ? "captain-cancel-reason-error" : undefined}
+                  maxLength={255} rows={3} value={cancelReason}
+                  onChange={(event) => { setCancelReason(event.target.value); setReasonError(""); }}
+                  className={`w-full rounded-lg border bg-white p-3 text-body text-default-font outline-none focus-visible:border-error-600 ${
+                    reasonError ? "border-error-600" : "border-neutral-border"
+                  }`}
+                  placeholder="Nhập lý do (3–255 ký tự)" />
+                {reasonError && <p id="captain-cancel-reason-error" role="alert" className="text-caption text-error-700">{reasonError}</p>}
+                <Button variant="secondary" disabled={cancelBusy || loadingDetail} onClick={() => void cancelTeam()}>
+                  {cancelBusy ? "Đang hủy đội…" : "Hủy toàn bộ đội"}
                 </Button>
               </section>
-            </aside>
+            )}
           </div>
         )}
       </main>

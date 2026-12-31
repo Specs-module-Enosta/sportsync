@@ -5,11 +5,12 @@ import { Badge } from "@/ui/components/Badge";
 import { Button } from "@/ui/components/Button";
 import { PaymentQr } from "@/ui/components/PaymentQr/PaymentQr";
 import {
-  cancelMatch, formatVietnamDateTime, formatVietnamTime, getMatch, getMatchRefunds, issuePaymentLink,
+  formatVietnamDateTime, formatVietnamTime, getMatch, getMatchRefunds, issuePaymentLink,
   issueSettlement, joinMatch, matchIdFromSearch, payWithWallet, trustedHttpsUrl, withdrawMatch,
   type MatchDetails, type Payment, type Refund,
 } from "@/lib/matches-api";
 import { formatVnd, getWallet } from "@/lib/wallet-api";
+import { getPlayerTeams } from "@/lib/player-api";
 import { hasRenderableQr } from "@/lib/qr-payload";
 
 const money = (amount: number) => new Intl.NumberFormat("vi-VN").format(amount) + "đ";
@@ -174,10 +175,11 @@ export function MatchFlow({ mode }: { mode: Mode }) {
   const [notice, setNotice] = useState("");
   const [revision, setRevision] = useState(0);
   const [settlement, setSettlement] = useState<{ matchId: string; payment: Payment } | null>(null);
-  const [cancelReason, setCancelReason] = useState("");
   const [balance, setBalance] = useState<number | null>(null);
   const [method, setMethod] = useState<PayMethod>("wallet");
   const [now, setNow] = useState(() => Date.now());
+  const [teamCount, setTeamCount] = useState<{ matchId: string; activePlayers: number } | null>(null);
+  const [teamCountError, setTeamCountError] = useState(false);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 10_000);
@@ -224,8 +226,29 @@ export function MatchFlow({ mode }: { mode: Mode }) {
     return () => controller.abort();
   }, [revision]);
 
+  useEffect(() => {
+    if (mode !== "detail" || !matchId) return;
+    const controller = new AbortController();
+    getPlayerTeams("all", controller.signal)
+      .then((teams) => {
+        if (controller.signal.aborted) return;
+        const team = teams.find((item) => item.id === matchId);
+        setTeamCount(team ? { matchId, activePlayers: team.activePlayers } : null);
+        setTeamCountError(!team);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setTeamCount(null);
+          setTeamCountError(true);
+        }
+      });
+    return () => controller.abort();
+  }, [mode, matchId, revision]);
+
   const refresh = useCallback(() => {
     setLoading(true);
+    setTeamCount(null);
+    setTeamCountError(false);
     setRevision(value => value + 1);
   }, []);
 
@@ -337,32 +360,6 @@ export function MatchFlow({ mode }: { mode: Mode }) {
     }
   }
 
-  async function cancel() {
-    if (!matchId || busy) return;
-    if (!details || Date.parse(details.match.cutoffAt) <= now) {
-      setError("Đã qua hạn hủy đội. Hãy cập nhật trạng thái.");
-      return;
-    }
-    const reason = cancelReason.trim();
-    if (reason.length < 3 || reason.length > 255) {
-      setError("Lý do hủy phải có từ 3 đến 255 ký tự.");
-      return;
-    }
-    if (!window.confirm("Xác nhận hủy toàn bộ đội? Máy chủ sẽ xử lý hoàn tiền.")) return;
-    setBusy(true);
-    setError("");
-    try {
-      const result = await cancelMatch(matchId, reason);
-      setDetails(current => current && { ...current, match: { ...current.match, status: result.status } });
-      setNotice("Máy chủ đã ghi nhận hủy đội. Xem trạng thái hoàn tiền sau khi cập nhật.");
-      refresh();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Không thể hủy đội.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   const payment = details?.payment;
   const checkoutUrl = trustedHttpsUrl(payment?.checkoutUrl);
   const hasQr = hasRenderableQr(payment?.qrCode);
@@ -379,7 +376,6 @@ export function MatchFlow({ mode }: { mode: Mode }) {
   const canWithdraw = active && !isHost && beforeCutoff && ["DRAFT", "OPEN"].includes(details?.match.status.toUpperCase() ?? "") &&
     ["HOLD", "PAID"].includes(participant.status.toUpperCase());
   const canSettle = isHost && details?.match.status.toUpperCase() === "PENDING_SETTLEMENT" && beforeSettlementDeadline;
-  const canCancel = isHost && beforeCutoff && !["CANCELLED", "COMPLETED"].includes(details?.match.status.toUpperCase() ?? "");
   const settlementPayment = details?.settlementPayment ?? (settlement?.matchId === matchId ? settlement.payment : null);
 
   return (
@@ -392,7 +388,9 @@ export function MatchFlow({ mode }: { mode: Mode }) {
           <p className="text-body font-body text-subtext-color">
             {mode === "confirm"
               ? "Kiểm tra thông tin đội, chỗ của bạn và khoản cọc trước khi xác nhận tham gia."
-              : "Trạng thái thanh toán và hoàn tiền được cập nhật từ hệ thống, không xác nhận bằng thao tác trên trang này."}
+              : mode === "detail"
+                ? "Xem thông tin đội, tình trạng tham gia, thanh toán và hoàn tiền do hệ thống ghi nhận."
+                : "Trạng thái thanh toán và hoàn tiền được cập nhật từ hệ thống, không xác nhận bằng thao tác trên trang này."}
           </p>
         </div>
         {!matchId && (
@@ -449,7 +447,15 @@ export function MatchFlow({ mode }: { mode: Mode }) {
                     </div>
                     <div className="flex w-full items-start justify-between gap-4">
                       <span className="whitespace-nowrap text-body font-body text-subtext-color">Số người</span>
-                      <span className="text-right text-body-bold font-body-bold text-default-font">{details.match.minPlayers}–{details.match.maxPlayers} người</span>
+                      <span className="text-right text-body-bold font-body-bold text-default-font">
+                        {mode === "detail"
+                          ? teamCount?.matchId === matchId
+                            ? `${teamCount.activePlayers}/${details.match.maxPlayers} người`
+                            : teamCountError
+                              ? <button type="button" className="text-brand-700 underline" onClick={refresh}>Không tải được · Thử lại</button>
+                              : "Đang tải..."
+                          : `${details.match.minPlayers}–${details.match.maxPlayers} người (quy mô đội)`}
+                      </span>
                     </div>
                     <div className="flex w-full items-start justify-between gap-4">
                       <span className="whitespace-nowrap text-body font-body text-subtext-color">Tiền sân</span>
@@ -501,18 +507,14 @@ export function MatchFlow({ mode }: { mode: Mode }) {
                       {busy ? "Đang xử lý…" : "Yêu cầu rút lui"}
                     </Button>
                   )}
-                  {canCancel && (
-                    <div className="flex w-full flex-col items-start gap-2">
-                      <label htmlFor="cancel-reason" className="text-body-bold font-body-bold text-default-font">Lý do hủy đội</label>
-                      <textarea id="cancel-reason" maxLength={255} value={cancelReason} onChange={event => setCancelReason(event.target.value)} className="w-full rounded-lg border border-solid border-neutral-300 px-3 py-3 text-body font-body text-default-font outline-none" />
-                      <Button variant="secondary" disabled={busy || loading} onClick={cancel}>
-                        Hủy toàn bộ đội
-                      </Button>
-                    </div>
-                  )}
                   {mode === "detail" && (isHost || ["HOLD", "PAID"].includes(participant?.status.toUpperCase() ?? "")) && (
                     <Link className="flex w-full items-center justify-center rounded-lg border border-solid border-brand-600 px-4 py-3 text-body-bold font-body-bold text-brand-700" to={`/nguoi-choi/nhom-chat-doi?matchId=${matchId}`}>
                       Nhóm chat đội
+                    </Link>
+                  )}
+                  {mode === "detail" && isHost && (
+                    <Link className="text-caption-bold font-caption-bold text-brand-700 underline" to={`/nguoi-choi/quan-ly-doi?matchId=${matchId}`}>
+                      Quản lý đội và các thao tác của đội trưởng
                     </Link>
                   )}
                   {mode !== "detail" && (

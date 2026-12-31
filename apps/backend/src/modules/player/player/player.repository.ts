@@ -1,9 +1,11 @@
 import { and, asc, desc, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
-import type { Db } from "../../../db/client.js";
+import type { Db, Tx } from "../../../db/client.js";
 import { getTeamChatSummary, getUnreadCounts } from "../chat/chat.repository.js";
 import { isActiveChatMember, isChatReadOnly } from "../chat/chat.policy.js";
+import { debitWallet } from "../wallets/wallets.repository.js";
+import { getAppliedSettings } from "../../system/settings/settings.service.js";
 import {
   courtBookings, courts, courtSlots, matchAttendance, matchParticipants, matchPayments,
   matchRefunds, matchReviews, matchRooms, playerSportProfiles, reputationEvents, sports,
@@ -123,34 +125,61 @@ export async function listTeams(db: Db, actorId: string): Promise<PlayerTeam[]> 
   const roomIds = rooms.map((room) => room.id);
   if (roomIds.length === 0) return [];
 
+  const myPartIds = [...myPartByRoom.values()].map((row) => row.id);
   const unreadByRoom = await getUnreadCounts(db, roomIds, actorId);
-
-  const allParticipants = await db.select({
-    id: matchParticipants.id,
-    matchRoomId: matchParticipants.matchRoomId,
-    userId: matchParticipants.userId,
-    status: matchParticipants.status,
-    holdExpiresAt: matchParticipants.holdExpiresAt,
-  }).from(matchParticipants).where(inArray(matchParticipants.matchRoomId, roomIds));
+  const [allParticipants, myPayments, myAttendance, myReviews, refunds] = await Promise.all([
+    db.select({
+      id: matchParticipants.id,
+      matchRoomId: matchParticipants.matchRoomId,
+      userId: matchParticipants.userId,
+      status: matchParticipants.status,
+      holdExpiresAt: matchParticipants.holdExpiresAt,
+    }).from(matchParticipants).where(inArray(matchParticipants.matchRoomId, roomIds)),
+    myPartIds.length
+      ? db.select({
+        matchParticipantId: matchPayments.matchParticipantId,
+        status: matchPayments.status,
+        amount: matchPayments.amount,
+        kind: matchPayments.kind,
+      }).from(matchPayments)
+        .where(and(inArray(matchPayments.matchParticipantId, myPartIds), eq(matchPayments.kind, "DEPOSIT")))
+        .orderBy(desc(matchPayments.createdAt))
+      : [],
+    myPartIds.length
+      ? db.select({
+        matchParticipantId: matchAttendance.matchParticipantId,
+        attendanceStatus: matchAttendance.attendanceStatus,
+        checkedAt: matchAttendance.checkedAt,
+      }).from(matchAttendance).where(inArray(matchAttendance.matchParticipantId, myPartIds))
+      : [],
+    myPartIds.length
+      ? db.select({
+        matchRoomId: matchReviews.matchRoomId,
+        reviewerParticipantId: matchReviews.reviewerParticipantId,
+        revieweeParticipantId: matchReviews.revieweeParticipantId,
+      }).from(matchReviews).where(inArray(matchReviews.reviewerParticipantId, myPartIds))
+      : [],
+    db.select({
+      matchRoomId: matchRefunds.matchRoomId,
+      userId: matchRefunds.userId,
+      amount: matchRefunds.amount,
+      status: matchRefunds.status,
+    }).from(matchRefunds).where(inArray(matchRefunds.matchRoomId, roomIds)),
+  ]);
 
   const activeCount = new Map<string, number>();
+  const activeOtherCount = new Map<string, number>();
   for (const participant of allParticipants) {
     const active = participant.status === "PAID" ||
       (participant.status === "HOLD" && (!participant.holdExpiresAt || participant.holdExpiresAt > now));
-    if (active) activeCount.set(participant.matchRoomId, (activeCount.get(participant.matchRoomId) ?? 0) + 1);
+    if (active) {
+      activeCount.set(participant.matchRoomId, (activeCount.get(participant.matchRoomId) ?? 0) + 1);
+      if (participant.userId !== actorId) {
+        activeOtherCount.set(participant.matchRoomId, (activeOtherCount.get(participant.matchRoomId) ?? 0) + 1);
+      }
+    }
   }
 
-  const myPartIds = [...myPartByRoom.values()].map((row) => row.id);
-  const myPayments = myPartIds.length
-    ? await db.select({
-      matchParticipantId: matchPayments.matchParticipantId,
-      status: matchPayments.status,
-      amount: matchPayments.amount,
-      kind: matchPayments.kind,
-    }).from(matchPayments)
-      .where(and(inArray(matchPayments.matchParticipantId, myPartIds), eq(matchPayments.kind, "DEPOSIT")))
-      .orderBy(desc(matchPayments.createdAt))
-    : [];
   const paymentByParticipant = new Map<string, { status: string; amount: number }>();
   for (const payment of myPayments) {
     if (payment.matchParticipantId && !paymentByParticipant.has(payment.matchParticipantId)) {
@@ -158,33 +187,12 @@ export async function listTeams(db: Db, actorId: string): Promise<PlayerTeam[]> 
     }
   }
 
-  const myAttendance = myPartIds.length
-    ? await db.select({
-      matchParticipantId: matchAttendance.matchParticipantId,
-      attendanceStatus: matchAttendance.attendanceStatus,
-      checkedAt: matchAttendance.checkedAt,
-    }).from(matchAttendance).where(inArray(matchAttendance.matchParticipantId, myPartIds))
-    : [];
   const attendanceByParticipant = new Map(myAttendance.map((row) => [row.matchParticipantId, row]));
 
-  const myReviews = myPartIds.length
-    ? await db.select({
-      matchRoomId: matchReviews.matchRoomId,
-      reviewerParticipantId: matchReviews.reviewerParticipantId,
-      revieweeParticipantId: matchReviews.revieweeParticipantId,
-    }).from(matchReviews).where(inArray(matchReviews.reviewerParticipantId, myPartIds))
-    : [];
   const reviewedCount = new Map<string, number>();
   for (const review of myReviews) {
     reviewedCount.set(review.matchRoomId, (reviewedCount.get(review.matchRoomId) ?? 0) + 1);
   }
-
-  const refunds = await db.select({
-    matchRoomId: matchRefunds.matchRoomId,
-    userId: matchRefunds.userId,
-    amount: matchRefunds.amount,
-    status: matchRefunds.status,
-  }).from(matchRefunds).where(inArray(matchRefunds.matchRoomId, roomIds));
 
   const refundSummary = new Map<string, { total: number; pending: number }>();
   for (const refund of refunds) {
@@ -200,14 +208,11 @@ export async function listTeams(db: Db, actorId: string): Promise<PlayerTeam[]> 
     const myStatus = isHost ? "HOST" : myPart?.status ?? null;
     const payment = myPart ? paymentByParticipant.get(myPart.id) : undefined;
     const attendance = myPart ? attendanceByParticipant.get(myPart.id) : undefined;
-    const others = allParticipants.filter((participant) =>
-      participant.matchRoomId === room.id && participant.userId !== actorId &&
-      (participant.status === "PAID" || (participant.status === "HOLD" &&
-        (!participant.holdExpiresAt || participant.holdExpiresAt > now))));
+    const activeOtherParticipants = activeOtherCount.get(room.id) ?? 0;
     const started = room.startsAt.getTime() < now.getTime();
     const cancelled = ["CANCELLED", "CLOSED", "EXPIRED"].includes(room.status);
-    const needsReview = started && !cancelled && others.length > 0 &&
-      (reviewedCount.get(room.id) ?? 0) < others.length;
+    const needsReview = started && !cancelled && activeOtherParticipants > 0 &&
+      (reviewedCount.get(room.id) ?? 0) < activeOtherParticipants;
     const summary = refundSummary.get(room.id) ?? { total: 0, pending: 0 };
     return {
       id: room.id,
@@ -598,7 +603,7 @@ export async function findActiveParticipant(db: Db, roomId: string, userId: stri
   return rows[0] ?? null;
 }
 
-export async function getRoomContext(db: Db, roomId: string) {
+export async function getRoomContext(db: Db | Tx, roomId: string) {
   const [row] = await db.select({
     id: matchRooms.id,
     hostUserId: matchRooms.hostUserId,
@@ -635,29 +640,50 @@ export async function saveAttendance(db: Db, participantId: string, actorId: str
 }
 
 export async function createSosRequest(db: Db, actorId: string, input: {
-  matchRoomId: string; neededPlayers: number; radiusKm: number;
+  matchRoomId: string; neededPlayers: number; radiusKm: number; expectedFee: number;
 }) {
-  const room = await getRoomContext(db, input.matchRoomId);
-  if (!room) throw new HTTPException(404, { message: "Team not found" });
-  if (room.hostUserId !== actorId) throw new HTTPException(403, { message: "Only the team captain can post SOS" });
-  const now = new Date();
-  if (room.status !== "OPEN" || room.cutoffAt <= now || room.startsAt <= now) {
-    conflict("SOS is only available for open teams before the cutoff");
-  }
-  const [existing] = await db.select({ id: urgentPlayerRequests.id }).from(urgentPlayerRequests)
-    .where(and(
-      eq(urgentPlayerRequests.matchRoomId, input.matchRoomId),
-      eq(urgentPlayerRequests.hostUserId, actorId),
-      eq(urgentPlayerRequests.status, "OPEN"),
-    ));
-  if (existing) conflict("An open SOS request already exists for this team");
-  const [created] = await db.insert(urgentPlayerRequests).values({
-    hostUserId: actorId,
-    matchRoomId: input.matchRoomId,
-    neededPlayers: input.neededPlayers,
-    radiusKm: input.radiusKm,
-  }).returning();
-  return created;
+  return db.transaction(async (tx) => {
+    // Serialize requests for the same team before checking for an existing post or debiting the wallet.
+    await tx.execute(sql`SELECT id FROM match_rooms WHERE id = ${input.matchRoomId} FOR UPDATE`);
+    const room = await getRoomContext(tx, input.matchRoomId);
+    if (!room) throw new HTTPException(404, { message: "Team not found" });
+    if (room.hostUserId !== actorId) throw new HTTPException(403, { message: "Only the team captain can post SOS" });
+    const now = new Date();
+    if (room.status !== "OPEN" || room.cutoffAt <= now || room.startsAt <= now) {
+      conflict("SOS is only available for open teams before the cutoff");
+    }
+    const [existing] = await tx.select({ id: urgentPlayerRequests.id }).from(urgentPlayerRequests)
+      .where(and(
+        eq(urgentPlayerRequests.matchRoomId, input.matchRoomId),
+        eq(urgentPlayerRequests.hostUserId, actorId),
+        eq(urgentPlayerRequests.status, "OPEN"),
+      ));
+    if (existing) conflict("An open SOS request already exists for this team");
+    const [capacity] = await tx.select({ maxPlayers: matchRooms.maxPlayers }).from(matchRooms)
+      .where(eq(matchRooms.id, input.matchRoomId));
+    const [active] = await tx.select({ count: sql<number>`count(*)::int` }).from(matchParticipants)
+      .where(and(eq(matchParticipants.matchRoomId, input.matchRoomId),
+        or(eq(matchParticipants.status, "PAID"),
+          and(eq(matchParticipants.status, "HOLD"), gte(matchParticipants.holdExpiresAt, now)))));
+    if (!capacity || input.neededPlayers > capacity.maxPlayers - Number(active?.count ?? 0)) {
+      conflict("Not enough places available for this SOS request");
+    }
+    const { sosPostingFee } = await getAppliedSettings(tx);
+    if (input.expectedFee !== sosPostingFee) conflict("SOS posting fee has changed");
+    if (sosPostingFee > 0) {
+      await debitWallet(tx, {
+        userId: actorId, amount: sosPostingFee, transactionType: "SOS_POST_FEE",
+        description: `Phí đăng tin tìm người SOS cho đội ${input.matchRoomId}`,
+      });
+    }
+    const [created] = await tx.insert(urgentPlayerRequests).values({
+      hostUserId: actorId,
+      matchRoomId: input.matchRoomId,
+      neededPlayers: input.neededPlayers,
+      radiusKm: input.radiusKm,
+    }).returning();
+    return { created, feeCharged: sosPostingFee };
+  });
 }
 
 export async function listMySos(db: Db, actorId: string) {

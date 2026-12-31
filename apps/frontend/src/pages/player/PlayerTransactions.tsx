@@ -54,6 +54,7 @@ function transactionTitle(transaction: WalletTransaction): string {
   if (type === "DEPOSIT_PAYMENT") return "Thanh toán tiền cọc bằng ví";
   if (type === "SETTLEMENT_PAYMENT") return "Thanh toán quyết toán bằng ví";
   if (type === "BOOKING_PAYMENT") return "Thanh toán đặt sân bằng ví";
+  if (type === "SOS_POST_FEE") return "Phí đăng tin tìm người SOS";
   if (type === "BOOKING_REFUND") return "Hoàn tiền đặt sân vào ví";
   if (type.includes("REFUND")) return "Hoàn tiền vào ví";
   return transaction.description?.trim() || `Giao dịch ${type}`;
@@ -64,7 +65,8 @@ function matchesFilter(transaction: WalletTransaction, filter: TransactionFilter
   const type = transaction.transactionType.toUpperCase();
   if (filter === "TOPUP") return type === "TOPUP";
   if (filter === "REFUND") return type.includes("REFUND");
-  return type.includes("DEPOSIT") || type.includes("PAYMENT") || type === "HOLD" || type === "WITHDRAW";
+  return type.includes("DEPOSIT") || type.includes("PAYMENT") || type === "SOS_POST_FEE" ||
+    type === "HOLD" || type === "WITHDRAW";
 }
 
 function formatRemaining(ms: number): string {

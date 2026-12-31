@@ -219,6 +219,7 @@ export interface PlatformSettingsValues {
   paymentTimeoutMinutes: number | null;
   withdrawalCutoffHours: number | null;
   bookingCancelCutoffHours: number | null;
+  sosPostingFee: number;
   cancellationPolicy: string;
 }
 

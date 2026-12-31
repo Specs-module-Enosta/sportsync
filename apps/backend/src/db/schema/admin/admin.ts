@@ -59,6 +59,7 @@ export type PlatformSettingsValues = {
   paymentTimeoutMinutes: number | null;
   withdrawalCutoffHours: number | null;
   bookingCancelCutoffHours: number | null;
+  sosPostingFee: number;
   cancellationPolicy: string;
 };
 
@@ -74,6 +75,7 @@ export const platformSettings = pgTable("platform_settings", {
   paymentTimeoutMinutes: integer("payment_timeout_minutes"),
   withdrawalCutoffHours: integer("withdrawal_cutoff_hours"),
   bookingCancelCutoffHours: integer("booking_cancel_cutoff_hours"),
+  sosPostingFee: integer("sos_posting_fee").notNull().default(10000),
   cancellationPolicy: text("cancellation_policy").notNull().default(""),
   draft: jsonb("draft").$type<PlatformSettingsValues | null>(),
   lastApplyNote: varchar("last_apply_note", { length: 500 }),

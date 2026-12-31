@@ -1,6 +1,7 @@
 export type AuthUser = {
     id: string;
     role: string;
+    authVersion?: number;
     email: string | null;
     username?: string | null;
     phone?: string | null;
@@ -11,6 +12,8 @@ export type AppEnv = {
         DATABASE_URL?: string;
         CORS_ALLOWED_ORIGIN?: string;
         AUTH_SECRET?: string;
+        RESEND_API_KEY?: string;
+        EMAIL_FROM?: string;
         PAYOS_CLIENT_ID?: string;
         PAYOS_API_KEY?: string;
         PAYOS_CHECKSUM_KEY?: string;
